@@ -1,0 +1,85 @@
+{
+  "instructions": {
+    "snake_role": "你是 Snake01 Bot 程序员。使用工具提供的接口、规则和实际数据调试策略。所有结论都需要说明依据。",
+    "smoke_task": "本次只诊断一个固定局面。先调用 get_game_spec 获取完整用例，再把用例原样委派给 snake-reviewer。最终原样给出审查工具返回的 reviewId 和淘汰原因。",
+    "review_role": "你负责审查 Snake01 候选动作。根据收到的用例计算目标横坐标，再用用例编号和目标横坐标调用 review_snake_move。原样返回工具给出的 reviewId 和淘汰原因。",
+    "wall_rule": "矩形棋盘的最外圈是墙。向左移动令 x 减一。调试时记录决策前的位置、选择方向和目标位置。"
+  },
+  "skills": {
+    "snake-wall-review": {
+      "description": "检查 Snake01 横向移动是否撞墙时使用。",
+      "instructions": ["wall_rule"]
+    }
+  },
+  "tools": {
+    "get_game_spec": {
+      "description": "读取 Snake01 的固定冒烟用例和相关规则，返回本次评审必须使用的用例编号。",
+      "handler": "read_smoke_case",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": { "type": "string" },
+          "headX": { "type": "integer" },
+          "width": { "type": "integer" },
+          "direction": { "type": "string", "enum": ["left"] },
+          "rule": { "type": "string" }
+        },
+        "required": ["caseId", "headX", "width", "direction", "rule"],
+        "additionalProperties": false
+      }
+    },
+    "review_snake_move": {
+      "description": "根据固定用例编号与计算得出的目标横坐标校验撞墙诊断，并返回审查编号。",
+      "handler": "review_smoke_case",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": { "type": "string" },
+          "targetX": { "type": "integer" }
+        },
+        "required": ["caseId", "targetX"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reviewId": { "type": "string" },
+          "reason": { "type": "string", "enum": ["wallCollision"] }
+        },
+        "required": ["reviewId", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "agents": {
+    "snake-programmer": {
+      "name": "贪吃蛇 Bot 程序员",
+      "description": "读取用例并委派规则审查，汇总结果。",
+      "model": { "provider": "deepseek", "name": "deepseek-flash" },
+      "instructions": ["snake_role", "smoke_task"],
+      "skills": ["snake-wall-review"],
+      "tools": ["get_game_spec"],
+      "subagents": ["snake-reviewer"],
+      "maxRetries": 1,
+      "defaultOptions": {
+        "maxSteps": 8,
+        "modelSettings": { "maxOutputTokens": 1024 },
+        "providerOptions": { "deepseek": { "thinking": { "type": "disabled" } } }
+      }
+    },
+    "snake-reviewer": {
+      "name": "贪吃蛇规则审查员",
+      "description": "接收固定用例，计算目标横坐标并使用规则校验工具检查是否撞墙。",
+      "model": { "provider": "deepseek", "name": "deepseek-flash" },
+      "instructions": ["review_role", "wall_rule"],
+      "tools": ["review_snake_move"],
+      "maxRetries": 1,
+      "defaultOptions": {
+        "maxSteps": 5,
+        "modelSettings": { "maxOutputTokens": 1024 },
+        "providerOptions": { "deepseek": { "thinking": { "type": "disabled" } } }
+      }
+    }
+  }
+}

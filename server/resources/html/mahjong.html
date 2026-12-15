@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>麻将牌室 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <link rel="stylesheet" href="../css/mahjong.css">
+    <script type="module" src="../scripts/browser/games/mahjong/mahjong_page.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="麻将牌室" data-share-page></header>
+    <main id="mahjong-page" class="mj-page" data-landscape>
+      <header class="mj-page-heading">
+        <div class="mj-title-mark" aria-hidden="true">中</div>
+        <div><h1>麻将牌室</h1><p>基础麻将 / 大同麻将</p></div>
+        <a class="mj-button mj-back" href="/index.html">返回大厅</a>
+      </header>
+      <div class="mj-layout">
+        <aside id="mj-settings" class="mj-panel mj-settings" aria-label="房间与设置">
+          <button class="mj-button mj-panel-close" type="button" popovertarget="mj-settings" popovertargetaction="hide">关闭设置</button>
+          <section class="mj-panel-section">
+            <div class="mj-section-heading"><h2>联机房间</h2><span id="mj-connection" class="mj-connection" role="status">连接中</span></div>
+            <p id="mj-lobby-status" class="mj-note"></p>
+            <ul id="mj-room-list" class="mj-rooms" aria-label="房间列表"></ul>
+            <label id="mj-human-row" class="mj-field">
+              <span>真人席位</span>
+              <select id="mj-human-count" aria-label="真人席位">
+                <option value="1">1 位</option><option value="2">2 位</option>
+                <option value="3">3 位</option><option value="4" selected>4 位</option>
+              </select>
+            </label>
+            <button id="mj-create-room" class="mj-button mj-wide" type="button" disabled>创建房间</button>
+            <button id="mj-leave-room" class="mj-button mj-wide" type="button" hidden>离开房间</button>
+          </section>
+          <form id="mj-settings-form" class="mj-panel-section">
+            <fieldset id="mj-settings-fields">
+              <legend>玩法选择</legend>
+              <div id="mj-variants" class="mj-variants"></div>
+              <h2 class="mj-rule-title">游戏规则</h2>
+              <div id="mj-rule-fields" class="mj-rule-fields"></div>
+              <div class="mj-rule-buttons">
+                <button class="mj-button" type="button" data-rule-dialog aria-haspopup="dialog" aria-controls="mj-more-rules">更多规则</button>
+                <button class="mj-button" type="button" data-rule-dialog aria-haspopup="dialog" aria-controls="mj-fans">番型设置</button>
+              </div>
+            </fieldset>
+          </form>
+          <div id="mj-left-controls"></div>
+        </aside>
+
+        <section id="mj-board" class="mj-board mj-panel" aria-label="麻将牌桌">
+          <header class="mj-board-header">
+            <div class="mj-board-title"><span class="mj-board-icon" aria-hidden="true">◇</span><h2 id="mj-table-title">基础麻将</h2></div>
+            <nav class="mj-table-tools" aria-label="牌桌快捷操作">
+              <button class="mj-button mj-drawer-trigger" type="button" popovertarget="mj-settings">房间与设置</button>
+              <button class="mj-button mj-drawer-trigger" type="button" popovertarget="mj-info">局况</button>
+              <button class="mj-button mj-landscape-only" type="button" data-open-history>历史</button>
+              <button id="mj-test-swap" class="mj-button mj-landscape-only" type="button" aria-haspopup="dialog" aria-controls="mj-swap-dialog" disabled>换牌</button>
+              <button id="mj-quick-start" class="mj-button mj-primary mj-landscape-only" type="button" data-start>开始</button>
+            </nav>
+            <div class="mj-display-tools">
+              <div class="mj-device-status" role="group" aria-label="设备状态">
+                <span id="mj-battery-status" role="img" aria-label="正在检测电量">
+                  <svg aria-hidden="true" hidden><use></use></svg><span id="mj-battery-value">正在检测电量</span>
+                </span>
+                <span id="mj-network-status" role="status"></span>
+                <time id="mj-local-time" title="本地设备时间"></time>
+              </div>
+              <button id="mj-mute" class="mj-button mj-mute" type="button" aria-label="静音" title="静音" aria-pressed="false">🔊</button>
+              <button id="mj-share" class="mj-button" type="button">分享</button>
+              <button id="mj-landscape" class="mj-button" type="button" aria-pressed="false"><span aria-hidden="true">⛶</span> <span id="mj-landscape-label">横屏模式</span></button>
+              <span id="mj-share-status" class="page-share-status" role="status"></span>
+            </div>
+          </header>
+          <div id="mj-table" class="mj-table">
+            <div class="mj-felt" aria-hidden="true"></div>
+            <div class="mj-landscape-hud">
+              <div id="mj-wild-info" class="mj-wild-info" role="group" aria-label="宝牌信息" hidden>
+                <strong>宝牌</strong>
+                <span id="mj-wild-tile" class="mj-wild-tile"></span>
+              </div>
+              <dl id="mj-mini-scores" class="mj-mini-scores" aria-label="简要积分"></dl>
+            </div>
+            <div id="mj-seat-zones" class="mj-seat-zones"></div>
+            <div id="mj-table-core" class="mj-table-core">
+              <div id="mj-table-emblem" class="mj-table-emblem" aria-hidden="true"></div>
+              <strong id="mj-table-status">等待开局</strong>
+              <span id="mj-round-caption">四人麻将</span>
+              <button id="mj-next-round" class="mj-button mj-primary" type="button" data-start hidden>下一局</button>
+              <span id="mj-next-status" role="status" hidden></span>
+            </div>
+            <div id="mj-turn-marker" class="mj-turn-marker" hidden>
+              <small id="mj-wait-guide" class="mj-discard-hint mj-wait-guide" role="status" hidden>点击箭头所指的牌，查看听口详情。</small>
+              <div id="mj-turn-arrow" class="mj-turn-arrow" aria-hidden="true"></div>
+              <div class="mj-turn-notes">
+                <small id="mj-meld-hint" class="mj-discard-hint" role="status" hidden></small>
+                <small id="mj-discard-hint" class="mj-discard-hint" role="status" hidden>再次点击选中的牌可以出牌</small>
+                <small id="mj-auto-discard-hint" class="mj-discard-hint" role="status" hidden>即将自动打出摸入牌</small>
+                <div class="mj-turn-feedback">
+                  <div id="mj-win-hint" class="mj-win-hint" role="status" hidden></div>
+                  <div id="mj-discard-preview" class="mj-discard-preview" role="status" hidden></div>
+                  <div id="mj-table-waits" class="mj-discard-preview" hidden></div>
+                </div>
+              </div>
+            </div>
+            <div id="mj-announcements" class="mj-announcements" aria-live="polite"></div>
+            <div id="mj-table-error" class="mj-error" role="alert" hidden></div>
+            <div id="mj-mini-state" class="mj-mini-state" aria-label="简要局况"></div>
+            <div class="mj-play-controls">
+              <div id="mj-choice" class="mj-choice" aria-label="选择操作牌" hidden></div>
+              <div id="mj-actions" class="mj-actions" aria-label="麻将操作"></div>
+            </div>
+            <div id="mj-hand" class="mj-hand" aria-label="我的手牌"></div>
+          </div>
+        </section>
+
+        <aside id="mj-info" class="mj-panel mj-info" aria-labelledby="mj-info-title">
+          <button class="mj-button mj-panel-close" type="button" popovertarget="mj-info" popovertargetaction="hide">关闭局况</button>
+          <section class="mj-panel-section">
+            <h2 id="mj-info-title">对局状态</h2>
+            <div class="mj-status-card" aria-live="polite"><span>当前行动</span><strong id="mj-turn">等待开局</strong><small id="mj-turn-note">单机对局由三位机器人陪打</small></div>
+            <dl id="mj-match-stats" class="mj-stats"></dl>
+          </section>
+          <section class="mj-panel-section">
+            <div class="mj-section-heading"><h2>玩家积分</h2><span id="mj-score-caption" class="mj-note">总分</span></div>
+            <ul id="mj-score-list" class="mj-score-list"></ul>
+            <div id="mj-result" class="mj-result" hidden></div>
+          </section>
+          <section class="mj-panel-section mj-history-buttons">
+            <button class="mj-button mj-wide" type="button" data-open-history aria-haspopup="dialog">对局历史</button>
+            <button id="mj-discard-history" class="mj-button mj-wide" type="button" aria-haspopup="dialog">各家牌河</button>
+          </section>
+        </aside>
+
+        <section id="mj-control-dock" class="mj-panel mj-control-dock" aria-label="对局控制">
+          <div id="mj-controls">
+            <div class="mj-control-row">
+              <button id="mj-start" class="mj-button mj-primary" type="button" data-start><span aria-hidden="true">▶</span> <span id="mj-start-label">开始游戏</span></button>
+              <button id="mj-restart" class="mj-button" type="button" disabled>重新开始</button>
+              <button id="mj-export" class="mj-button" type="button" disabled>导出对局</button>
+              <button id="mj-import" class="mj-button" type="button">导入回放</button>
+              <input id="mj-replay-file" type="file" accept=".json,application/json" hidden>
+              <label class="mj-bot-delay">Bot 出牌延时
+                <select id="mj-bot-delay">
+                  <option value="500">0.5 秒</option>
+                  <option value="1000" selected>1 秒</option>
+                  <option value="2000">2 秒</option>
+                  <option value="3000">3 秒</option>
+                </select>
+              </label>
+            </div>
+            <div id="mj-replay-controls" class="mj-control-row mj-replay-controls" hidden>
+              <button id="mj-rewind" class="mj-button" type="button">从头播放</button>
+              <button id="mj-play" class="mj-button mj-primary" type="button">播放</button>
+              <button id="mj-step" class="mj-button" type="button">下一步</button>
+              <label>视角 <select id="mj-replay-view"></select></label>
+              <output id="mj-replay-progress" aria-label="回放进度"></output>
+            </div>
+          </div>
+        </section>
+      </div>
+      <dialog id="mj-history" class="mj-panel mj-history" aria-labelledby="mj-history-title">
+        <header><h2 id="mj-history-title">对局历史</h2><form method="dialog"><button class="mj-button" type="submit" autofocus>关闭</button></form></header>
+        <div id="mj-history-content" class="mj-history-content"></div>
+      </dialog>
+      <dialog id="mj-more-rules" class="mj-panel mj-history mj-rule-dialog" aria-labelledby="mj-more-rules-title">
+        <header><h2 id="mj-more-rules-title">更多规则</h2><form method="dialog"><button class="mj-button" type="submit" autofocus>完成</button></form></header>
+        <div id="mj-advanced-rules" class="mj-rule-dialog-content"></div>
+      </dialog>
+      <dialog id="mj-fans" class="mj-panel mj-history mj-rule-dialog" aria-labelledby="mj-fans-title">
+        <header><h2 id="mj-fans-title">番型设置</h2><form method="dialog"><button class="mj-button" type="submit" autofocus>完成</button></form></header>
+        <div id="mj-fan-rules" class="mj-rule-dialog-content mj-fan-grid"></div>
+      </dialog>
+      <dialog id="mj-ready-confirm" class="mj-panel mj-history mj-ready-dialog" aria-labelledby="mj-ready-title">
+        <header>
+          <h2 id="mj-ready-title">确认报听</h2>
+          <form method="dialog"><button class="mj-button" type="submit">取消</button></form>
+        </header>
+        <form id="mj-ready-form">
+          <p class="mj-note">选择要打出的牌。余牌按可见牌计算。</p>
+          <div id="mj-ready-options" class="mj-ready-options" role="group" aria-label="可报听的出牌"></div>
+          <footer><button id="mj-ready-submit" class="mj-button mj-primary" type="submit" disabled>打出并报听</button></footer>
+        </form>
+      </dialog>
+      <dialog id="mj-swap-dialog" class="mj-panel mj-history mj-swap-dialog" aria-labelledby="mj-swap-title">
+        <header>
+          <h2 id="mj-swap-title">换牌</h2>
+          <form method="dialog"><button class="mj-button" type="submit">取消</button></form>
+        </header>
+        <form id="mj-swap-form">
+          <fieldset class="mj-swap-section">
+            <legend>换出手牌</legend>
+            <div id="mj-swap-hand" class="mj-swap-tiles"></div>
+          </fieldset>
+          <fieldset class="mj-swap-section">
+            <legend>换入牌堆中的牌</legend>
+            <div id="mj-swap-wall" class="mj-swap-tiles"></div>
+          </fieldset>
+          <footer><button id="mj-swap-submit" class="mj-button mj-primary" type="submit" disabled>确认交换</button></footer>
+        </form>
+      </dialog>
+    </main>
+    <noscript>请启用 JavaScript 后开始游戏。</noscript>
+  </body>
+</html>

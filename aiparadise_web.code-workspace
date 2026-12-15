@@ -1,0 +1,87 @@
+{
+	"folders": [
+		{
+			"name": "aiparadise_web",
+			"path": "."
+		}
+	],
+	"settings": {
+		"cmake.ignoreCMakeListsMissing": true,
+		"terminal.integrated.env.windows": {
+			"PATH": "${workspaceFolder:aiparadise_web}\\tools\\node-v26.13.1-win-x64;${workspaceFolder:aiparadise_web}\\node_modules\\.bin;${env:PATH};${env:ProgramFiles}\\Git\\cmd;${env:LOCALAPPDATA}\\Microsoft\\WinGet\\Links"
+		},
+		"terminal.integrated.env.linux": {
+			"PATH": "${workspaceFolder:aiparadise_web}/node_modules/.bin:${env:PATH}"
+		},
+		"terminal.integrated.env.osx": {
+			"PATH": "${workspaceFolder:aiparadise_web}/node_modules/.bin:${env:PATH}"
+		}
+	},
+	"launch": {
+		"version": "0.2.0",
+		"configurations": [
+			{
+				"name": "Server",
+				"program": "${workspaceFolder:aiparadise_web}/scripts/debug_server.cjs",
+				"request": "launch",
+				"skipFiles": [
+					"<node_internals>/**"
+				],
+				"serverReadyAction": {
+					"pattern": "SERVER_READY: http://localhost:(\\d+)",
+					"uriFormat": "http://localhost:%s",
+					"action": "openExternally"
+				},
+				"type": "node",
+				"preLaunchTask": "初始化并检查开发环境",
+				"windows": {
+					"runtimeExecutable": "${workspaceFolder:aiparadise_web}\\tools\\node-v26.13.1-win-x64\\node.exe"
+				}
+			}
+		]
+	},
+	"tasks": {
+		"version": "2.0.0",
+		"tasks": [
+			{
+				"label": "初始化并检查开发环境",
+				"type": "process",
+				"command": "/bin/sh",
+				"args": [
+					"-c",
+					"command -v node >/dev/null || { echo \"请安装 Node.js 26 和 npm，重新打开工作区。\" >&2; exit 1; }; exec node scripts/initialize_workspace.cjs"
+				],
+				"options": {
+					"cwd": "${workspaceFolder:aiparadise_web}",
+					"env": {
+						"PATH": "${workspaceFolder:aiparadise_web}/node_modules/.bin:${env:PATH}"
+					}
+				},
+				"windows": {
+					"command": "${env:SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+					"args": [
+						"-NoProfile",
+						"-NonInteractive",
+						"-Command",
+						"if (!(Get-Command node.exe -ErrorAction SilentlyContinue)) { Write-Error 'Node.js missing. Restore tools/node-v26.13.1-win-x64 or install Node.js 26 and npm.'; exit 1 }; & node.exe scripts/initialize_workspace.cjs; exit $LASTEXITCODE"
+					],
+					"options": {
+						"cwd": "${workspaceFolder:aiparadise_web}",
+						"env": {
+							"PATH": "${workspaceFolder:aiparadise_web}\\tools\\node-v26.13.1-win-x64;${workspaceFolder:aiparadise_web}\\node_modules\\.bin;${env:PATH};${env:ProgramFiles}\\Git\\cmd;${env:LOCALAPPDATA}\\Microsoft\\WinGet\\Links"
+						}
+					}
+				},
+				"problemMatcher": [],
+				"runOptions": {
+					"runOn": "folderOpen"
+				},
+				"presentation": {
+					"reveal": "always",
+					"panel": "dedicated",
+					"clear": true
+				}
+			}
+		]
+	}
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>用户资料 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/manager.css">
+    <script type="module" src="../scripts/browser/auth/userprofile.js"></script>
+  </head>
+  <body class="manager-login-page">
+    <main class="manager-login-card readonly-profile-card">
+      <p class="manager-eyebrow">USER PROFILE</p>
+      <h1>用户资料</h1>
+      <img id="view-avatar" class="view-profile-avatar" alt="用户头像">
+      <div id="edit-avatar" class="edit-avatar" hidden>
+        <label for="edit-avatar-file">更换头像</label>
+        <input id="edit-avatar-file" type="file" accept="image/jpeg,image/png,image/webp">
+      </div>
+      <dl class="readonly-profile">
+        <dt>用户名</dt><dd id="view-username">读取中…</dd>
+        <dt>权限</dt><dd id="view-role"></dd>
+      </dl>
+      <dl id="view-profile-details" class="readonly-profile">
+        <dt>昵称</dt><dd id="view-nickname"></dd>
+        <dt>性别</dt><dd id="view-gender"></dd>
+        <dt>个性签名</dt><dd id="view-bio"></dd>
+      </dl>
+      <form id="edit-profile-form" class="user-profile-editor" hidden>
+        <label for="edit-nickname">昵称</label>
+        <input id="edit-nickname" type="text">
+        <label for="edit-gender">性别</label>
+        <select id="edit-gender" required>
+          <option value="女">女</option>
+          <option value="男">男</option>
+          <option value="其他">其他</option>
+        </select>
+        <label for="edit-bio">个性签名</label>
+        <textarea id="edit-bio" rows="4"></textarea>
+        <button id="save-profile" type="submit">保存资料</button>
+      </form>
+      <section id="model-routes" hidden>
+        <h2>模型连接</h2>
+        <p class="model-help">从上到下尝试，自动跳过不支持的接口。Codex 订阅仅通过 Codex SDK 调用。未登录的订阅不可新增，登录后刷新页面即可。模型填 default 时由 Codex 自动选择。</p>
+        <ol class="connection-list" id="route-list"></ol>
+        <form id="route-form" class="user-profile-editor">
+          <label for="route-provider">服务商</label>
+          <select id="route-provider" required></select>
+          <label for="route-model">模型名</label>
+          <input id="route-model" required maxlength="200" spellcheck="false">
+          <button type="submit">添加模型</button>
+        </form>
+        <p id="route-message" role="status">添加、移除和调整顺序后自动保存。</p>
+      </section>
+      <p id="view-message" role="status" aria-live="polite"></p>
+      <a href="/html/manager.html">返回管理界面</a>
+    </main>
+  </body>
+</html>

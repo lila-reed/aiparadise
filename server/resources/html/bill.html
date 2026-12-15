@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>账单分析 · AI Paradise</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/css/site_topbar.css">
+    <link rel="stylesheet" href="/css/portal.css">
+    <link rel="stylesheet" href="/css/bill.css">
+    <script type="module" src="/scripts/browser/apps/bill/bill.js"></script>
+  </head>
+  <body class="portal-page">
+    <header class="site-topbar">
+      <a class="site-topbar-brand" href="/"><span class="site-topbar-mark" aria-hidden="true">✦</span>AI Paradise</a>
+      <span class="site-topbar-page">生活工具</span>
+      <span class="privacy">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4 6v6q0 6 8 10 8-4 8-10V6Z M8.5 12l2.5 2.5 5-5"/></svg>
+        仅本地解析<span>，账单不会上传</span>
+      </span>
+      <button type="button" class="site-topbar-share" id="share-page" title="分享账单分析器链接，不包含账单数据">分享</button>
+      <span class="page-share-status" id="share-status" role="status"></span>
+    </header>
+    <main>
+      <section class="heading">
+        <div>
+          <div class="title"><h1>账单分析</h1><span id="source"></span></div>
+          <div class="subtitle" id="file-name" role="status">支持拖入总账单 JSON 或第三方 CSV、XLSX、PDF 账单</div>
+        </div>
+        <div class="actions">
+          <button disabled title="暂未开放">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3q1 9 9 10-8 1-9 9-1-8-9-9 8-1 9-10ZM19 2v6m-3-3h6"/></svg>
+            AI 分析建议 <small>即将开放</small>
+          </button>
+          <input type="file" id="json-file" multiple hidden>
+          <button id="import-json" title="追加一份或多份总账单 JSON">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+            导入总账单
+          </button>
+          <button id="export-json" disabled title="导出全部已导入文件的明细和勾选状态（JSON）">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+            导出总账单
+          </button>
+          <button class="primary" id="import" aria-haspopup="dialog" aria-controls="import-dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+            导入第三方账单
+          </button>
+        </div>
+      </section>
+      <dialog id="import-dialog" aria-labelledby="import-title">
+        <div class="panel-heading">
+          <h2 id="import-title">选择账单类型</h2>
+          <button class="text-button" id="close-import">关闭</button>
+        </div>
+        <div class="import-grid"></div>
+        <template id="import-option">
+          <div>
+            <button type="button"><small></small></button>
+            <button type="button" class="text-button" data-guide aria-haspopup="dialog" aria-controls="guide-dialog">如何获取</button>
+          </div>
+        </template>
+        <p id="guide-hint">可一次选择多份同类型账单，文件仅在本地解析。</p>
+      </dialog>
+      <dialog id="guide-dialog" aria-labelledby="guide-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="guide-title"></h2>
+            <small>可左右滑动翻页</small>
+          </div>
+          <button type="button" class="text-button" id="close-guide" autofocus>关闭</button>
+        </div>
+        <div id="guide-pages" aria-label="账单获取步骤" role="group"></div>
+        <div class="guide-controls">
+          <button type="button" id="guide-prev">上一张</button>
+          <span id="guide-count" role="status"></span>
+          <button type="button" id="guide-next">下一张</button>
+        </div>
+      </dialog>
+      <p role="alert" id="error" hidden></p>
+      <div id="import-warning" role="status" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20ZM12 9v5m0 3v.5"/></svg>
+        <div><strong>部分账单数据需要核对</strong><p id="issue-summary"></p></div>
+        <button type="button" id="show-issues" aria-haspopup="dialog" aria-controls="issue-dialog">查看解析详情</button>
+      </div>
+      <dialog id="issue-dialog" aria-labelledby="issue-title" aria-describedby="issue-note">
+        <div class="panel-heading">
+          <h2 id="issue-title"></h2>
+          <button class="text-button" id="close-issues" type="button" autofocus>关闭</button>
+        </div>
+        <p id="issue-note"></p>
+        <div id="issue-list" tabindex="0" aria-label="解析详情"></div>
+        <div id="issue-pager" hidden>
+          <button type="button" id="issue-prev">上一页</button>
+          <span id="issue-page" role="status"></span>
+          <button type="button" id="issue-next">下一页</button>
+        </div>
+      </dialog>
+      <section id="files" class="panel" hidden>
+        <div class="panel-heading">
+          <h2>账单文件 <span id="file-count"></span></h2>
+          <div class="actions">
+            <button class="text-button" id="all-files">全选</button>
+            <button class="text-button" id="clear">清除账单</button>
+          </div>
+        </div>
+        <div id="file-list" aria-label="选择参与统计的文件"></div>
+        <p id="merged" role="status"></p>
+        <p class="archive-note">总账单 JSON 包含所有已导入文件的原始明细和勾选状态，包括未勾选文件。请妥善保管。</p>
+      </section>
+      <template id="filter-template">
+        <div class="dates">
+          <input data-field="start" type="date" aria-label="开始日期">
+          <span>至</span>
+          <input data-field="end" type="date" aria-label="结束日期">
+        </div>
+        <details data-field="category"></details>
+        <details data-field="counterparty"></details>
+        <select data-field="direction" aria-label="收支类型">
+          <option value="">全部收支</option><option>支出</option><option>收入</option><option>不计收支</option><option>内部转账</option>
+        </select>
+        <button data-field="reset" class="text-button">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg>重置
+        </button>
+      </template>
+      <template id="picker-template">
+        <summary><span></span></summary>
+        <div class="picker">
+          <input type="search" autocomplete="off">
+          <div class="picker-tools">
+            <button class="text-button" data-action="add">全选搜索结果</button>
+            <button class="text-button" data-action="clear">清空选择</button>
+          </div>
+          <div class="options"></div>
+          <p class="no-match" hidden>没有匹配项</p>
+          <div class="picker-tools">
+            <span class="selected-count"></span>
+            <button class="text-button" data-action="close">完成</button>
+          </div>
+        </div>
+      </template>
+      <div id="workspace" hidden>
+        <div id="currencies" role="group" aria-label="切换统计币种" hidden></div>
+        <form id="pdf-report">
+          <label>PDF 仅列交易额大于 <input id="pdf-min" type="number" min="0" step="0.01" value="0" required aria-label="PDF 交易额门槛"> <span id="pdf-unit">元</span> 的交易对象</label>
+          <span>按交易额取前 100 名 · 不含交易明细</span>
+          <button class="primary" id="export-pdf">导出为 PDF</button>
+        </form>
+        <p id="pdf-error" class="filter-error" role="alert" hidden></p>
+        <p id="warning" hidden></p>
+        <section class="filters" id="chart-filters" aria-label="图表筛选">
+          <strong>图表筛选</strong>
+          <a class="text-button" href="#details">交易明细 ↓</a>
+        </section>
+        <p id="chart-error" class="filter-error" role="alert" hidden></p>
+        <div id="results">
+          <section class="metrics" aria-label="收支概览" aria-live="polite">
+            <article class="panel expense">
+              <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg>总支出</h2>
+              <strong id="expense"></strong><span id="expense-info"></span>
+            </article>
+            <article class="panel income">
+              <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M18 18H6V6"/></svg>总收入</h2>
+              <strong id="income"></strong><span id="income-info"></span>
+            </article>
+            <article class="panel balance">
+              <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12q0 2 2 2h15V8m0 4h-5v4h5"/></svg>收支结余</h2>
+              <strong id="balance"></strong><span>总收入 − 总支出</span>
+            </article>
+            <article class="panel internal">
+              <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg>内部转账</h2>
+              <strong id="internal"></strong><span id="internal-info"></span>
+            </article>
+            <article class="panel neutral">
+              <h2><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>不计收支</h2>
+              <strong id="neutral"></strong><span id="neutral-info"></span>
+            </article>
+          </section>
+          <section class="charts">
+            <article class="panel">
+              <div class="panel-heading">
+                <h2>收支走势</h2>
+                <div class="switch" id="granularity" aria-label="时间粒度" role="group">
+                  <button value="month" aria-pressed="true">按月</button><button value="day" aria-pressed="false">按日</button>
+                </div>
+              </div>
+              <div id="legend"></div>
+              <div id="trend"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-heading">
+                <h2>分类排行</h2>
+                <select id="ranking" aria-label="排行类型"><option>支出</option><option>收入</option><option>不计收支</option><option>内部转账</option></select>
+              </div>
+              <div id="bars" aria-label="分类金额柱状图"></div>
+            </article>
+          </section>
+        </div>
+        <section class="panel details" id="parties">
+          <div class="panel-heading">
+            <h2>交易对象汇总 <span id="party-count"></span></h2>
+            <select id="party-sort" aria-label="交易对象排序">
+              <option value="totalCents-desc">交易额从高到低</option><option value="totalCents-asc">交易额从低到高</option>
+              <option value="incomeCents-desc">收入从高到低</option><option value="incomeCents-asc">收入从低到高</option>
+              <option value="expenseCents-desc">支出从高到低</option><option value="expenseCents-asc">支出从低到高</option>
+              <option value="lastTime-desc">最后交易从晚到早</option><option value="lastTime-asc">最后交易从早到晚</option>
+            </select>
+          </div>
+          <section class="filters" id="party-filters" aria-label="交易对象汇总筛选">
+            <strong>对象筛选</strong>
+          </section>
+          <p class="hint">分类按该对象的交易额从高到低排列，展开可查看金额。交易额为收入、抵扣退款后的支出、内部转账和不计收支流水之和。内部转账和不计收支不影响结余。</p>
+          <p id="party-error" class="filter-error" role="alert" hidden></p>
+          <div class="party-wrap">
+            <table aria-label="按交易对象汇总">
+              <thead><tr><th>交易对象 / 分类</th><th>笔数</th><th>收入</th><th>支出</th><th>交易额</th><th>最后交易时间</th><th>操作</th></tr></thead>
+              <tbody id="party-rows"></tbody>
+            </table>
+          </div>
+          <p id="party-empty" class="empty" hidden>没有符合条件的交易对象</p>
+          <div class="pagination">
+            <button id="party-prev">上一页</button><span id="party-page"></span><button id="party-next">下一页</button>
+          </div>
+        </section>
+        <section class="panel details" id="details">
+          <div class="panel-heading">
+            <h2>交易明细 <span id="count"></span></h2>
+            <select id="detail-sort" aria-label="明细排序">
+              <option value="time-desc">时间从晚到早</option><option value="time-asc">时间从早到晚</option>
+              <option value="amountCents-desc">原始金额从高到低</option><option value="amountCents-asc">原始金额从低到高</option>
+              <option value="netCents-desc">计入金额从高到低</option><option value="netCents-asc">计入金额从低到高</option>
+            </select>
+          </div>
+          <section class="filters" id="detail-filters" aria-label="明细筛选">
+            <strong>明细筛选</strong>
+            <button id="rules" class="text-button" aria-controls="rules-text" aria-expanded="false">统计说明</button>
+          </section>
+          <div id="rules-text" hidden>
+            <p>图表、交易对象汇总和明细共享勾选的文件，各自独立筛选。微信按交易类型、招行按交易摘要分类，同名分类按平台区分。</p>
+            <p>同平台按交易订单号和收支类型去重，无订单号时匹配交易明细。招行对手按名称汇总，同名不同账号的交易归入同一对象。</p>
+            <p>中行信用卡按交易日归类，人民币和美元分开统计。切换币种会更新全部图表和列表。信用卡还款归入内部转账。跨币种匹配采用支付平台记录的实付金额，来源中保留原币金额。</p>
+            <p>银行卡流水按日期、人民币金额和本方卡号尾四位匹配，双方都有时间时精确到秒。仅合并唯一匹配，分类依次优先采用美团、支付宝、微信、银行。普通交易收支相反时不合并，一方不计收支时采用另一方方向。</p>
+            <p>美团通过微信或支付宝付款时，核对时间和渠道金额。余额混付要求渠道金额小于实付额。余额与银行卡混付仅合并同日、同卡、对方为美团且银行支出较小的还款。合并金额取美团实付额。</p>
+            <p>美团退款按商家单号前缀抵扣原支出。美团月付还款和花呗还款计入内部转账，不重复计入支出。</p>
+            <p>本人钱包充值、提现等与对应银行卡流水匹配后归入“内部转账”，按钱包原额统计一次，不影响结余。微信提现按备注中明确的服务费核对实际到账额。</p>
+            <p>笔数含内部转账和不计收支流水。微信退款遵循原始收支标记。关闭、失败、取消或撤销的收入和支出按零元计算。仍属不计收支的支付宝退款按交易对方和商家订单号抵扣唯一原单的支出。招行流水按入账正负号统计。</p>
+          </div>
+          <p id="detail-error" class="filter-error" role="alert" hidden></p>
+          <div class="table-wrap">
+            <table aria-label="筛选后的账单明细">
+              <thead><tr><th>交易时间</th><th>交易对方 / 商品说明</th><th>交易分类</th><th>收支</th><th>收付款方式</th><th>交易状态</th><th>原始金额</th><th>计入金额</th><th>来源</th></tr></thead>
+              <tbody id="transactions"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="empty" hidden>没有符合条件的交易，请调整筛选条件。</p>
+          <div class="pagination">
+            <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <dialog id="origin-dialog" aria-labelledby="origin-title">
+      <div class="panel-heading">
+        <h2 id="origin-title">交易来源</h2>
+        <button class="text-button" id="close-origin" autofocus>关闭</button>
+      </div>
+      <p id="origin-note"></p>
+      <div id="origins"></div>
+    </dialog>
+    <div id="drop" hidden>松开以追加总账单 JSON 或第三方账单</div>
+  </body>
+</html>

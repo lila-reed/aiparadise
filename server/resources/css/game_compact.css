@@ -1,0 +1,225 @@
+.game-panel-nav, .game-panel-close, .game-controls-reopen, .compact-only { display: none; }
+.game-layout[data-controls-collapsed] .game-controls:not([popover]) { display: none; }
+main:not([data-compact-game]) .game-layout[data-controls-collapsed] .game-controls-reopen {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+.board-error {
+  margin: 0;
+  padding: 6px 12px;
+  background: #34251f;
+  overflow-wrap: anywhere;
+}
+
+[data-compact-game] {
+  --game-accent: var(--accent, var(--gold));
+  --game-border: var(--line, var(--edge));
+  width: min(100% - 16px, 760px);
+  padding-bottom: 0;
+}
+[data-compact-game] .page-heading { display: none; }
+[data-compact-game] .game-layout {
+  display: grid;
+  grid-template: auto 1fr / minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: calc(100svh - 58px);
+  padding-block: 0 max(8px, env(safe-area-inset-bottom));
+}
+[data-compact-game] .game-panel-nav {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding-block: 4px;
+  background: #151e19;
+}
+[data-compact-game] .game-panel-nav .button {
+  min-height: 44px;
+  padding-inline: 4px;
+  font-size: 13px;
+}
+[data-compact-game]:has(#game-settings:popover-open) .game-panel-nav [popovertarget="game-settings"],
+[data-compact-game]:has(#game-info:popover-open) .game-panel-nav [popovertarget="game-info"],
+[data-compact-game]:has(#game-controls:popover-open) .game-panel-nav [popovertarget="game-controls"] {
+  border-color: var(--game-accent);
+}
+
+[data-compact-game] [popover] {
+  position: fixed;
+  inset: 8px auto 8px 8px;
+  width: min(360px, 100% - 24px);
+  max-height: calc(100% - 16px);
+  margin: 0;
+  padding: 10px 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: inherit;
+  box-shadow: 0 12px 40px #060d0ad9;
+}
+[data-compact-game] [popover]:not(:popover-open) { display: none; }
+[data-compact-game] [popover]:popover-open { display: block; }
+[data-compact-game] [popover]::backdrop { background: #080e0b80; }
+[data-compact-game] .info-panel[popover] { inset-inline: auto 8px; }
+[data-compact-game] .game-controls[popover] {
+  inset: auto 8px max(8px, env(safe-area-inset-bottom)) 8px;
+  width: min(540px, 100% - 16px);
+  margin-inline: auto;
+}
+[data-compact-game] .game-panel-close {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: block;
+  min-height: 44px;
+  margin: 0 0 8px auto;
+}
+[data-compact-game] .game-controls[popover] .replay-controls { margin-top: 8px; }
+[data-compact-game] .board-panel { grid-area: 2 / 1; }
+[data-compact-game] .board-heading {
+  min-height: 42px;
+  padding: 5px 9px;
+}
+[data-compact-game] .board-heading > div { flex: none; }
+[data-compact-game] .table-status { overflow-wrap: anywhere; }
+[data-compact-game] .action-panel,
+[data-compact-game] .hand-panel {
+  min-height: 0;
+  padding: 8px 9px;
+}
+[data-compact-game] .action-panel > header { margin-bottom: 5px; }
+[data-compact-game] :is(.action-panel, .hand-panel, [popover]) .button,
+[data-compact-game] .target-option { min-height: 44px; }
+[data-compact-game] :is(.speech-input, .text-input) {
+  min-height: 44px;
+  font-size: 16px;
+  scroll-margin-block: 56px 12px;
+}
+[data-compact-game] .button.action-handoff { display: inline-flex; margin-top: 6px; }
+[data-compact-game] .compact-only:not([hidden]) { display: block; }
+
+/* 社交游戏在窄屏按行展示玩家，阶段和发言有各自的空间。 */
+[data-compact-game] .roster-stage {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  height: auto;
+  min-height: 0;
+  padding: 7px 8px;
+  isolation: isolate;
+}
+.roster-stage .table-seats { scrollbar-width: thin; }
+[data-compact-game] .roster-stage :is(.table-rim, .table-felt) { z-index: -1; }
+[data-compact-game] .roster-stage .table-center {
+  position: static;
+  width: 100%;
+  gap: 3px;
+  transform: none;
+}
+[data-compact-game] .roster-stage .table-emblem { display: none; }
+[data-compact-game] .roster-stage .table-center strong {
+  font-size: 17px;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+[data-compact-game] .roster-stage #table-round:empty { display: none; }
+[data-compact-game] .roster-stage .table-seats {
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(88px, 31%), 1fr));
+  align-items: stretch;
+  gap: 4px;
+  max-height: max(190px, 40svh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+[data-compact-game] .roster-stage .table-seat {
+  position: static;
+  grid-template-columns: 23px minmax(0, 1fr);
+  align-content: start;
+  align-items: center;
+  justify-items: start;
+  gap: 3px;
+  width: auto;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid #42554a;
+  border-radius: 7px;
+  background: #14221be8;
+  transform: none;
+}
+[data-compact-game] .roster-stage .seat-avatar { width: 23px; }
+[data-compact-game] .roster-stage .table-seat.is-acting { border-color: var(--game-accent); background: #342d1f; }
+[data-compact-game] .roster-stage .table-seat.is-acting .seat-avatar { outline: 0; box-shadow: none; }
+[data-compact-game] .roster-stage .table-seat.is-acting::before,
+[data-compact-game] .roster-stage .speech-bubble { display: none; }
+[data-compact-game] .roster-stage .table-seat-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-compact-game] .roster-stage :is(.table-seat-word, .table-seat-notes) {
+  position: static;
+  grid-column: 1 / -1;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-compact-game] .roster-stage .table-seat-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+[data-compact-game] .roster-stage :is(.table-seat-word, .table-seat-marker, .table-seat-clue) {
+  padding-inline: 3px;
+  font-size: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.table-latest-message, .action-word {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--field);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.table-latest-message { max-height: 46px; overflow-y: auto; white-space: pre-wrap; }
+.table-pending {
+  max-height: 36px;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--game-accent);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.action-word { margin-bottom: 6px; color: var(--game-accent); }
+
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+  [data-compact-game] .board-panel {
+    display: grid;
+    grid-template: "meta meta" "stage actions" "bottom actions" / minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  [data-compact-game] .board-meta { grid-area: meta; }
+  [data-compact-game] .table-stage { grid-area: stage; }
+  [data-compact-game] .huolong-bottom { grid-area: bottom; }
+  [data-compact-game] :is(.action-panel, .hand-panel) {
+    grid-area: actions;
+    padding-block-start: 8px;
+    border-top: 0;
+    border-inline-start: 1px solid var(--game-border);
+  }
+}

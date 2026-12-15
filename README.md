@@ -1,0 +1,42 @@
+# AI Paradise
+
+一个可在浏览器中单机或联机游玩的游戏平台，也提供 AI 聊天、贪吃蛇 Bot 编程比赛和本地账单分析。
+
+[公共库](server/lilanode/README.md)提供模型、Agent、SQLite 和日志能力。两个项目各自内置一份 `server/lilanode/`，分别维护代码和服务商配置。游戏助手已独立至 `aigameassistant/`，在该目录运行 `node server/scripts/main.js`，访问 http://127.0.0.1:3100/ 。
+
+[文档导航](doc/README.md) · [架构与插件开发](doc/platform/architecture.md) · [贡献指南](AGENTS.md)
+
+## 准备环境
+
+1. 在 VS Code 中打开 `aiparadise_web.code-workspace`。Windows x64 优先使用仓库自带的 Node.js，Linux 和 macOS 请先安装 Node.js 26 和 npm。
+2. 确认信任仓库后，允许 VS Code 运行自动任务。打开工作区和调试 `Server` 前会执行 **初始化并检查开发环境**。也可在“终端 → 运行任务”中手动执行，在命令行使用 `node scripts/initialize_workspace.cjs`。
+3. 首次缺包时需要联网。初始化任务会用 `scripts/workspace_packages.json` 创建缺失的本地清单，并分别检查项目与公共库，已有依赖可复用。运行 `node scripts/initialize_workspace.cjs --check` 仅检查。
+4. Windows 可直接运行 `start.bat`，Linux 和 macOS 使用 `bash start.sh`。两者均自动准备依赖。首次启动无需设置环境变量。管理员登录后在「系统设置 → 模型连接」按服务商添加 API Key，密钥加密存入 SQLite。同库的游戏助手可复用这些密钥。
+
+## 启动和检查
+
+在仓库根目录运行 `node server/scripts/main.js`，以终端输出的 `SERVER_READY` 地址打开首页。默认端口为 3000。使用管理员页面中的「服务器停机」关闭服务。
+
+要按需启用游戏或 AI 服务，编辑 [main.json](server/config/main.json) 的 `disabledPlugins` 并重启。默认启用所有内置插件。[插件清单和配置示例](doc/platform/architecture.md#按需启用)列出了各插件影响的页面和接口。
+
+运行 `node scripts/check_project.cjs` 可检查文档、模块、TypeScript 并运行离线测试。检查使用独立进程启动临时服务，无需预先启动项目、登录模型账号或打开游戏。
+
+## Linux 服务启动
+
+部署时用服务账号在项目根目录执行 `node scripts/initialize_workspace.cjs`，确认 SQLite 内存库检查通过。请在目标系统安装依赖，避免直接复制 Windows 的 `node_modules`。服务账号需要能读取项目文件并写入 `.bin/`。
+
+对使用 systemd 的部署，建议前台运行 Node。以下是服务单元的片段，目录和 Node 路径要按实际部署替换。用服务账号执行 `command -v node` 和 `node -v` 核实路径与版本。
+
+```ini
+[Service]
+Type=simple
+WorkingDirectory=/opt/aiparadise_web
+ExecStart=/usr/bin/node /opt/aiparadise_web/server/scripts/main.js
+```
+
+也可使用 `/bin/bash /opt/aiparadise_web/start.sh --foreground`，此时服务的 PATH 需要包含 Node。无参数的 `bash start.sh` 会准备依赖并后台启动，日志重定向到 `.bin/server.log`，不适用于 `Type=simple`。修改服务单元后执行 `sudo systemctl daemon-reload` 再重启。启动失败时先查对应单元的日志，关注第一条报错和启动阶段。
+
+```sh
+systemctl show aiparadise-web.service -p Type -p ExecStart -p WorkingDirectory -p User
+sudo journalctl -u aiparadise-web.service -n 60 --no-pager
+```

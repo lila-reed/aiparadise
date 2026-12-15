@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>LLM 聊天 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/llm_chat.css">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <script type="module" src="../scripts/browser/llm_chat/llm_chat.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="LLM 聊天"></header>
+
+    <main id="workspace" class="workspace">
+      <aside id="history-panel" class="history-panel" aria-labelledby="history-title">
+        <div class="history-heading">
+          <h2 id="history-title">聊天记录</h2>
+          <button id="new-chat" class="new-chat" type="button" disabled><span aria-hidden="true">＋</span> 新建对话</button>
+        </div>
+        <nav aria-label="历史对话">
+          <ul id="chats" class="chat-list"></ul>
+          <p id="no-chats" class="quiet" hidden>暂无聊天记录</p>
+        </nav>
+      </aside>
+
+      <section class="thread" aria-labelledby="chat-title">
+        <header class="thread-heading">
+          <button id="show-history" class="mobile-control" type="button" aria-controls="history-panel" aria-expanded="false">记录</button>
+          <h1 id="chat-title">新对话</h1>
+          <button id="show-settings" class="mobile-control" type="button" aria-controls="settings-panel" aria-expanded="false">设置</button>
+        </header>
+        <div id="thread-scroll" class="thread-scroll" tabindex="0" aria-label="对话消息">
+          <div id="empty" class="empty-state">
+            <span class="empty-mark" aria-hidden="true">✦</span>
+            <h2>开始一段对话</h2>
+            <p>输入消息，或从聊天记录继续之前的对话。</p>
+          </div>
+          <ol id="messages" class="messages" aria-label="当前分支" hidden></ol>
+        </div>
+
+        <div class="compose-area">
+          <p id="notice" class="notice" role="status" hidden></p>
+          <div id="edit-bar" class="compose-banner" hidden>
+            <span>编辑这条消息以开启新分支</span>
+            <button id="cancel-edit" class="text-button" type="button">取消</button>
+          </div>
+          <div id="reply-bar" class="compose-banner" hidden>
+            <span>当前分支正在等待模型回复。</span>
+            <button id="resume-reply" class="text-button" type="button">生成回复</button>
+          </div>
+          <form id="composer" class="composer">
+            <label class="sr-only" for="input">聊天消息</label>
+            <textarea id="input" rows="2" placeholder="输入消息…" disabled></textarea>
+            <div class="compose-actions">
+              <span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
+              <button id="send" type="submit" disabled>发送 <span aria-hidden="true">↑</span></button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <aside id="settings-panel" class="settings-panel" aria-labelledby="settings-title">
+        <h2 id="settings-title">对话设置</h2>
+        <form id="settings-form">
+          <fieldset id="settings-fields" disabled>
+            <legend class="sr-only">AI 用户和生成参数</legend>
+            <div class="settings-section">
+              <label for="chat-ai">聊天对象</label>
+              <select id="chat-ai" required></select>
+              <p id="model-status" class="field-status" role="status" hidden></p>
+            </div>
+            <div class="settings-section">
+              <label for="prompt">系统提示词</label>
+              <textarea id="prompt" rows="5" placeholder="设置模型在本次对话中的角色、语气或规则"></textarea>
+            </div>
+            <div class="settings-section">
+              <h3>生成参数</h3>
+              <div class="parameter-grid">
+                <div><label for="temperature">温度</label><input id="temperature" type="number" min="0" step="any"></div>
+                <div><label for="top-p">Top P</label><input id="top-p" type="number" min="0" step="any"></div>
+              </div>
+              <label for="max-tokens">最大输出词元</label>
+              <input id="max-tokens" type="number" min="1" step="1">
+            </div>
+          </fieldset>
+          <button id="save-settings" class="save-settings" type="submit" disabled>保存设置</button>
+        </form>
+        <button id="delete-chat" class="delete-chat" type="button" disabled>删除对话</button>
+      </aside>
+      <button id="scrim" class="scrim" type="button" aria-label="关闭侧栏" hidden></button>
+    </main>
+    <dialog id="edit-message-dialog" class="chat-dialog" aria-labelledby="edit-message-title">
+      <form id="edit-message-form" method="dialog">
+        <h2 id="edit-message-title">编辑消息</h2>
+        <label class="sr-only" for="edit-message-content">消息内容</label>
+        <textarea id="edit-message-content" rows="9" required autofocus></textarea>
+        <p id="edit-message-status" class="field-status" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="cancel-message-edit" type="submit" value="cancel" formnovalidate>取消</button>
+          <button id="save-message-edit" class="primary-button" type="submit" value="save">保存修改</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="delete-dialog" class="chat-dialog confirm-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+      <form method="dialog">
+        <h2 id="delete-title">确认删除</h2>
+        <p id="delete-description"></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" autofocus>取消</button>
+          <button class="danger-button" type="submit" value="confirm">删除</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

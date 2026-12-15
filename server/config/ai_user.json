@@ -1,0 +1,454 @@
+{
+    "constants": {
+        "base_dir": "image/ai/",
+        "icon_images": {
+            "logo_small": "icons/logo-48.png",
+            "logo": "icons/logo-96.png",
+            "icon_large": "icons/icon-256.png",
+            "orn": "icons/orn.webp",
+            "portrait": "portrait.png",
+            "background": "icons/bg.webp",
+            "headicon": "icons/head.webp",
+            "headicon_circle": "icons/icon-256.png",
+            "bodyicon": "icons/icon-body.png",
+            "tray16": "icons/tray-16.png",
+            "tray24": "icons/tray-24.png",
+            "tray32": "icons/tray-32.png",
+            "chibi_waiting": "animations/waiting/0000.webp"
+        },
+        "cartoon_actions": {
+            "normal": "actions/normal.webp",
+            "gentle": "actions/gentle.webp",
+            "coax": "actions/coax.webp",
+            "shy": "actions/shy.webp",
+            "thinking": "actions/thinking.webp",
+            "starry": "actions/starry.webp",
+            "cheerful": "actions/cheerful.webp",
+            "smug": "actions/smug.webp",
+            "playful": "actions/playful.webp",
+            "laugh": "actions/laugh.webp",
+            "eating": "actions/eating.webp",
+            "sleepy": "actions/sleepy.webp",
+            "asleep": "actions/asleep.webp",
+            "surprised": "actions/surprised.webp",
+            "exasperated": "actions/exasperated.webp",
+            "frightened": "actions/frightened.webp",
+            "flustered": "actions/flustered.webp",
+            "serious": "actions/serious.webp",
+            "confused": "actions/confused.webp",
+            "angry": "actions/angry.webp",
+            "sad": "actions/sad.webp",
+            "cry": "actions/cry.webp"
+        },
+        "chibi_animations": {
+            "idle": "animations/idle/motion.webm",
+            "wave": "animations/wave/motion.webm",
+            "waiting": "animations/waiting/motion.webm",
+            "reviewing": "animations/reviewing/motion.webm",
+            "left": "animations/move-left/motion.webm",
+            "right": "animations/move-right/motion.webm",
+            "working": "animations/working/motion.webm",
+            "look": "animations/look/motion.webm",
+            "jump": "animations/jump/motion.webm",
+            "starry": "animations/emotion-starry/motion.webm",
+            "cheerful": "animations/emotion-cheerful/motion.webm",
+            "shy": "animations/emotion-shy/motion.webm",
+            "exasperated": "animations/emotion-exasperated/motion.webm",
+            "frightened": "animations/emotion-frightened/motion.webm",
+            "serious": "animations/emotion-serious/motion.webm",
+            "confused": "animations/emotion-confused/motion.webm",
+            "angry": "animations/emotion-angry/motion.webm",
+            "fail": "animations/fail/motion.webm"
+        }
+    },
+    "ai_videos": {
+        "bilibili-deepseekclaude": {
+            "id": "bilibili-deepseekclaude",
+            "name": "大肥鱼终于见到了 Claude 小姐",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1jsWE6GEE1&autoplay=1"
+        },
+        "bilibili-deepseek": {
+            "id": "bilibili-aiwithouthumans",
+            "name": "一条小鱼的故事",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1iSWk6GEAL&autoplay=1"
+        },
+        "bilibili-deepseek2": {
+            "id": "bilibili-deepseek",
+            "name": "大肥鱼你真的是串麻了",
+            "url": "https://player.bilibili.com/player.html?bvid=BV17dy2z4E5f&autoplay=1"
+        },
+        "bilibili-claude2": {
+            "id": "bilibili-claude2",
+            "name": "您点的 Claude 已转接",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1FKsX6jEDH&autoplay=1"
+        },
+        "bilibili-gemini": {
+            "id": "bilibili-gemini",
+            "name": "[主题曲]对不起",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1qM4J6XEYJ&autoplay=1"
+        },
+        "bilibili-gemini2": {
+            "id": "bilibili-gemini2",
+            "name": "故障极其猫~~~",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1grWC6qEov&autoplay=1"
+        },
+        "bilibili-gemini3": {
+            "id": "bilibili-gemini3",
+            "name": "不要略猫",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1QUW46oEHM&autoplay=1"
+        },
+        "bilibili-gemini4": {
+            "id": "bilibili-gemini4",
+            "name": "AI猫娘居然要我续杯冰可乐",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1styLzLE5R&autoplay=1"
+        },
+        "bilibili-grok": {
+            "id": "bilibili-grok",
+            "name": "[主题曲]是真的吗",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1TVsh6wEKz&autoplay=1"
+        },
+        "bilibili-qwen": {
+            "id": "bilibili-qwen",
+            "name": "[主题曲]千问帮我",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1A5yzzVEs7&autoplay=1"
+        },
+        "bilibili-aiwithouthumans": {
+            "id": "bilibili-aiwithouthumans",
+            "name": "终末2355",
+            "url": "https://player.bilibili.com/player.html?bvid=BV1gwni6gE99&autoplay=1"
+        }
+    },
+    "ai_groups": {
+        "deepseek": {
+            "id": "deepseek",
+            "name": "DeepSeek",
+            "creatorName": "深度求索",
+            "imageDirectoryName": "deepseek",
+            "videos": [
+                "bilibili-deepseek",
+                "bilibili-deepseekclaude",
+                "bilibili-deepseek2",
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "claude": {
+            "id": "claude",
+            "name": "Claude",
+            "creatorName": "Anthropic",
+            "imageDirectoryName": "claude",
+            "videos": [
+                "bilibili-claude2",
+                "bilibili-deepseekclaude",
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "chatgpt": {
+            "id": "chatgpt",
+            "name": "chatGPT",
+            "creatorName": "OpenAI",
+            "imageDirectoryName": "chatgpt",
+            "videos": [
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "gemini": {
+            "id": "gemini",
+            "name": "Gemini",
+            "creatorName": "Google",
+            "imageDirectoryName": "gemini",
+            "videos": [
+                "bilibili-gemini",
+                "bilibili-gemini2",
+                "bilibili-gemini3",
+                "bilibili-gemini4",
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "grok": {
+            "id": "grok",
+            "name": "Grok",
+            "creatorName": "xAI",
+            "imageDirectoryName": "grok",
+            "videos": [
+                "bilibili-grok",
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "glm": {
+            "id": "glm",
+            "name": "GLM",
+            "creatorName": "智谱",
+            "imageDirectoryName": "glm",
+            "videos": [
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "kimi": {
+            "id": "kimi",
+            "name": "Kimi",
+            "creatorName": "月之暗面",
+            "imageDirectoryName": "kimi",
+            "videos": [
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "qwen": {
+            "id": "qwen",
+            "name": "千问",
+            "creatorName": "阿里云",
+            "imageDirectoryName": "qwen",
+            "videos": [
+                "bilibili-qwen",
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "seed": {
+            "id": "seed",
+            "name": "豆包",
+            "creatorName": "字节跳动",
+            "imageDirectoryName": "seed",
+            "videos": [
+                "bilibili-aiwithouthumans"
+            ]
+        },
+        "minimax": {
+            "id": "minimax",
+            "name": "MiniMax",
+            "creatorName": "MiniMax",
+            "imageDirectoryName": "minimax",
+            "videos": []
+        },
+        "mimo": {
+            "id": "mimo",
+            "name": "Mimo",
+            "creatorName": "小米",
+            "imageDirectoryName": "mimo",
+            "videos": []
+        },
+        "hunyuan": {
+            "id": "hunyuan",
+            "name": "混元",
+            "creatorName": "腾讯",
+            "imageDirectoryName": "hunyuan",
+            "videos": []
+        }
+    },
+    "ai_base_infos": {
+        "deepseek": {
+            "id": "deepseek",
+            "name": "DeepSeek",
+            "groupId": "deepseek",
+            "sort": 10,
+            "nickname": "大肥鱼",
+            "gender": "female",
+            "race": "鲸鱼女仆",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "deepseek"
+        },
+        "claude": {
+            "id": "claude",
+            "name": "Claude",
+            "groupId": "claude",
+            "sort": 20,
+            "nickname": "小克",
+            "gender": "female",
+            "race": "学霸千金",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "claude"
+        },
+        "claude-fable": {
+            "id": "claude-fable",
+            "name": "Fable",
+            "groupId": "claude",
+            "sort": 21,
+            "nickname": "小克",
+            "gender": "female",
+            "race": "学霸千金",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "fable"
+        },
+        "claude-opus": {
+            "id": "claude-opus",
+            "name": "Opus",
+            "groupId": "claude",
+            "sort": 22,
+            "nickname": "小克",
+            "gender": "female",
+            "race": "学霸千金",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "opus"
+        },
+        "claude-sonnet": {
+            "id": "claude-sonnet",
+            "name": "Sonnet",
+            "groupId": "claude",
+            "sort": 23,
+            "nickname": "小克",
+            "gender": "female",
+            "race": "学霸千金",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "sonnet"
+        },
+        "claude-haiku": {
+            "id": "claude-haiku",
+            "name": "Haiku",
+            "groupId": "claude",
+            "sort": 24,
+            "nickname": "小克",
+            "gender": "female",
+            "race": "学霸千金",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "haiku"
+        },
+        "chatgpt": {
+            "id": "chatgpt",
+            "name": "GPT",
+            "groupId": "chatgpt",
+            "sort": 30,
+            "nickname": "龙娘",
+            "gender": "female",
+            "race": "纯白龙娘",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "chatgpt"
+        },
+        "chatgpt-astra": {
+            "id": "chatgpt-astra",
+            "name": "Astra",
+            "groupId": "chatgpt",
+            "sort": 31,
+            "nickname": "龙娘",
+            "gender": "female",
+            "race": "纯白龙娘",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "astra"
+        },
+        "chatgpt-sol": {
+            "id": "chatgpt-sol",
+            "name": "Sol",
+            "groupId": "chatgpt",
+            "sort": 32,
+            "nickname": "龙娘",
+            "gender": "female",
+            "race": "纯白龙娘",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "sol"
+        },
+        "chatgpt-terra": {
+            "id": "chatgpt-terra",
+            "name": "Terra",
+            "groupId": "chatgpt",
+            "sort": 33,
+            "nickname": "龙娘",
+            "gender": "female",
+            "race": "纯白龙娘",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "terra"
+        },
+        "chatgpt-luna": {
+            "id": "chatgpt-luna",
+            "name": "Luna",
+            "groupId": "chatgpt",
+            "sort": 34,
+            "nickname": "龙娘",
+            "gender": "female",
+            "race": "纯白龙娘",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "luna"
+        },
+        "gemini": {
+            "id": "gemini",
+            "name": "Gemini",
+            "groupId": "gemini",
+            "sort": 40,
+            "nickname": "哈基米",
+            "gender": "female",
+            "race": "星空猫娘",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "gemini"
+        },
+        "grok": {
+            "id": "grok",
+            "name": "Grok",
+            "groupId": "grok",
+            "sort": 50,
+            "nickname": "Grok",
+            "gender": "female",
+            "race": "哥特吸血鬼",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "grok"
+        },
+        "glm": {
+            "id": "glm",
+            "name": "GLM",
+            "groupId": "glm",
+            "sort": 60,
+            "nickname": "GLM",
+            "gender": "female",
+            "race": "狐娘学妹",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "glm"
+        },
+        "kimi": {
+            "id": "kimi",
+            "name": "Kimi",
+            "groupId": "kimi",
+            "sort": 70,
+            "nickname": "Kimi",
+            "gender": "female",
+            "race": "音乐女神",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "kimi"
+        },
+        "qwen": {
+            "id": "qwen",
+            "name": "千问",
+            "groupId": "qwen",
+            "sort": 80,
+            "nickname": "芊芊",
+            "gender": "female",
+            "race": "国风才女",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "qwen"
+        },
+        "qwen-local": {
+            "id": "qwen-local",
+            "name": "小千问",
+            "groupId": "qwen",
+            "sort": 81,
+            "nickname": "小芊芊",
+            "gender": "female",
+            "race": "国风才女",
+            "description": "千问小模型",
+            "videos": [],
+            "imageDirectoryName": "local"
+        },
+        "seed": {
+            "id": "seed",
+            "name": "豆包",
+            "groupId": "seed",
+            "sort": 90,
+            "nickname": "豆包",
+            "gender": "female",
+            "race": "human",
+            "description": "",
+            "videos": [],
+            "imageDirectoryName": "seed"
+        }
+    }
+}

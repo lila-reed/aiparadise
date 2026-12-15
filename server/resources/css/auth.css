@@ -1,0 +1,254 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #493641;
+  background: #fff8fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --auth-green: #c45b83;
+  --auth-green-dark: #a84469;
+  --auth-muted: #786b73;
+  --auth-border: #efd8e1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+.login-page,
+.auth-check-page {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 12% 10%, rgb(242 194 211 / 54%), transparent 35%),
+    radial-gradient(ellipse at 90% 88%, rgb(242 194 211 / 42%), transparent 32%),
+    #fff8fb;
+}
+
+.login-card,
+.auth-check-card {
+  width: min(100%, 420px);
+  padding: 38px;
+  border: 1px solid var(--auth-border);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 18px 55px rgb(123 65 88 / 10%);
+}
+
+.login-brand,
+.auth-mark {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 14px;
+  color: #fff;
+  background: var(--auth-green);
+  font-size: 1.45rem;
+  font-weight: 800;
+}
+
+.login-eyebrow {
+  margin: 26px 0 8px;
+  color: var(--auth-green);
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+}
+
+.login-card h1 {
+  margin: 0;
+  color: #583846;
+  font-size: 2rem;
+}
+
+.login-description,
+.auth-check-card p {
+  margin: 10px 0 0;
+  color: var(--auth-muted);
+  line-height: 1.6;
+}
+
+.login-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.login-form label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.login-form input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 1px solid #e5c7d2;
+  border-radius: 8px;
+  color: #493641;
+  background: #fff;
+  font: inherit;
+}
+
+.login-form input:focus-visible,
+.auth-button:focus-visible,
+.auth-secondary-button:focus-visible,
+.profile-back:focus-visible,
+.profile-tabs button:focus-visible {
+  outline: 3px solid #df91ae;
+  outline-offset: 2px;
+}
+
+.auth-button {
+  min-height: 48px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--auth-green);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 750;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.auth-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--auth-green-dark);
+}
+
+.auth-button:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.auth-secondary-button {
+  display: grid;
+  min-height: 44px;
+  margin-top: 12px;
+  place-items: center;
+  border: 1px solid var(--auth-border);
+  border-radius: 8px;
+  color: var(--auth-green-dark);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.auth-secondary-button:hover {
+  background: #fff3f7;
+}
+
+.auth-status {
+  margin: 2px 0 0;
+  color: var(--auth-green-dark);
+  font-size: 0.9rem;
+}
+
+.form-message {
+  min-height: 1.4em;
+  margin: 2px 0 0;
+  color: #a23d32;
+  font-size: 0.9rem;
+}
+
+.password-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: #754715;
+  background: #fff2d8;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.password-warning:empty {
+  position: absolute;
+  padding: 0;
+}
+
+.profile-back {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--auth-green-dark);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.profile-back:hover {
+  background: #fff0f5;
+}
+
+.profile-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #fff0f5;
+}
+
+.profile-tabs button {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--auth-green-dark);
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.profile-tabs button[aria-selected="true"] {
+  color: #fff;
+  background: var(--auth-green-dark);
+}
+
+.profile-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.profile-delete-form {
+  padding-top: 16px;
+  border-top: 1px solid var(--auth-border);
+}
+
+.profile-feedback {
+  margin: 0;
+  color: var(--auth-green-dark);
+  font-size: 0.9rem;
+}
+
+.profile-feedback.is-error {
+  color: #a23d32;
+}
+
+.auth-check-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+}
+
+.auth-check-card p {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 28px 24px;
+  }
+}

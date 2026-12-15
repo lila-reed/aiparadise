@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Server (folder)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/debug_server.cjs",
+      "cwd": "${workspaceFolder}",
+      "windows": { "runtimeExecutable": "${workspaceFolder}/tools/node-v26.13.1-win-x64/node.exe" },
+      "skipFiles": [
+        "<node_internals>/**"
+      ],
+      "serverReadyAction": {
+        "pattern": "SERVER_READY: http://localhost:(\\d+)",
+        "uriFormat": "http://localhost:%s",
+        "action": "openExternally"
+      }
+    }
+  ]
+}

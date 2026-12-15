@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>贪吃蛇 · AI 游戏比赛</title>
+    <link rel="stylesheet" href="../css/snake01.css">
+    <link rel="stylesheet" href="../css/snake_match.css">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <script type="module" src="../scripts/browser/games/snake01/snake_match.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="贪吃蛇 AI 游戏比赛"></header>
+    <main class="game-page">
+      <header class="page-header">
+        <h1>贪吃蛇 AI 游戏比赛</h1>
+      </header>
+      <div class="game-layout">
+        <aside class="settings-panel" aria-label="比赛设置">
+          <h2>游戏规则</h2>
+          <select id="match-rule-configuration" class="match-rule-configuration" aria-label="游戏规则" disabled></select>
+          <dl id="match-rules" class="match-rules"></dl>
+          <button id="edit-rules" class="button button-secondary" type="button" aria-haspopup="dialog" disabled>更改规则</button>
+          <h2 class="roster-heading">参赛选手</h2>
+          <ul id="match-roster" class="match-roster"></ul>
+          <template id="agent-countdown-template">
+            <span class="agent-countdown" role="timer" aria-label="剩余工作时间">
+              <time></time>
+              <small></small>
+            </span>
+          </template>
+          <p id="empty-roster" class="settings-hint">尚未选择参赛选手。</p>
+          <button id="edit-roster" class="button button-secondary" type="button" aria-haspopup="dialog" disabled>参赛选手选择</button>
+          <h2 class="roster-heading">历史比赛</h2>
+          <ul id="match-history" class="match-history"></ul>
+          <p id="history-status" class="settings-hint" role="status">正在读取历史比赛…</p>
+          <div class="history-actions">
+            <button id="refresh-history" class="button button-secondary" type="button">刷新</button>
+            <button id="more-history" class="button button-secondary" type="button" hidden>加载更多</button>
+          </div>
+        </aside>
+        <div class="match-main">
+          <section class="board-panel" aria-label="录像回放">
+            <p id="game-status" class="game-status" role="status">正在准备回放…</p>
+            <div id="game-board" class="game-board" role="grid" aria-label="贪吃蛇棋盘"></div>
+            <div class="button-row">
+              <button id="replay-game" class="button button-primary" type="button">载入录像</button>
+              <button id="pause-game" class="button button-secondary" type="button" disabled>暂停回放</button>
+              <button id="clear-replay" class="button button-secondary" type="button">清除回放</button>
+              <input id="replay-file" type="file" accept=".json,application/json" hidden>
+            </div>
+            <div class="settings-row">
+              <label for="turn-speed">回放速度</label>
+              <select id="turn-speed">
+                <option value="1000">1 回合/秒</option>
+                <option value="500">2 回合/秒</option>
+                <option value="200" selected>5 回合/秒</option>
+                <option value="100">10 回合/秒</option>
+                <option value="50">20 回合/秒</option>
+              </select>
+            </div>
+          </section>
+          <section class="board-panel match-panel" aria-labelledby="match-title">
+            <h2 id="match-title">AI 游戏比赛</h2>
+            <div class="button-row match-actions">
+              <button id="start-match" class="button button-primary" type="button" disabled>开始比赛</button>
+              <button id="simulate-match" class="button button-secondary" type="button" disabled>演示模拟比赛</button>
+              <button id="new-match" class="button button-secondary" type="button" hidden>新建比赛</button>
+              <button id="rematch" class="button button-secondary" type="button" hidden>沿用设置再赛</button>
+            </div>
+            <p id="match-status" class="game-status" role="status">正在读取比赛配置…</p>
+            <p id="match-error" class="settings-error" role="alert"></p>
+            <p id="match-cancellation" class="settings-error" role="alert"></p>
+            <div id="simulation-result" class="simulation-result" hidden>
+              <p id="simulation-summary"></p>
+              <ul id="simulation-failures" class="simulation-failures"></ul>
+              <div class="button-row">
+                <button id="play-simulation" class="button button-primary" type="button">播放录像</button>
+                <a id="download-simulation" class="button button-secondary" download>下载录像 JSON</a>
+              </div>
+            </div>
+            <section id="agent-work" class="agent-work" aria-labelledby="agent-work-title" hidden>
+              <div class="agent-work-heading">
+                <h3 id="agent-work-title">Agent 操作记录</h3>
+                <button id="view-raw-log" class="button button-secondary" type="button" aria-haspopup="dialog">查看原始记录</button>
+              </div>
+              <div id="agent-tabs" class="agent-tabs" role="tablist" aria-label="参赛选手"></div>
+              <div id="agent-log" class="agent-log" role="tabpanel" tabindex="0"></div>
+            </section>
+          </section>
+        </div>
+        <aside class="info-panel" aria-label="游戏信息">
+          <section class="summary-card" aria-label="对局统计">
+            <div class="summary-item">
+              <span>回合</span>
+              <strong id="turn-count">0</strong>
+            </div>
+            <div class="summary-item">
+              <span>吃豆总数</span>
+              <strong id="beans-eaten">0</strong>
+            </div>
+          </section>
+
+          <div id="player-cards" class="player-cards"></div>
+          <section class="important-event-card" aria-label="重要事件">
+            <h2>重要事件</h2>
+            <div
+              id="important-event-log"
+              class="important-event-log"
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              <p class="important-event-empty">暂无重要事件。</p>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <dialog id="rule-dialog" class="match-dialog" aria-labelledby="rule-title">
+        <form id="rule-form" novalidate>
+          <h2 id="rule-title">更改规则</h2>
+          <div id="rule-fields" class="settings-form"></div>
+          <p class="settings-hint">豆子间隔为 0 时关闭定时生成。</p>
+          <p id="rule-error" class="settings-error" role="alert"></p>
+          <div class="button-row">
+            <button id="cancel-rules" class="button button-secondary" type="button">取消</button>
+            <button class="button button-primary" type="submit">确定</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="roster-dialog" class="match-dialog" aria-labelledby="roster-title">
+        <form id="roster-form">
+          <h2 id="roster-title">参赛选手选择</h2>
+          <div class="setting-field roster-select">
+            <label for="eligible-agent">可用 AI Agent</label>
+            <select id="eligible-agent"></select>
+            <button id="add-agent" class="button button-secondary" type="button">添加</button>
+          </div>
+          <p id="empty-draft" class="settings-hint">添加选手后，可为每个席位单独选择 Mastra 或 Codex。</p>
+          <ul id="draft-roster" class="match-roster"></ul>
+          <p id="account-hint" class="settings-hint" role="status" hidden></p>
+          <p id="roster-error" class="settings-error" role="alert"></p>
+          <div class="button-row">
+            <button id="cancel-roster" class="button button-secondary" type="button">取消</button>
+            <button class="button button-primary" type="submit">确定</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="raw-log-dialog" class="match-dialog raw-log-dialog" aria-labelledby="raw-log-title">
+        <h2 id="raw-log-title">Agent 原始记录</h2>
+        <p id="raw-log-status" class="settings-hint" role="status"></p>
+        <pre id="raw-log-content" tabindex="0"></pre>
+        <div class="button-row">
+          <button id="more-raw-log" class="button button-secondary" type="button">加载更多</button>
+          <form method="dialog">
+            <button class="button button-primary" type="submit">关闭</button>
+          </form>
+        </div>
+      </dialog>
+      <template id="player-card-template">
+        <section class="player-card">
+          <h2>
+            <span class="player-name">
+              <span class="player-color-swatch" aria-hidden="true"></span>
+              <span class="player-label"></span>
+            </span>
+          </h2>
+          <p class="player-status">存活</p>
+          <dl>
+            <div><dt>长度</dt><dd data-stat="length">1</dd></div>
+            <div><dt>生命值</dt><dd data-stat="health">100</dd></div>
+            <div><dt>吃豆</dt><dd data-stat="beans">0</dd></div>
+            <div><dt>存活回合</dt><dd data-stat="turns">0</dd></div>
+            <div><dt>淘汰对手</dt><dd data-stat="eliminations">0</dd></div>
+          </dl>
+        </section>
+      </template>
+
+      <noscript>请启用 JavaScript 后加载比赛和录像。</noscript>
+    </main>
+  </body>
+</html>

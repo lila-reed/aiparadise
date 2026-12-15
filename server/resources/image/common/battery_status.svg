@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="battery_outline" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="1" y="2" width="19" height="10" rx="2"/>
+      <path d="M22 5v4" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <symbol id="full" viewBox="0 0 24 14">
+    <use href="#battery_outline"/>
+    <rect x="3.5" y="4.5" width="14" height="5" rx=".75" fill="currentColor"/>
+  </symbol>
+  <symbol id="high" viewBox="0 0 24 14">
+    <use href="#battery_outline"/>
+    <rect x="3.5" y="4.5" width="10.5" height="5" rx=".75" fill="currentColor"/>
+  </symbol>
+  <symbol id="medium" viewBox="0 0 24 14">
+    <use href="#battery_outline"/>
+    <rect x="3.5" y="4.5" width="7" height="5" rx=".75" fill="currentColor"/>
+  </symbol>
+  <symbol id="low" viewBox="0 0 24 14">
+    <use href="#battery_outline"/>
+    <rect x="3.5" y="4.5" width="3.5" height="5" rx=".75" fill="#ffafa5"/>
+  </symbol>
+  <symbol id="empty" viewBox="0 0 24 14">
+    <use href="#battery_outline"/>
+  </symbol>
+  <symbol id="charging" viewBox="0 0 24 14">
+    <use href="#battery_outline"/>
+    <path d="M11.5 3 7 7.6h3.2l-.7 3.4L14 6.4h-3.2z" fill="#eac481"/>
+  </symbol>
+</svg>

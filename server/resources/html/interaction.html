@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>互动派对 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <link rel="stylesheet" href="../css/interaction.css">
+    <link rel="stylesheet" href="../css/game_compact.css">
+    <script type="module" src="../scripts/browser/games/interaction/interaction_page.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="互动派对" data-share-page></header>
+    <main class="interaction-page" hidden>
+      <header class="page-heading">
+        <div>
+          <h1>互动派对</h1>
+          <p>谁是卧底与额头猜词 · 联机房间对战</p>
+        </div>
+        <a class="hall-link" href="../index.html">返回游戏大厅 <span aria-hidden="true">↗</span></a>
+      </header>
+
+      <div class="game-layout">
+        <nav class="game-panel-nav" aria-label="对局面板">
+          <button class="button" type="button" popovertarget="game-settings">房间与设置</button>
+          <button class="button" type="button" popovertarget="game-info">对局状态</button>
+          <button class="button" type="button" popovertarget="game-controls">对局控制</button>
+        </nav>
+        <aside id="game-settings" class="panel settings-panel" aria-labelledby="settings-title">
+          <section class="online-lobby" aria-labelledby="lobby-title">
+            <h2 id="lobby-title">联机房间</h2>
+            <p id="interaction-lobby-status" class="setting-note" role="status">正在连接联机大厅…</p>
+            <ul id="interaction-room-list" class="room-list" aria-label="房间列表"></ul>
+            <button id="create-interaction-room" class="button button-primary" type="button" disabled>创建房间</button>
+            <button id="leave-interaction-room" class="button" type="button" hidden>离开房间</button>
+          </section>
+
+          <h2 id="settings-title">对局设置</h2>
+          <form id="interaction-settings">
+            <fieldset id="match-settings" class="match-settings" aria-label="联机游戏设置">
+              <fieldset class="game-modes">
+                <legend>游戏类型</legend>
+                <label class="mode-option">
+                  <input type="radio" name="interaction-mode" value="undercover" checked>
+                  <span class="mode-icon undercover-icon" aria-hidden="true">◉</span>
+                  <span><strong>谁是卧底</strong><small>4 人以上 · 词条推理</small></span>
+                </label>
+                <label class="mode-option">
+                  <input type="radio" name="interaction-mode" value="hedbanz">
+                  <span class="mode-icon hedbanz-icon" aria-hidden="true">?</span>
+                  <span><strong>额头猜词</strong><small>2 人以上 · 二元问答</small></span>
+                </label>
+              </fieldset>
+
+              <fieldset class="settings-group">
+                <legend>游戏设置</legend>
+                <label class="setting-row" for="player-count">
+                  <span>玩家人数</span>
+                  <input id="player-count" type="number" min="4" max="24" step="1" value="6" required>
+                </label>
+                <label id="undercover-count-row" class="setting-row" for="undercover-count">
+                  <span>卧底数量</span>
+                  <select id="undercover-count"></select>
+                </label>
+                <label id="max-guesses-row" class="setting-row" for="max-guesses" hidden>
+                  <span>猜测机会</span>
+                  <input id="max-guesses" type="number" min="1" max="20" step="1" value="3" required>
+                </label>
+                <label class="setting-row" for="bot-delay">
+                  <span>Bot 延时</span>
+                  <select id="bot-delay">
+                    <option value="0">立即</option>
+                    <option value="200">0.2 秒</option>
+                    <option value="450" selected>0.45 秒</option>
+                    <option value="1000">1 秒</option>
+                    <option value="2000">2 秒</option>
+                  </select>
+                </label>
+                <p id="rule-note" class="setting-note"></p>
+              </fieldset>
+
+              <fieldset class="settings-group seat-settings">
+                <legend>玩家设置</legend>
+                <div id="seat-settings"></div>
+                <p id="seat-login-note" class="setting-note">仅支持联机对战：请先创建或加入房间。</p>
+              </fieldset>
+            </fieldset>
+          </form>
+
+          <section class="identity-panel" aria-labelledby="identity-title">
+            <h3 id="identity-title">我的词条</h3>
+            <div id="player-identity" class="identity-card"></div>
+          </section>
+        </aside>
+
+        <section id="board-panel" class="panel board-panel" aria-labelledby="table-title">
+          <div class="board-meta">
+            <header class="board-heading">
+              <div><span id="mode-mark" class="mode-icon" aria-hidden="true">◉</span><h2 id="table-title">谁是卧底</h2></div>
+              <p id="table-status" class="table-status" role="status"></p>
+            </header>
+            <p id="control-error" class="error-message board-error" role="alert" hidden></p>
+          </div>
+          <div id="table-stage" class="table-stage roster-stage" aria-label="游戏桌">
+            <div class="table-rim" aria-hidden="true"></div>
+            <div class="table-felt" aria-hidden="true"></div>
+            <div class="table-center">
+              <span id="table-emblem" class="table-emblem" aria-hidden="true">◉</span>
+              <strong id="table-phase" aria-live="polite">等待进入联机房间</strong>
+              <span id="table-actor" class="table-actor" hidden></span>
+              <p id="table-pending" class="table-pending compact-only" tabindex="0" hidden></p>
+              <span id="table-round"></span>
+            </div>
+            <ol id="table-seats" class="table-seats" aria-label="玩家座位" tabindex="0"></ol>
+            <p id="table-latest-message" class="table-latest-message compact-only" tabindex="0" hidden></p>
+          </div>
+
+          <section class="action-panel" aria-labelledby="action-title">
+            <header><h3 id="action-title">玩家操作</h3><span id="action-view"></span></header>
+            <p id="action-word" class="action-word compact-only" hidden></p>
+            <div id="player-actions"></div>
+            <p id="action-error" class="error-message" role="alert" hidden></p>
+          </section>
+        </section>
+
+        <aside id="game-info" class="panel info-panel" aria-labelledby="info-title">
+          <h2 id="info-title">游戏状态</h2>
+          <section class="turn-card" aria-labelledby="turn-title">
+            <h3 id="turn-title">当前行动</h3>
+            <strong id="turn-player" aria-live="polite">等待加入房间</strong>
+            <p id="turn-note" class="muted"></p>
+          </section>
+          <dl id="match-stats" class="match-stats"></dl>
+          <section class="scoreboard" aria-labelledby="scores-title">
+            <div class="score-heading">
+              <h3 id="scores-title">玩家积分记录</h3>
+              <span>累计积分</span>
+            </div>
+            <ol id="score-list" class="score-list"></ol>
+          </section>
+          <p id="match-result" class="match-result" hidden></p>
+          <div class="info-buttons">
+            <button id="open-history" class="button" type="button" aria-haspopup="dialog" aria-controls="history-dialog" disabled>对局记录</button>
+            <button id="open-rules" class="button" type="button" aria-haspopup="dialog" aria-controls="rules-dialog">规则说明</button>
+          </div>
+        </aside>
+
+        <section id="game-controls" class="panel game-controls" aria-label="对局控制">
+          <div class="control-row">
+            <div class="control-buttons">
+              <button id="start-game" class="button button-primary" type="button" disabled><span aria-hidden="true">▶</span> 开始游戏</button>
+              <button id="restart-game" class="button" type="button" hidden><span aria-hidden="true">↻</span> 再来一局</button>
+              <button id="return-setup" class="button" type="button" hidden>返回房间设置</button>
+              <button id="export-game" class="button" type="button" disabled><span aria-hidden="true">↓</span> 导出对局记录</button>
+            </div>
+            <span id="room-match-badge" class="muted">仅联机模式 · 请先创建或加入房间</span>
+          </div>
+        </section>
+      </div>
+
+      <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title">
+        <header class="history-heading">
+          <div><h2 id="history-title">对局记录</h2><p id="history-view" class="muted"></p></div>
+          <form method="dialog"><button class="button" type="submit" autofocus>关闭</button></form>
+        </header>
+        <div class="history-tabs" aria-label="记录类型">
+          <button id="speech-tab" class="button" type="button" aria-pressed="true">发言与问答</button>
+          <button id="actions-tab" class="button" type="button" aria-pressed="false">行动历史</button>
+          <button id="results-tab" class="button" type="button" aria-pressed="false">公开结算</button>
+        </div>
+        <div id="history-content" class="history-content"></div>
+      </dialog>
+
+      <dialog id="rules-dialog" class="history-dialog" aria-labelledby="rules-title">
+        <header class="history-heading">
+          <h2 id="rules-title">规则说明</h2>
+          <form method="dialog"><button class="button" type="submit" autofocus>关闭</button></form>
+        </header>
+        <div id="rules-content" class="history-content"></div>
+      </dialog>
+
+    </main>
+    <noscript>请启用 JavaScript 后开始游戏。</noscript>
+  </body>
+</html>
+

@@ -1,0 +1,90 @@
+{
+  "constants": {
+    "defaultVariant": "basic",
+    "baseFan": 1,
+    "winPolicy": { "Multiple": "multiple", "Nearest": "nearest", "HighestFan": "highestFan" },
+    "kongPayer": { "All": "all", "Source": "source" },
+    "action": {
+      "Discard": "discard", "DeclareReady": "declareReady", "Win": "win", "Pass": "pass",
+      "Chi": "chi", "Peng": "peng", "ExposedKong": "exposedKong",
+      "ConcealedKong": "concealedKong", "AddedKong": "addedKong", "HonorBankKong": "honorBankKong"
+    },
+    "phase": { "Ready": "ready", "Discard": "discard", "Response": "response", "RoundEnded": "roundEnded", "GameOver": "gameOver" },
+    "specialMeld": { "HonorBank": "honorBank", "Flower": "flower" },
+    "turnSource": { "Kong": "kong" },
+    "groupType": { "Triplet": "triplet", "Sequence": "sequence" },
+    "handKind": { "Standard": "standard", "SevenPairs": "sevenPairs", "ThirteenOrphans": "thirteenOrphans" },
+    "tileFamily": { "Suited": "suited", "Honor": "honor" },
+    "defaultPlayerIds": ["east", "south", "west", "north"],
+    "replayDeal": "deal"
+  },
+  "variants": {
+    "basic": {
+      "display": { "icon": "東", "name": "基础麻将", "description": "经典规则 · 一炮多响" },
+      "includeHonors": true,
+      "includeFlowers": false,
+      "reserveTiles": 8,
+      "useWildTile": false,
+      "allowChi": false,
+      "allowReady": true,
+      "showConcealedKong": false,
+      "allowRobKong": true,
+      "winPolicy": "multiple",
+      "datongHonors": false,
+      "dealerRounds": 3,
+      "baseScoreMultiplier": 10,
+      "discardSourceLossMultiplier": 1,
+      "discardOtherLossMultiplier": 0,
+      "selfDrawLossMultiplier": 1,
+      "fan": {
+        "thirteenOrphans": 4, "sevenPairs": 4, "bigFourWinds": 16, "bigThreeDragons": 8,
+        "pureTerminals": 1, "allHonors": 4, "missingSuit": 0, "pureFlush": 8, "halfFlush": 3,
+        "allPungs": 3, "purePungs": 16, "halfPungs": 6, "bigFour": 4, "singlePairHand": 8,
+        "dragon": 3, "luxurySevenPairs": 16, "selfDraw": 3, "kongFlower": 2, "robKong": 1,
+        "kongDiscard": 1, "lastTileDraw": 6, "heavenlyWin": 1, "noTerminals": 1, "singleWait": 1,
+        "closedWaits": 0, "allWaits": 0, "heavenlyReady": 0, "heavenlyKong": 0, "consecutiveKong": 0,
+        "declaredReady": 0, "readyAfterChi": 0, "readyAfterPeng": 0, "readyAfterKong": 0,
+        "noHonors": 0, "exposedKong": 0, "concealedKong": 1, "concealedTriplet": 0,
+        "doubleConcealedKong": 1, "doubleConcealedTriplet": 0, "tripleConcealedKong": 2,
+        "tripleConcealedTriplet": 1, "quadConcealedKong": 4, "quadConcealedTriplet": 2,
+        "tripleKong": 1, "quadKong": 2, "honorKong": 0, "honorTriplet": 0,
+        "terminalTriplet": 0, "terminalKong": 0
+      },
+      "kongPayments": {
+        "exposedKong": { "amount": 0, "payer": "source", "dealerDouble": false },
+        "addedKong": { "amount": 0, "payer": "all", "dealerDouble": false },
+        "concealedKong": { "amount": 0, "payer": "all", "dealerDouble": false },
+        "honorBank": { "amount": 0, "payer": "all", "dealerDouble": false }
+      }
+    },
+    "datong": {
+      "display": { "icon": "中", "name": "大同麻将", "description": "宝牌 · 亮字补牌" },
+      "useWildTile": true,
+      "winPolicy": "nearest",
+      "datongHonors": true,
+      "baseScoreMultiplier": 10,
+      "kongPayments": {
+        "exposedKong": { "amount": 2, "payer": "all", "dealerDouble": true },
+        "addedKong": { "amount": 4, "payer": "source", "dealerDouble": true },
+        "concealedKong": { "amount": 2, "payer": "all", "dealerDouble": true },
+        "honorBank": { "amount": 0, "payer": "all", "dealerDouble": true }
+      }
+    }
+  },
+  "voiceDefaults": { "robotGender": "female", "humanGender": "female" },
+  "fanNames": {
+    "baseFan": "底番", "thirteenOrphans": "十三幺", "sevenPairs": "七对", "bigFourWinds": "大四喜", "bigThreeDragons": "大三元",
+    "pureTerminals": "清幺九", "allHonors": "字一色", "missingSuit": "缺一门", "pureFlush": "清一色",
+    "halfFlush": "混一色", "allPungs": "碰碰胡", "purePungs": "清碰", "halfPungs": "混碰",
+    "bigFour": "大吊车", "singlePairHand": "手把一", "dragon": "龙", "luxurySevenPairs": "连七对",
+    "selfDraw": "自摸", "kongFlower": "杠上开花", "robKong": "抢杠", "kongDiscard": "杠上炮",
+    "lastTileDraw": "海底捞月", "heavenlyWin": "天胡", "noTerminals": "断幺九", "singleWait": "单吊",
+    "closedWaits": "对倒", "allWaits": "全胡", "heavenlyReady": "天听", "heavenlyKong": "天杠",
+    "consecutiveKong": "连杠", "declaredReady": "报听", "readyAfterChi": "吃听", "readyAfterPeng": "碰听",
+    "readyAfterKong": "杠听", "noHonors": "无字", "exposedKong": "明杠", "concealedKong": "暗杠",
+    "concealedTriplet": "暗刻", "doubleConcealedKong": "双暗杠", "doubleConcealedTriplet": "双暗刻",
+    "tripleConcealedKong": "三暗杠", "tripleConcealedTriplet": "三暗刻", "quadConcealedKong": "四暗杠",
+    "quadConcealedTriplet": "四暗刻", "tripleKong": "三杠", "quadKong": "四杠", "honorKong": "字杠",
+    "honorTriplet": "字刻", "terminalTriplet": "幺九刻", "terminalKong": "幺九杠"
+  }
+}

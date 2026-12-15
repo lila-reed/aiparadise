@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>注册 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/auth.css">
+    <script type="module" src="../scripts/browser/auth/register.js"></script>
+  </head>
+  <body class="login-page">
+    <main class="login-card">
+      <div class="login-brand" aria-hidden="true">A</div>
+      <p class="login-eyebrow">AI PARADISE</p>
+      <h1>注册账户</h1>
+      <form id="register-form" class="login-form" method="post">
+        <label for="register-username">用户名</label>
+        <input id="register-username" name="username" autocomplete="username" maxlength="60" required autofocus>
+        <label for="register-password">密码</label>
+        <input id="register-password" name="password" type="password" autocomplete="new-password" aria-describedby="register-password-warning" required>
+        <p id="register-password-warning" class="password-warning" role="status"></p>
+        <label for="register-confirm-password">确认密码</label>
+        <input id="register-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required>
+        <button class="auth-button" type="submit">注册</button>
+        <p id="register-message" class="form-message" role="alert"></p>
+      </form>
+      <a class="auth-secondary-button" href="login.html">返回登录</a>
+    </main>
+  </body>
+</html>

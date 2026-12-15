@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>AI Agent 实验台 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/agent_lab.css">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <script type="module" src="../scripts/browser/agent_lab/agent_lab.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="AI Agent 实验台"></header>
+    <main class="lab-main">
+      <h1>AI Agent 实验台</h1>
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <form id="launch" class="panel launch">
+        <label for="ai-user">AI 用户<select id="ai-user" name="aiUserId" required disabled></select></label>
+        <label for="runtime">Agent 后端<select id="runtime" required disabled></select></label>
+        <label for="game">游戏<select id="game" name="game" required disabled></select></label>
+        <button id="start" disabled>开始编写 Bot</button>
+        <p id="availability" class="availability" hidden></p>
+      </form>
+
+      <div class="lab-layout">
+        <aside class="panel history" aria-labelledby="history-title">
+          <h2 id="history-title">我的任务</h2>
+          <ul id="runs"></ul>
+          <p id="no-runs" class="muted">暂无任务。</p>
+          <button id="more-runs" type="button" hidden>查看更多</button>
+        </aside>
+
+        <section class="panel detail" aria-labelledby="detail-title">
+          <div class="detail-header">
+            <div><h2 id="detail-title">任务详情</h2><p id="run-meta" class="muted" hidden></p></div>
+            <div class="detail-actions">
+              <output id="status" class="status" hidden></output>
+              <button id="view-agent-input" type="button" aria-haspopup="dialog" aria-controls="agent-input-dialog" hidden>查看 Agent 参数</button>
+            </div>
+          </div>
+          <p id="empty" class="muted">选择任务以查看工作记录。</p>
+          <section id="logs" aria-labelledby="log-title" hidden>
+            <h3 id="log-title">工作记录</h3>
+            <ol id="events" tabindex="0"></ol>
+          </section>
+          <pre id="result" hidden></pre>
+          <section id="deliverable" aria-labelledby="deliverable-title" hidden>
+            <h3 id="deliverable-title">已提交的 Bot</h3>
+            <details><summary>查看源代码</summary><pre id="source"></pre></details>
+            <form id="simulate" class="simulate">
+              <label for="mode">模拟方式<select id="mode"></select></label>
+              <label for="seed">起始种子<input id="seed" type="number" min="0" placeholder="随机"></label>
+              <button id="simulate-button">运行模拟</button>
+            </form>
+            <section id="match" aria-labelledby="match-title" hidden>
+              <h3 id="match-title">对局结果</h3>
+              <ul id="replay-downloads"></ul>
+              <pre id="match-json"></pre>
+            </section>
+          </section>
+        </section>
+      </div>
+      <dialog id="agent-input-dialog" class="panel input-dialog" aria-labelledby="agent-input-title">
+        <div class="detail-header">
+          <h2 id="agent-input-title">Agent 参数</h2>
+          <form method="dialog"><button autofocus>关闭</button></form>
+        </div>
+        <p id="agent-input-status" class="muted" role="status"></p>
+        <pre id="agent-input-json" tabindex="0" aria-label="Agent 参数 JSON" hidden></pre>
+      </dialog>
+    </main>
+  </body>
+</html>

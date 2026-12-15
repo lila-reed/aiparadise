@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>贪吃蛇</title>
+    <link rel="stylesheet" href="../css/snake01.css">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <script type="module" src="../scripts/browser/games/snake01/entry.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="贪吃蛇"></header>
+    <main class="game-page">
+      <header class="page-header">
+        <p class="eyebrow">Snake01 · 多人模式</p>
+        <h1>贪吃蛇</h1>
+        <p>1–12 名玩家同时行动，吃豆子增长，避开墙壁和彼此的身体。</p>
+      </header>
+
+      <div class="game-layout">
+        <aside class="settings-panel" aria-label="游戏设置">
+          <h2>对局设置</h2>
+          <form id="game-settings-form" class="settings-form" novalidate>
+            <div class="setting-field">
+              <label for="config-width">地图宽度 (width)</label>
+              <input id="config-width" type="number" min="4" max="99" step="1" value="20" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-height">地图高度 (height)</label>
+              <input id="config-height" type="number" min="4" max="99" step="1" value="20" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-min-beans">最少生成豆子</label>
+              <input id="config-min-beans" type="number" min="0" max="100" step="1" value="1" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-max-beans">最多生成豆子</label>
+              <input id="config-max-beans" type="number" min="0" max="100" step="1" value="2" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-bean-interval">豆子生成间隔（回合）</label>
+              <input id="config-bean-interval" type="number" min="0" max="1000" step="1" value="5" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-bean-limit">豆子最大数量</label>
+              <input id="config-bean-limit" type="number" min="10" max="1000" step="1" value="10" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-maximum-health">最大生命值 (m)</label>
+              <input id="config-maximum-health" type="number" min="1" max="2147483647" step="1" value="100" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-bean-health-restore">吃豆回复生命值 (h)</label>
+              <input id="config-bean-health-restore" type="number" min="0" max="2147483647" step="1" value="10" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-health-cost-per-turn">每回合消耗生命值 (c)</label>
+              <input id="config-health-cost-per-turn" type="number" min="1" max="2147483647" step="1" value="1" required>
+            </div>
+            <div class="setting-field">
+              <label for="config-player-count">玩家人数</label>
+              <select id="config-player-count">
+                <option value="1" selected>1 名玩家</option>
+                <option value="2">2 名玩家</option>
+                <option value="3">3 名玩家</option>
+                <option value="4">4 名玩家</option>
+                <option value="5">5 名玩家</option>
+                <option value="6">6 名玩家</option>
+                <option value="7">7 名玩家</option>
+                <option value="8">8 名玩家</option>
+                <option value="9">9 名玩家</option>
+                <option value="10">10 名玩家</option>
+                <option value="11">11 名玩家</option>
+                <option value="12">12 名玩家</option>
+              </select>
+            </div>
+            <div id="player-type-fields" class="player-type-fields"></div>
+          </form>
+          <p id="settings-error" class="settings-error" role="alert"></p>
+          <p class="settings-hint">
+            地图宽度与高度可设为 4–99。豆子间隔为 0 时关闭定时生成。
+          </p>
+        </aside>
+
+        <section class="board-panel" aria-label="游戏区域">
+          <p id="game-status" class="game-status" role="status" aria-live="polite">
+            正在准备游戏…
+          </p>
+          <div
+            id="game-board"
+            class="game-board"
+            role="grid"
+            aria-label="9 乘 9 贪吃蛇棋盘"
+          ></div>
+          <div class="button-row">
+            <button id="start-game" class="button button-primary" type="button">
+              开始游戏
+            </button>
+            <button id="pause-game" class="button button-primary" type="button" disabled>
+              暂停游戏
+            </button>
+            <button id="restart-game" class="button button-secondary" type="button">
+              重新开始
+            </button>
+            <button id="export-game" class="button button-secondary" type="button" disabled>
+              导出对局
+            </button>
+            <button id="replay-game" class="button button-secondary" type="button">
+              对局回放
+            </button>
+            <input id="replay-file" type="file" accept=".json,application/json" hidden>
+          </div>
+          <div class="settings-row">
+            <label for="turn-speed">每回合时限</label>
+            <select id="turn-speed">
+              <option value="5000">很慢 · 5 秒</option>
+              <option value="3000">慢速 · 3 秒</option>
+              <option value="1000" selected>正常 · 1 秒</option>
+              <option value="500">较快 · 0.5 秒</option>
+              <option value="200">快速 · 0.2 秒</option>
+            </select>
+            <span>调整所有玩家的移动间隔</span>
+          </div>
+        </section>
+
+        <aside class="info-panel" aria-label="游戏信息">
+          <section class="summary-card" aria-label="对局统计">
+            <div class="summary-item">
+              <span>回合</span>
+              <strong id="turn-count">0</strong>
+            </div>
+            <div class="summary-item">
+              <span>吃豆总数</span>
+              <strong id="beans-eaten">0</strong>
+            </div>
+          </section>
+
+          <div id="player-cards" class="player-cards"></div>
+          <section class="important-event-card" aria-label="重要事件">
+            <h2>重要事件</h2>
+            <div
+              id="important-event-log"
+              class="important-event-log"
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              <p class="important-event-empty">暂无重要事件。</p>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <dialog id="replay-export-dialog" class="replay-export-dialog">
+        <section aria-labelledby="replay-export-title">
+          <h2 id="replay-export-title">对局回放数据</h2>
+          <p>复制以下 JSON 数据，之后可通过“对局回放”载入。</p>
+          <textarea id="replay-export-json" readonly rows="18" spellcheck="false"></textarea>
+          <form method="dialog">
+            <button class="button button-secondary" type="submit">关闭</button>
+          </form>
+        </section>
+      </dialog>
+
+      <template id="player-card-template">
+        <section class="player-card">
+          <h2>
+            <span class="player-name">
+              <span class="player-color-swatch" aria-hidden="true"></span>
+              <span class="player-label"></span>
+            </span>
+            <span class="player-controls"></span>
+          </h2>
+          <p class="player-status">存活</p>
+          <dl>
+            <div><dt>长度</dt><dd data-stat="length">1</dd></div>
+            <div><dt>生命值</dt><dd data-stat="health">100</dd></div>
+            <div><dt>吃豆</dt><dd data-stat="beans">0</dd></div>
+            <div><dt>存活回合</dt><dd data-stat="turns">0</dd></div>
+            <div><dt>淘汰对手</dt><dd data-stat="eliminations">0</dd></div>
+          </dl>
+        </section>
+      </template>
+
+      <noscript>请启用 JavaScript 后开始游戏。</noscript>
+    </main>
+  </body>
+</html>

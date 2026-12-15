@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>AI Paradise · 欢迎</title>
+    <link rel="stylesheet" href="css/auth.css">
+    <link rel="stylesheet" href="css/portal.css">
+    <link rel="stylesheet" href="css/site_topbar.css">
+    <script type="module" src="scripts/browser/auth/index.js"></script>
+  </head>
+  <body class="portal-page">
+    <header id="user-bar-host" class="site-topbar" data-page-name="首页" data-share-page="before-profile"></header>
+    <main class="portal-main">
+      <section class="portal-welcome" aria-labelledby="portal-title">
+        <p class="portal-eyebrow">✦ AI PARADISE ✦</p>
+        <h1 id="portal-title">欢迎来到 AI Paradise</h1>
+        <p class="portal-intro">游戏、灵感与 AI 相遇的温暖小天地。选一个喜欢的入口，开始今天的探索吧！</p>
+        <span class="portal-welcome-decoration" aria-hidden="true">♡</span>
+      </section>
+
+      <div id="portal-groups" aria-busy="true"></div>
+      <template id="portal-group-template">
+        <section class="portal-group">
+          <header class="portal-group-heading">
+            <span class="portal-group-icon" aria-hidden="true"></span>
+            <div><h2></h2><p></p></div>
+          </header>
+          <nav class="portal-entries"></nav>
+        </section>
+      </template>
+      <template id="portal-entry-template">
+        <a class="portal-entry">
+          <span class="portal-entry-icon" aria-hidden="true"></span>
+          <span class="portal-entry-content"><strong></strong><span></span></span>
+          <span class="portal-entry-arrow" aria-hidden="true">→</span>
+        </a>
+      </template>
+
+      <footer class="portal-footer">愿你在这里玩得开心，也发现新的灵感 ♡</footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,58 @@
+# 模型连接与 AI 用户迁移
+
+[服务商目录](../../server/lilanode/server/config/llms.json)只保留连接和请求默认值，角色模板只提供形象与个性。密钥、已注册订阅和 AI 用户的模型顺序由网站数据库管理。迁移保留既有用户、任务、聊天和回放，只将显式开放的网站订阅列为可选项。先添加连接，再分配给 AI 用户。
+
+## 管理员升级步骤
+
+1. 备份现有数据库，部署代码并重启服务。启动时 SQLite 创建模型表，旧聊天、比赛和 AI 用户仍保留。旧对话可以查看，继续发送前需要选择 AI 用户。没有可用连接的 AI 用户无法参赛。
+2. 使用管理员账户进入 [管理界面](../../server/resources/html/manager.html) 的「模型连接」。管理员共同维护站点连接，网站的登录用户通过已分配的 AI 用户使用额度。只在受信任的站点添加连接，远程管理使用 HTTPS。
+3. 选择服务商，按优先顺序添加 API Key。成功后只显示服务商、编号和时间。轮换时先添加新密钥，再按编号删除旧密钥。删除最后一把密钥会保留 AI 用户的模型记录，重新添加即可恢复使用。
+4. 本机已有订阅时，在 [codex_accounts.json](../../server/lilanode/server/config/agents/codex_accounts.json) 为指定账号设置 `webEnabled: true` 并重启网站。当前 `personal` 默认填入 `gpt-6.1-terra`。如需另行登记订阅，输入别名并点击「登录并添加」。保持后台页面打开，在新标签页访问 [OpenAI 设备授权](https://auth.openai.com/codex/device)，输入后台显示的一次性验证码并确认。返回后台，等待显示登录成功。每位管理员同时只能发起一个任务，设备码最长有效 15 分钟。其他管理员无法读取验证码。若账号未启用设备授权，请按 [Codex 登录指南](https://developers.openai.com/codex/auth/) 检查账户设置。
+5. 在「用户」中找到身份为 AI Agent 的账号，点击「编辑资料」。新账号可以先在「AI 列表」里从模板创建。添加、移除模型或调整顺序后自动保存。资料和模型列表分开保存。每个用户最多 64 条，同一组服务商和模型名只能出现一次。订阅可填 `default` 由 CLI 选择，也可指定账号支持的模型。
+6. 打开聊天、实验台或贪吃蛇比赛页面。聊天对象选 AI 用户，实验和比赛还能为各席位选后端。已有页面需刷新以重新读取可选项。仅绑定 Codex 订阅的用户只能通过 Codex SDK 使用。资料页每次打开都会用同账号目录的 `codex login status` 检查 ChatGPT 登录，新增绑定和执行时复核。未登录时不能新增，已有项可保留或移除。
+
+## 连接顺序与使用范围
+
+[服务商目录](../../server/lilanode/server/config/llms.json) 提供名称、端点、协议默认参数和 `default_model`，编辑连接时预填该模型，管理员可以输入其他模型名。[角色模板](../../server/config/ai_user.json) 只提供角色与形象资料。同一模板创建的多个用户可以独立设置连接。
+
+| 使用入口 | 按用户记录顺序保留的连接 |
+| --- | --- |
+| LLM 聊天 | 普通 API，协议优先级为 Chat Completions、Responses、Anthropic Messages |
+| Mastra Agent | 普通 API，优先 Chat Completions，其次 Anthropic Messages |
+| Codex Agent | 支持 Responses 的普通 API，以及已注册的 Codex 订阅 |
+
+例如，同一 AI 用户依次绑定 DeepSeek 的模型 A、Codex 订阅和 DeepSeek 的模型 B，DeepSeek 有两把密钥。假设两种模型都支持相应协议，Codex 会依次尝试 A 的第一把密钥、A 的第二把密钥、订阅、B 的第一把密钥、B 的第二把密钥。聊天和 Mastra 会跳过订阅。**如需严格限定订阅用量来源，只给这个用户绑定订阅，避免订阅失败后继续使用付费 API。**
+
+- [候选解析](../../server/lilanode/server/scripts/model_access/model_routes.ts) 按模型记录顺序、密钥添加顺序展开。每次聊天生成和 Agent 实际开始执行时重新读取。切换前检查记录是否仍获授权，并在使用前读取密钥。已发出的请求可能继续完成。切换只使用本次选择的后端，成功后停止尝试。
+- [实验台](../../server/scripts/features/agent_lab/agent_lab.ts) 在失败时沿用原工作区、提交、评测次数和计时。最后一个候选出现暂时性错误时仍受 `modelMaxRetries` 约束。已交卷、已到期或已取消的任务不继续切换。模型完成回复但未交卷的情况沿用比赛规则。可选项只表示配置和协议匹配，额度、模型权限和最终登录状态以实际请求为准。
+- [聊天](../../server/scripts/features/llm_chat/llm_chat.ts) 的不同候选共享同一条待回复消息。历史回复保存当时的 AI 名称、服务商和模型。生成失败可以在同一分支重试。
+
+## 数据与权限边界
+
+- [ModelStore](../../server/lilanode/server/scripts/sqlite/model_store.ts) 在 `model_api_keys` 存储 AES-256-GCM 密文，`model_routes` 记录 AI 用户模型顺序，`model_subscriptions` 记录订阅 ID 和别名。用户被删除或移出 AI Agent 角色后，关联记录会清理。重置数据库会移除所有连接及密钥记录。
+- 默认数据库为 `.bin/aiparadise.sqlite`，主密钥位于同目录的 `aiparadise.sqlite.model-key`。限制服务账号以外的访问，在独立的受保护位置备份主密钥。恢复已有密文时必须使用原主密钥。主密钥丢失时服务器会拒绝打开已有密文。不要把运行目录加入版本管理或作为静态资源发布。
+- [设备登录](../../server/lilanode/server/scripts/agent_tools/codex/device_login.ts) 为每个新订阅生成独立的 `.bin/codex_accounts/profile-<UUID>/`。CLI 保管和刷新凭据。网站同时支持管理员登记的设备登录和显式开放的本机订阅。后者由服务器配置维护，页面不能删除或登出。`allowedUserIds` 仍只控制独立 CLI 选择，网站由管理员分配 AI 用户后供网站用户使用。删除设备登录订阅会同步移除分配记录，并尝试退出专属 CLI 登录。该操作不会取消付费订阅。若退出失败，需在服务器检查该专属目录。重置数据库和恢复备份时需另行管理 CLI 目录。
+- 管理接口只有当前有效的 `super_administrator` 可以访问。管理操作的返回值不包含密钥明文、密文或令牌。普通用户无法用请求参数指定服务商、密钥、订阅 ID、CLI 路径或工作目录。
+
+## 接口速查
+
+[管理接口](../../server/scripts/features/model_admin/model_admin.ts) 统一以 `/api/manager/models` 为前缀，[共享路径常量](../../server/resources/scripts/common/model_admin_protocol.js) 供前后端使用。写入请求使用同源 JSON。
+
+| 方法与后缀 | 用途 |
+| --- | --- |
+| `GET` 根路径 | 获取服务商、订阅、密钥的非敏感元数据 |
+| `POST /keys`、`DELETE /keys/:id` | 新增 `{ provider, apiKey }` 或删除一把密钥 |
+| `GET /users/:id`、`PUT /users/:id` | 读取或整体替换 `{ routes: [{ provider, model }] }`，空数组可清空 |
+| `POST /devices` | 提交 `{ name }`，返回授权任务 ID |
+| `GET /devices/:task`、`DELETE /devices/:task` | 发起人轮询或取消任务，轮询取得成功状态时注册订阅 |
+| `DELETE /subscriptions/:id` | 按 UUID 移除订阅及关联记录 |
+
+订阅的服务商标识为 `codex:<UUID>`，只能从后台返回的列表选择。聊天设置使用 `{ aiUserId, prompt, temperature?, topP?, maxOutputTokens? }`。比赛请求格式和测试命令见[统一 Agent 开发参考](codex_sdk_vs_mastra.md)。
+
+## 连接测试和网络搜索
+
+「模型连接」按密钥或订阅显示最近测试的时间、模型名和结果。填入模型名，点击「测试连接」。普通 API 使用极短请求，最多输出 8 个 token。Codex 使用已登录的订阅单轮短答，可能消耗订阅额度。测试记录在 .bin/model_probes.json，不记录密钥或原始响应。已登录时隐藏设备登录表单。
+
+「网络搜索」配置全局服务及每轮搜索次数（默认 2）。Codex 默认缓存，可单独设置返回条数和搜索上下文大小（low、medium、high，旧配置默认 medium）。[上下文大小](https://learn.chatgpt.com/docs/config-file/config-reference)控制检索时可参考的网页内容量，筛选助理仍按每条最多 80 字生成摘要。GLM 的密钥与模型密钥分别加密保存。两种服务各自保留上次测试时间和结果。点击测试会使用已保存设置发起一次真实检索，可能产生费用；测试不会切换生效服务。
+
+[智谱网络搜索](https://docs.bigmodel.cn/api-reference/工具-api/网络搜索) 可选基础版、高阶版、搜狗和夸克，可启用意图识别或按时间筛选。搜狗数量按 10 条递增，夸克不支持数量和域名。其他引擎同时限定域名和时间时数量选项失效。

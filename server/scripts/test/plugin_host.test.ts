@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, request, type IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createHost } from '../platform/application.js';
+import { PluginHost, type Plugin } from '../platform/plugin_host.js';
+import { ShutdownLifecycleManager } from '../../lilanode/server/scripts/utility/shutdown_lifecycle_manager.js';
+import { startTestServer } from './fixtures/http_server.js';
+
+const ADMIN = { username: 'test-admin', password: 'test-password' };
+const BASE = 'http://localhost';
+const STOP_TIMEOUT_MS = 12_000;
+const NO_AI = ['ai_user', 'model_admin', 'llm_chat', 'agent_lab'];
+
+/** 不构造业务服务即可校验注册冲突。 */
+function stub(id: string, root: string): Plugin {
+  return { id, http: { root, create() { throw new Error('不应创建停用的插件'); } } };
+}
+
+test('校验插件名称、保留路径、路径段冲突与停用列表', () => {
+  assert.throws(() => createHost(['typo']), /未登记/);
+  assert.throws(() => createHost(['poker', 'poker']), /不重复/);
+  assert.throws(() => new PluginHost([{ id: 'same' }, { id: 'same' }]), /重复/);
+  assert.throws(() => new PluginHost([stub('a', '/api/a'), stub('b', '/api/a/b')]), /冲突/);
+  assert.throws(() => new PluginHost([stub('a', '/api/login/other')], [], ['/api/login']), /冲突/);
+  const host = new PluginHost([stub('a', '/api/a')], ['a']);
+  const server = createServer();
+  host.mount(server, undefined, new ShutdownLifecycleManager());
+  assert.equal(host.handle({} as IncomingMessage, new URL('/api/ab', BASE)), undefined);
+});
+
+test('部分装配失败后逆序释放服务，单项失败不影响后续收尾', async () => {
+  const order: string[] = [];
+  const lifecycle = new ShutdownLifecycleManager();
+  lifecycle.registerShutdownHandler(() => { order.push('storage'); });
+  const host = new PluginHost([{
+    id: 'test',
+    http: {
+      root: '/api/test',
+      create: () => ({
+        handle: () => ({ statusCode: 200, headers: {}, body: 'ok' }),
+        stop() { order.push('service'); throw new Error('stop'); },
+      }),
+    },
+  }, stub('broken', '/api/broken')]);
+  assert.throws(() => host.mount(createServer(), undefined, lifecycle), /不应创建/);
+  await assert.rejects(lifecycle.notifyShutdown(), AggregateError);
+  await lifecycle.notifyShutdown();
+  assert.deepEqual(order, ['service', 'storage']);
+});
+
+/** 已挂载的房间会拒绝缺少同源信息的请求，未知端点由宿主拒绝。 */
+async function upgradeStatus(url: string) {
+  const client = request(url, { headers: { Connection: 'Upgrade', Upgrade: 'websocket' } });
+  const response = once(client, 'response');
+  client.end();
+  const [incoming] = await response;
+  incoming.resume();
+  return incoming.statusCode;
+}
+
+for (const minimal of [true, false]) {
+  test(minimal ? '关闭 AI 与扑克后无需 Mastra，保留账号和其余房间' : '默认配置保留全部入口、管理员权限和联机分发', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'paradise-plugins-'));
+    let server: Awaited<ReturnType<typeof startTestServer>> | undefined;
+    try {
+      server = await startTestServer(directory, [ADMIN], minimal ? [...NO_AI, 'poker'] : undefined);
+      const { base, child } = server;
+      const portal = await (await fetch(base + '/config/portal.json')).json();
+      const paths = portal.groups.flatMap((group: { entries: { path: string }[] }) => group.entries.map(entry => entry.path));
+      assert.ok(paths.includes('/html/snake01.html'));
+      assert.ok(paths.includes('/html/manager.html'));
+      assert.ok(paths.includes('/html/bill.html'));
+      assert.equal(paths.includes('/html/poker.html'), !minimal);
+      assert.equal(paths.includes('/html/agent_lab.html'), !minimal);
+      assert.equal(paths.includes('/html/snake01.match.html'), !minimal);
+      assert.equal(portal.enabledPlugins.includes('model_admin'), !minimal);
+      assert.equal(existsSync(join(directory, 'mastra.sqlite')), !minimal);
+      for (const path of ['/html/oni_helper.html', '/config/oni_atlas.json', '/image/%6fni/AdvancedCraftingTable.png?v=1', '/api/oni-helper']) {
+        assert.equal((await fetch(base + path)).status, 404, path);
+      }
+      assert.equal(paths.includes('/html/oni_helper.html'), false);
+      assert.equal((await fetch(base + '/html/llm%5fchat.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
+      for (const path of ['/html/%70oker.html', '/html/agent_lab.html', '/html/snake01.match.html']) {
+        assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
+      }
+      for (const path of ['/api/manager/models', '/api/manager/ai-users', '/api/llm-chat', '/api/agent-lab/options']) {
+        const response = await fetch(base + path);
+        const denied = path === '/api/manager/ai-users' ? 403 : 401;
+        assert.equal(response.status, minimal ? 404 : denied, path);
+        await response.body?.cancel();
+      }
+      if (minimal) assert.equal((await fetch(base + '/api/agent-lab/runs', { method: 'POST' })).status, 404);
+      for (const game of ['poker', 'mahjong', 'deduction', 'interaction', 'unknown']) {
+        assert.equal(await upgradeStatus(base + '/api/' + game + '/rooms?v=1'),
+          game === 'unknown' || (minimal && game === 'poker') ? 404 : 403, game);
+      }
+      const login = await fetch(base + '/api/manager/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ADMIN),
+      });
+      assert.equal(login.status, 200);
+      const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+      assert.equal((await fetch(base + '/lilanode/server/resources/scripts/common/agent_protocol.js')).status, 404);
+      const protocol = await fetch(base + '/scripts/common/agent_protocol.js');
+      assert.equal(protocol.status, 200);
+      assert.match(await protocol.text(), /AGENT_EVENT/);
+      assert.equal((await fetch(base + '/lilanode/server/config/llms.json')).status, 404);
+      const card = await fetch(base + '/image/poker/back.png?v=1', { method: 'HEAD' });
+      assert.equal(card.status, minimal ? 404 : 200);
+      const tile = await fetch(base + '/image/mahjong/back.png?v=1', { method: 'HEAD' });
+      assert.equal(tile.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+      if (!minimal) {
+        assert.equal(card.headers.get('cache-control'), tile.headers.get('cache-control'));
+        assert.equal((await fetch(base + '/api/manager/ai-users', { headers })).status, 200);
+      }
+      const exit = once(child, 'exit', { signal: AbortSignal.timeout(STOP_TIMEOUT_MS) });
+      const stopped = await fetch(base + '/api/manager/shutdown', { headers, method: 'POST' });
+      assert.equal(stopped.status, 200);
+      assert.equal((await exit)[0], 0);
+      await assert.rejects(fetch(base + '/'));
+    } finally {
+      await server?.stop();
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+}

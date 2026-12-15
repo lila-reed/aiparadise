@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>我的账户 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/auth.css">
+    <link rel="stylesheet" href="../css/manager.css">
+    <script type="module" src="../scripts/browser/auth/profile.js"></script>
+  </head>
+  <body class="login-page">
+    <main class="login-card profile-card">
+      <a id="profile-back" class="profile-back" href="/index.html"><span aria-hidden="true">←</span> 返回</a>
+      <h1>我的账户</h1>
+      <div class="profile-tabs" role="tablist" aria-label="账户设置">
+        <button id="profile-tab" type="button" role="tab" aria-selected="true" aria-controls="profile-panel">个人资料</button>
+        <button id="security-tab" type="button" role="tab" aria-selected="false" aria-controls="security-panel" tabindex="-1">账户安全</button>
+      </div>
+      <section id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
+        <div class="profile-avatar-row">
+          <img id="profile-avatar-preview" src="/image/auth/head.png" alt="头像预览">
+          <label class="profile-upload">更换头像<input id="profile-avatar-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        </div>
+        <p>权限：<strong id="profile-role">读取中…</strong></p>
+        <form id="profile-form" class="login-form" method="post">
+          <label for="profile-username">用户名</label><input id="profile-username" disabled>
+          <label for="profile-nickname">昵称</label><input id="profile-nickname" maxlength="60" required>
+          <label for="profile-gender">性别</label><select id="profile-gender"><option value="女">女</option><option value="男">男</option><option value="其他">其他</option></select>
+          <label for="profile-bio">个性签名</label><textarea id="profile-bio" rows="4" maxlength="500"></textarea>
+          <button class="auth-button" type="submit">保存资料</button>
+        </form>
+      </section>
+      <section id="security-panel" role="tabpanel" aria-labelledby="security-tab" hidden>
+        <form id="profile-password-form" class="login-form" method="post">
+          <h2>修改密码</h2>
+          <label for="profile-current-password">当前密码</label>
+          <input id="profile-current-password" name="currentPassword" type="password" autocomplete="current-password" required>
+          <label for="profile-new-password">新密码</label>
+          <input id="profile-new-password" name="newPassword" type="password" autocomplete="new-password" aria-describedby="profile-password-warning" required>
+          <p id="profile-password-warning" class="password-warning" role="status"></p>
+          <label for="profile-confirm-password">确认新密码</label>
+          <input id="profile-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required>
+          <button class="auth-button" type="submit">保存新密码</button>
+          <p id="profile-password-message" class="profile-feedback" role="status"></p>
+        </form>
+        <form id="profile-delete-form" class="login-form profile-delete-form" method="post">
+          <h2>删除账户</h2>
+          <label for="profile-delete-password">确认当前密码</label>
+          <input id="profile-delete-password" name="password" type="password" autocomplete="current-password" required>
+          <button class="danger-button" type="submit">永久删除账户</button>
+          <p id="profile-delete-message" class="profile-feedback" role="status"></p>
+        </form>
+      </section>
+      <p id="profile-message" class="profile-feedback" role="status"></p>
+      <button id="profile-logout" class="danger-button" type="button">退出登录</button>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>扑克牌室 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/poker.css">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <link rel="stylesheet" href="../css/game_compact.css">
+    <link rel="stylesheet" href="../css/poker_landscape.css">
+    <script type="module" src="../scripts/browser/games/poker/poker_page.js"></script>
+  </head>
+  <body>
+    <header id="user-bar-host" class="site-topbar" data-page-name="扑克牌室" data-share-page></header>
+    <main class="poker-page" hidden>
+      <header class="page-heading">
+        <h1>扑克牌室</h1>
+        <p>红心大战、斗地主与攉龙 · 单机、联机与回放</p>
+      </header>
+      <div class="game-layout">
+        <nav class="game-panel-nav" aria-label="对局面板">
+          <button class="button" type="button" popovertarget="game-settings">房间与设置</button>
+          <button class="button" type="button" popovertarget="game-info">对局状态</button>
+          <button class="button" type="button" popovertarget="game-controls">对局控制</button>
+        </nav>
+        <aside id="game-settings" class="panel settings-panel" aria-labelledby="settings-title">
+          <section class="online-lobby" aria-labelledby="lobby-title">
+            <h2 id="lobby-title">联机房间</h2>
+            <p id="poker-lobby-status" class="setting-note" role="status">正在连接大厅…</p>
+            <ul id="poker-room-list" class="poker-room-list" aria-label="房间列表"></ul>
+            <button id="create-poker-room" class="button" type="button" disabled>创建房间</button>
+            <button id="leave-poker-room" class="button" type="button" hidden>离开房间</button>
+          </section>
+          <h2 id="settings-title">对局设置</h2>
+          <form id="poker-settings">
+            <fieldset id="match-settings" class="match-settings" aria-label="新对局设置">
+              <fieldset class="game-modes">
+                <legend>游戏玩法</legend>
+                <label class="mode-choice">
+                  <input type="radio" name="poker-mode" value="hearts">
+                  <span class="mode-icon mode-hearts" aria-hidden="true">♥</span>
+                  <span><strong>红心大战</strong><small>四人 · 吃墩计分</small></span>
+                </label>
+                <label class="mode-choice">
+                  <input type="radio" name="poker-mode" value="landload">
+                  <span class="mode-icon mode-landload" aria-hidden="true">♠</span>
+                  <span><strong>斗地主</strong><small>三人 · 地主对抗</small></span>
+                </label>
+                <label class="mode-choice">
+                  <input type="radio" name="poker-mode" value="huolong" checked>
+                  <span class="mode-icon mode-huolong" aria-hidden="true">♦</span>
+                  <span><strong>攉龙</strong><small>四人 · 对家组队</small></span>
+                </label>
+              </fieldset>
+
+              <fieldset class="settings-group">
+                <legend>游戏规则</legend>
+                <label id="hearts-rule" class="setting-row" for="score-limit" hidden>
+                  <span>终局分数</span>
+                  <input id="score-limit" type="number" min="1" max="9007199254740991" step="1" value="100" required disabled>
+                </label>
+                <label id="landload-rule" class="setting-row" for="first-bidder" hidden>
+                  <span>首叫座位</span>
+                  <select id="first-bidder"></select>
+                </label>
+                <fieldset id="huolong-rules" aria-label="攉龙规则">
+                  <label class="setting-row" for="huolong-decks">
+                    <span>牌组副数</span><select id="huolong-decks"></select>
+                  </label>
+                  <label class="setting-row" for="huolong-trump">
+                    <span>定主方式</span>
+                    <select id="huolong-trump">
+                      <option value="fixed">死主</option>
+                      <option value="changeable">活主</option>
+                    </select>
+                  </label>
+                  <label class="setting-row setting-check"><span>常主 2</span><input id="huolong-constant-two" type="checkbox" checked></label>
+                  <label class="setting-row setting-check"><span>允许栽王</span><input id="huolong-planting" type="checkbox" checked></label>
+                  <label class="setting-row setting-check"><span>允许降级</span><input id="huolong-downgrade" type="checkbox" checked></label>
+                </fieldset>
+                <p id="rule-note" class="setting-note"></p>
+              </fieldset>
+
+              <fieldset class="settings-group seat-settings">
+                <legend>玩家身份</legend>
+                <div id="seat-settings"></div>
+                <p id="seat-login-note" class="setting-note" hidden>登录后可控制南位。</p>
+              </fieldset>
+            </fieldset>
+          </form>
+        </aside>
+
+        <section id="poker-board" class="panel board-panel" aria-labelledby="table-title">
+          <div class="board-meta">
+            <header class="board-heading">
+              <div><span class="table-suit" id="table-suit" aria-hidden="true">♦</span><h2 id="table-title">攉龙</h2></div>
+              <nav class="landscape-actions" aria-label="横屏对局操作">
+                <button class="button" type="button" popovertarget="game-settings">房间与设置</button>
+                <button class="button" type="button" popovertarget="game-info">对局状态</button>
+                <button class="button" type="button" popovertarget="game-controls">对局控制</button>
+                <button id="landscape-match-history" class="button" type="button" aria-haspopup="dialog" aria-controls="match-history-dialog">对局历史</button>
+                <button id="landscape-play-history" class="button" type="button" aria-haspopup="dialog" aria-controls="play-history-dialog">出牌历史</button>
+                <button id="landscape-start-game" class="button button-primary" type="submit" form="poker-settings">开始游戏</button>
+                <button id="landscape-leave-room" class="button" type="button" hidden>退出房间</button>
+              </nav>
+              <p id="table-status" class="table-status" role="status"></p>
+              <div class="landscape-device-status" role="group" aria-label="设备状态">
+                <span id="poker-battery-status" role="img" aria-label="正在检测电量">
+                  <svg class="landscape-battery-icon" aria-hidden="true" hidden><use></use></svg>
+                  <span id="poker-battery-value">正在检测电量</span>
+                </span>
+                <time id="poker-local-time" title="本地时间"></time>
+                <span id="poker-network-status" role="status"></span>
+              </div>
+              <div class="landscape-view-actions">
+                <button id="landscape-share" class="button" type="button" hidden>分享</button>
+                <button id="toggle-landscape" class="button landscape-button" type="button" aria-pressed="false">横屏模式</button>
+                <span id="landscape-share-status" class="page-share-status" role="status"></span>
+              </div>
+            </header>
+            <p id="poker-error" class="game-error board-error" role="alert" hidden></p>
+            <p id="table-turn" class="table-turn compact-only" role="status"><span id="table-turn-state"></span><span id="table-turn-caption"></span></p>
+          </div>
+          <div class="board-play-area">
+            <div class="board-play-content">
+              <div id="table-stage" class="table-stage" aria-label="牌桌">
+                <div class="table-felt" aria-hidden="true"></div>
+                <div id="table-seats" class="table-seats">
+                  <div id="viewer-seat" class="seat">
+                    <button id="toggle-autoplay" class="button autoplay-button" type="button" hidden>托管</button>
+                  </div>
+                </div>
+                <div id="table-cards" class="table-cards"></div>
+                <div class="table-summary">
+                  <dl id="summary-stats" aria-label="简要对局数据"></dl>
+                  <button id="open-huolong-bottom" class="button" type="button" aria-haspopup="dialog" aria-controls="huolong-bottom-dialog" disabled>底牌查看</button>
+                </div>
+                <div class="table-hand-info">
+                  <span id="hand-count"></span>
+                  <div id="huolong-hand-stats" hidden>
+                    <div id="huolong-trump-count"></div>
+                    <div id="huolong-average-trump-count"></div>
+                  </div>
+                  <p id="hand-note" class="hand-note" role="status"></p>
+                </div>
+              </div>
+              <section class="hand-panel" aria-label="手牌">
+                <div id="player-actions" class="player-actions"></div>
+                <div id="hand-cards" class="hand-cards card-stack" aria-label="当前视角的手牌"></div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <aside id="game-info" class="panel info-panel" aria-labelledby="info-title">
+          <h2 id="info-title">对局状态</h2>
+          <section class="turn-panel" aria-label="当前行动">
+            <span>当前行动</span>
+            <strong id="turn-player" aria-live="polite">等待开局</strong>
+            <p id="turn-note"></p>
+          </section>
+          <dl id="match-stats" class="match-stats"></dl>
+          <section class="scoreboard" aria-labelledby="scores-title">
+            <div class="score-heading"><h3 id="scores-title">玩家积分</h3><span>积分</span></div>
+            <div id="score-list"></div>
+          </section>
+          <p id="match-result" class="match-result" hidden></p>
+          <div class="history-actions">
+            <button id="open-play-history" class="button" type="button" aria-haspopup="dialog" aria-controls="play-history-dialog">本局出牌历史</button>
+            <button id="open-match-history" class="button" type="button" aria-haspopup="dialog" aria-controls="match-history-dialog">对局历史</button>
+          </div>
+        </aside>
+
+        <section id="game-controls" class="panel game-controls" aria-label="对局控制">
+          <div class="game-control-row">
+            <div class="control-buttons">
+              <button id="start-game" class="button button-primary" type="submit" form="poker-settings"><span aria-hidden="true">▶</span> 开始游戏</button>
+              <button id="restart-game" class="button" type="button"><span aria-hidden="true">↻</span> 重新开始</button>
+              <button id="export-game" class="button" type="button" disabled><span aria-hidden="true">↓</span> 导出对局</button>
+              <button id="import-replay" class="button" type="button"><span aria-hidden="true">↑</span> 回放对局</button>
+              <button id="setup-game" class="button" type="button" hidden>返回设置</button>
+              <input id="replay-file" type="file" accept=".json,application/json" hidden>
+            </div>
+            <label class="bot-delay-control" for="bot-delay">
+              <span>Bot 出牌延时</span>
+              <select id="bot-delay">
+                <option value="0">立即</option>
+                <option value="200">0.2 秒</option>
+                <option value="450" selected>0.45 秒</option>
+                <option value="1000">1 秒</option>
+                <option value="2000">2 秒</option>
+              </select>
+            </label>
+          </div>
+          <div id="replay-controls" class="replay-controls" hidden>
+            <div class="control-buttons">
+              <button id="rewind-replay" class="button" type="button">从头播放</button>
+              <button id="toggle-replay" class="button button-primary" type="button">播放</button>
+              <button id="step-replay" class="button" type="button">下一步</button>
+            </div>
+            <div class="replay-view">
+              <output id="replay-progress" aria-label="回放进度"></output>
+              <label for="replay-viewer">视角</label>
+              <select id="replay-viewer"></select>
+            </div>
+          </div>
+        </section>
+      </div>
+      <dialog id="play-history-dialog" class="history-dialog" aria-labelledby="play-history-title">
+        <header class="history-heading">
+          <h2 id="play-history-title">本局出牌历史</h2>
+          <form method="dialog"><button class="button" type="submit" autofocus>关闭</button></form>
+        </header>
+        <div id="play-history-content" class="history-content"></div>
+      </dialog>
+      <dialog id="match-history-dialog" class="history-dialog" aria-labelledby="match-history-title">
+        <header class="history-heading">
+          <h2 id="match-history-title">对局历史</h2>
+          <form method="dialog"><button class="button" type="submit" autofocus>关闭</button></form>
+        </header>
+        <div id="match-history-content" class="history-content"></div>
+      </dialog>
+      <dialog id="huolong-bottom-dialog" class="history-dialog" aria-labelledby="huolong-bottom-title">
+        <header class="history-heading">
+          <h2 id="huolong-bottom-title">本局底牌</h2>
+          <form method="dialog"><button class="button" type="submit" autofocus>关闭</button></form>
+        </header>
+        <div id="huolong-bottom-details" class="history-content"></div>
+      </dialog>
+      <div id="hand-selection-box" aria-hidden="true" hidden></div>
+    </main>
+    <noscript>请启用 JavaScript 后开始游戏。</noscript>
+  </body>
+</html>

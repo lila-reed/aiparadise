@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>管理界面 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/manager.css">
+    <script type="module" src="../scripts/browser/auth/manager.js"></script>
+  </head>
+  <body class="manager-page">
+    <aside class="manager-sidebar">
+      <a class="manager-brand" href="/">AI Paradise</a>
+      <button class="manager-tab is-active" data-panel="users-panel" type="button">用户</button>
+      <button class="manager-tab" data-panel="ai-users-panel" hidden type="button">AI 列表</button>
+      <button class="manager-tab" data-panel="models-panel" hidden type="button">模型连接</button>
+      <button class="manager-tab" data-panel="search-panel" hidden type="button">网络搜索</button>
+      <button class="manager-tab" data-panel="system-panel" type="button">系统操作</button>
+    </aside>
+    <main class="manager-main">
+      <header class="manager-header"><div><p class="manager-eyebrow">CONTROL PANEL</p><h1>系统设置</h1></div><a href="/">返回首页</a></header>
+      <section id="users-panel" class="manager-panel">
+        <h2>用户</h2>
+        <p id="manager-message" role="status" aria-live="polite"></p>
+        <div class="table-wrap"><table><thead><tr><th>头像</th><th>用户名</th><th>昵称</th><th>性别</th><th>身份</th><th>操作</th></tr></thead><tbody id="users-list"></tbody></table></div>
+      </section>
+      <section id="ai-users-panel" class="manager-panel" hidden>
+        <h2>AI 列表</h2>
+        <p id="ai-manager-message" role="status" aria-live="polite"></p>
+        <div class="table-wrap"><table class="ai-users-table"><thead><tr><th>组织</th><th>名称</th><th>Logo</th><th>昵称</th><th>性别</th><th>形象</th><th>设定描述</th><th>Q 版</th><th>立绘</th><th>操作</th></tr></thead><tbody id="ai-users-list"></tbody></table></div>
+      </section>
+      <section id="models-panel" class="manager-panel" hidden>
+        <h2>模型连接</h2>
+        <p class="model-help">所有管理员共同维护。添加连接后，请到「用户 → 编辑资料」为 AI 用户指定模型和尝试顺序。</p>
+        <article class="connection-card">
+          <h3>服务商 API Key</h3>
+          <p class="model-help">同一服务商按添加顺序尝试。保存后无法查看密钥。填写模型名可发起一次短请求，可能消耗少量额度。</p>
+          <form id="key-form" class="connection-fields" autocomplete="off">
+            <label>服务商<select id="key-provider" required></select></label>
+            <label>API Key<input id="new-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
+            <button class="user-action-button" type="submit">添加密钥</button>
+          </form>
+          <ul id="key-list" class="connection-list"></ul>
+        </article>
+        <article class="connection-card">
+          <h3>Codex 订阅</h3>
+          <p class="model-help">仅支持 Codex Agent。登录后，使用绑定 AI 用户的任务会消耗该账户的额度。仅在可信站点授权。</p>
+          <form hidden id="device-form" class="connection-fields">
+            <label>账户别名<input id="subscription-name" required maxlength="64" placeholder="例如，比赛专用"></label>
+            <button class="user-action-button" type="submit">登录并添加</button>
+          </form>
+          <div id="device-progress" hidden>
+            <p id="device-state" role="status"></p>
+            <div id="device-instructions" hidden>
+              <a id="device-url" target="_blank" rel="noopener noreferrer">前往 OpenAI 授权 ↗</a>
+              <p>在打开的页面输入一次性验证码，切勿向他人分享。</p>
+              <strong id="device-code"></strong>
+            </div>
+            <button id="device-cancel" type="button" class="user-action-button">取消登录</button>
+          </div>
+          <ul id="subscription-list" class="connection-list"></ul>
+        </article>
+        <p id="model-message" role="status"></p>
+      </section>
+      <section id="search-panel" class="manager-panel" hidden>
+        <h2>网络搜索</h2>
+        <p class="model-help">所有管理员共享此设置。保存后从下次任务起生效。检索关键词会发送给所选服务。</p>
+        <form id="search-settings" autocomplete="off">
+          <label for="search-provider">搜索服务</label>
+          <select id="search-provider"><option value="codex">Codex 订阅搜索</option><option value="glm">GLM 网络搜索</option><option value="off">关闭搜索</option></select>
+          <div class="connection-fields">
+            <label>每轮搜索调用上限（1–16）<input id="search-maxCalls" type="number" min="1" max="16" required value="2"></label>
+          </div>
+          <article class="connection-card" id="search-codex">
+            <h3>Codex</h3>
+            <p class="model-help">优先使用筛选模型的 Codex 订阅，否则使用游戏助手的订阅。检索会消耗订阅额度。</p>
+            <label><input id="search-cached" type="checkbox" checked> 使用缓存搜索（推荐）</label>
+            <p class="model-help">关闭后实时搜索，适合核对近期游戏更新。上下文越大，搜索模型可参考的网页内容越多，也可能消耗更多 Token。返回条数与每条摘要字数单独控制。</p>
+            <div class="connection-fields">
+              <label>搜索上下文大小<select id="search-codexContextSize">
+                <option value="low">少量（low）</option>
+                <option value="medium" selected>中等（medium，默认）</option>
+                <option value="high">较多（high）</option>
+              </select></label>
+              <label>最多返回条数（1–10）<input id="search-codexCount" type="number" min="1" max="10" value="5" required></label>
+              <label>测试订阅<select id="search-account"></select></label>
+              <label>测试模型名<input id="search-model" maxlength="200" spellcheck="false"></label>
+            </div>
+          </article>
+          <article class="connection-card" id="search-glm" hidden>
+            <h3>GLM 网络搜索</h3>
+            <p id="search-key-status" class="model-help"></p>
+            <div class="connection-fields">
+              <label>API Key<input id="search-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="留空保留已有密钥" spellcheck="false"></label>
+              <label>搜索引擎<select id="search-engine">
+                <option value="search_std">智谱基础版</option><option value="search_pro">智谱高阶版</option>
+                <option value="search_pro_sogou">搜狗</option><option value="search_pro_quark">夸克</option>
+              </select></label>
+              <label>时间范围<select id="search-recency">
+                <option value="noLimit">不限</option><option value="oneDay">一天内</option><option value="oneWeek">一周内</option>
+                <option value="oneMonth">一个月内</option><option value="oneYear">一年内</option>
+              </select></label>
+              <label>限定域名（可选）<input id="search-domain" placeholder="example.com" maxlength="253" spellcheck="false"></label>
+              <label>结果数量（1–50）<input id="search-count" type="number" min="1" max="50" value="5" required></label>
+            </div>
+            <p id="search-rules" class="model-help"></p>
+            <label><input id="search-intent" type="checkbox"> 由引擎判断是否需要搜索</label>
+            <label id="search-remove" hidden><input type="checkbox" id="search-clear"> 删除已保存的密钥</label>
+            <p class="model-help">密钥保存后不可查看。调用 GLM 可能产生费用，缺少密钥时不会切换其他服务。</p>
+          </article>
+          <button class="user-action-button" id="save-search" disabled>保存搜索设置</button>
+          <button type="button" class="user-action-button" id="search-test" disabled>测试已保存的连接</button>
+          <p class="model-help">测试会发起一次真实搜索，可能消耗订阅额度或产生服务费用。</p>
+          <p id="search-last" class="model-help"></p>
+          <p id="search-status" role="status"></p>
+        </form>
+      </section>
+      <section id="system-panel" class="manager-panel" hidden>
+        <h2>系统操作</h2>
+        <article class="manager-action-card"><div><h3>清空数据库</h3><p>删除全部用户、登录 Token、模型连接和密钥，随后按配置重新创建初始管理员。</p></div><button id="reset-database" class="danger-button" type="button">清空数据库</button></article>
+        <article class="manager-action-card"><div><h3>服务器停机</h3><p>停止接受新的 HTTP 请求并结束服务器进程。</p></div><button id="shutdown-server" class="danger-button" type="button">服务器停机</button></article>
+      </section>
+    </main>
+
+    <dialog id="ai-detail-dialog" class="ai-detail-dialog" aria-labelledby="ai-detail-title">
+      <header class="ai-dialog-header">
+        <div><p class="manager-eyebrow">AI PROFILE</p><h2 id="ai-detail-title">AI 详情</h2></div>
+        <button id="ai-detail-close" class="dialog-close-button" type="button" aria-label="关闭">×</button>
+      </header>
+      <nav class="ai-detail-tabs" aria-label="AI 详情页签">
+        <button class="ai-detail-tab is-active" data-detail-panel="ai-info-panel" type="button">详细资料</button>
+        <button class="ai-detail-tab" data-detail-panel="ai-portrait-panel" type="button">立绘鉴赏</button>
+        <button class="ai-detail-tab" data-detail-panel="ai-chibi-panel" type="button">Q 版动画鉴赏</button>
+        <button class="ai-detail-tab" data-detail-panel="ai-video-panel" type="button">视频鉴赏</button>
+      </nav>
+      <section id="ai-info-panel" class="ai-detail-panel">
+        <div class="ai-info-layout">
+          <dl id="ai-detail-info" class="ai-detail-info"></dl>
+          <img id="ai-info-portrait" class="ai-info-portrait" alt="AI 立绘">
+        </div>
+      </section>
+      <section id="ai-portrait-panel" class="ai-detail-panel" hidden>
+        <div class="ai-gallery-layout">
+          <div id="ai-portrait-list" class="ai-resource-list" aria-label="立绘动作列表"></div>
+          <div id="ai-portrait-stage" class="ai-resource-stage" aria-live="polite"><p>选择一个动作查看立绘</p></div>
+        </div>
+      </section>
+      <section id="ai-chibi-panel" class="ai-detail-panel" hidden>
+        <div class="ai-gallery-layout">
+          <div id="ai-chibi-list" class="ai-resource-list" aria-label="Q 版动画列表"></div>
+          <div id="ai-chibi-stage" class="ai-resource-stage" aria-live="polite"><p>选择一段动画进行查看</p></div>
+        </div>
+      </section>
+      <section id="ai-video-panel" class="ai-detail-panel" hidden>
+        <div class="ai-gallery-layout">
+          <div id="ai-video-list" class="ai-resource-list" aria-label="视频列表"></div>
+          <div id="ai-video-stage" class="ai-resource-stage"></div>
+        </div>
+      </section>
+      <p id="ai-detail-message" class="ai-detail-message" role="status" aria-live="polite"></p>
+    </dialog>
+  </body>
+</html>

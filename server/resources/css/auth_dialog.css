@@ -1,0 +1,57 @@
+.shared-auth-dialog, .shared-auth-notice {
+  color-scheme: light;
+  box-sizing: border-box;
+  color: #493641;
+  background: #fffafd;
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.shared-auth-dialog {
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: clamp(15px, 4vw, 28px);
+  border: 1px solid #efd8e1;
+  border-radius: 16px;
+  box-shadow: 0 18px 55px #713d5350;
+  overflow: auto;
+}
+.shared-auth-dialog::backdrop { background: #38232db3; }
+.shared-auth-dialog header, .shared-auth-dialog footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.shared-auth-dialog h2 { margin: 0; color: #583846; font-size: 24px; }
+.shared-auth-dialog form, .shared-auth-dialog label { display: grid; gap: 6px; }
+.shared-auth-dialog form { margin-top: 16px; }
+.shared-auth-dialog label { font-weight: 700; }
+.shared-auth-dialog input, .shared-auth-dialog button, .shared-auth-notice button {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid #e5c7d2;
+  border-radius: 7px;
+  background: #fff;
+  color: #493641;
+  font: inherit;
+}
+.shared-auth-dialog input { width: 100%; min-height: 38px; font-size: 16px; }
+.shared-auth-dialog button, .shared-auth-notice button { cursor: pointer; }
+.shared-auth-dialog .shared-auth-primary {
+  margin-top: 8px; border-color: #a84469; background: #c45b83; color: #fff; font-weight: 700;
+}
+.shared-auth-dialog button:disabled { opacity: .6; }
+.shared-auth-dialog input:focus-visible, .shared-auth-dialog button:focus-visible, .shared-auth-dialog a:focus-visible {
+  outline: 2px solid #df91ae; outline-offset: 2px;
+}
+.shared-auth-dialog footer { margin-top: 14px; justify-content: flex-start; flex-wrap: wrap; }
+.shared-auth-dialog footer a { margin-left: auto; color: #a84469; }
+.shared-auth-error, .shared-auth-required, #shared-auth-password-warning { margin: 7px 0 0; }
+.shared-auth-error { color: #9a3529; }
+#shared-auth-password-warning { padding: 5px 8px; border-radius: 5px; color: #754715; background: #fff2d8; }
+.shared-auth-dialog [hidden], .shared-auth-error:empty, #shared-auth-password-warning:empty { display: none !important; }
+.shared-auth-notice {
+  position: fixed; inset: 14px 12px auto auto; align-items: center; gap: 10px;
+  max-width: min(440px, calc(100% - 24px)); padding: 9px 12px;
+  margin: 0; border: 1px solid #e5bfd0; border-radius: 9px;
+  box-shadow: 0 6px 20px #713d5338;
+}
+.shared-auth-notice:popover-open { display: flex; }

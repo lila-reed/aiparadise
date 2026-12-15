@@ -1,0 +1,33 @@
+# 文档导航
+
+## 平台与账号
+
+- [架构、插件清单和新增模块示例](platform/architecture.md)
+- [HTTP 接口与身份验证](platform/server-http-request.md)
+- [登录与房间重连测试计划](platform/login_room_reconnect_test_plan.md) · [测试报告](platform/login_room_reconnect_test_report.md)
+
+## AI 与 Agent
+
+- [模型连接、账号与密钥管理](ai/model_access.md)
+- [Agent 运行时计划](ai/agent_runtime_plan.md) · [Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
+- [编程实验台与比赛](ai/agent-draft/README.md) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)
+
+## 游戏
+
+| 玩法 | 规则与实现 |
+|---|---|
+| 贪吃蛇 | [规则](games/snake01/snake01-rules.md) · [代码](games/snake01/snake01-code.md) · [资源](games/snake01/snake01-resources.md) |
+| 扑克 | [攉龙规则](games/poker/poker-huolong-rules.md) · [攉龙 Bot](games/poker/poker-huolong-bot.md) · [红心大战和斗地主等玩法源码](../server/resources/scripts/common/games/poker/) |
+| 麻将 | [基础麻将与大同麻将](games/mahjong/mahjong-rules.md) |
+| 推理圆桌 | [狼人杀和阿瓦隆配置](../server/resources/config/deduction_rules.json) · [规则引擎](../server/resources/scripts/common/games/deduction/) |
+| 互动派对 | [谁是卧底与猜词规则](games/interaction/interaction-rules.md) |
+
+## 公共库与独立工程
+
+[共享组件](../server/lilanode/README.md)包含模型、Agent、SQLite 与日志。游戏助手的手册、MOD 与历史资料均已迁入 `aigameassistant/doc/`。
+
+## 生活工具
+
+[账单分析与本地导入](tools/bill.md)
+
+返回[项目首页](../README.md) · [贡献指南](../AGENTS.md)

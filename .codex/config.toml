@@ -1,0 +1,8 @@
+[shell_environment_policy]
+inherit = "all"
+
+[agents]
+enabled = true
+default_subagent_model = "gpt-6-luna"
+default_subagent_reasoning_effort = "high"
+interrupt_message = true

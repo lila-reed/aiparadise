@@ -1,0 +1,12 @@
+{
+  "@types/node": "26.6.12",
+  "@types/ws": "8.18.2",
+  "better-sqlite3": "13.2.0",
+  "git": "0.1.5",
+  "md5": "2.3.0",
+  "quickjs-emscripten": "0.32.0",
+  "tsx": "4.23.15",
+  "typescript": "6.0.3",
+  "ws": "8.21.0",
+  "zod": "4.6.7"
+}
