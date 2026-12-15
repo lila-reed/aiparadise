@@ -10,7 +10,7 @@ const view = {
   title: get('chat-title'), scroll: get('thread-scroll'), empty: get('empty'), messages: get('messages'), notice: get('notice'),
   composer: get('composer'), input: get('input'), send: get('send'), editBar: get('edit-bar'), cancelEdit: get('cancel-edit'),
   replyBar: get('reply-bar'), resumeReply: get('resume-reply'), settingsForm: get('settings-form'), settingsFields: get('settings-fields'),
-  aiUser: get('chat-ai'), modelStatus: get('model-status'), prompt: get('prompt'),
+  aiUser: get('chat-ai'), modelStatus: get('model-status'), prompt: get('prompt'), webSearch: get('web-search'),
   temperature: get('temperature'), topP: get('top-p'), maxOutputTokens: get('max-tokens'), saveSettings: get('save-settings'),
   deleteChat: get('delete-chat'), deleteDialog: get('delete-dialog'), deleteTitle: get('delete-title'), deleteDescription: get('delete-description'),
   editor: get('edit-message-dialog'), editorForm: get('edit-message-form'), editorContent: get('edit-message-content'),
@@ -202,6 +202,7 @@ function fillSettings(settings) {
   }));
   view.aiUser.value = settings?.aiUserId ?? '';
   for (const input of Object.values(PARAMETER_INPUTS)) input.placeholder = '使用模型默认值';
+  view.webSearch.checked = settings?.webSearch === true;
   view.prompt.value = settings?.prompt ?? '';
   for (const [parameter, input] of Object.entries(PARAMETER_INPUTS)) input.value = settings?.[parameter] ?? '';
 }
@@ -209,7 +210,7 @@ function fillSettings(settings) {
 /** 从表单读取本次请求使用的模型与非空参数。 */
 function readSettings() {
   if (!view.settingsForm.reportValidity()) return null;
-  const settings = { aiUserId: Number(view.aiUser.value), prompt: view.prompt.value };
+  const settings = { aiUserId: Number(view.aiUser.value), prompt: view.prompt.value, webSearch: view.webSearch.checked };
   for (const [parameter, input] of Object.entries(PARAMETER_INPUTS)) {
     if (Number.isFinite(input.valueAsNumber)) settings[parameter] = input.valueAsNumber;
   }

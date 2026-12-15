@@ -10,12 +10,12 @@ import { isChatGptLoggedIn, logoutWebSubscription } from '../../../lilanode/serv
 import { webSubscriptions, SUBSCRIPTION_PREFIX } from '../../../lilanode/server/scripts/model_access/model_routes.js';
 import type { LLMConfig } from '../../../lilanode/server/scripts/llm_apis/config.js';
 import { probeSearch, searchProbes, SEARCH_PROBES } from '../../../lilanode/server/scripts/agent_tools/search/probe.js';
-import { SEARCH_SETTINGS, saveSearchSettings, searchSettings } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
+import { SEARCH_ENTRIES, SEARCH_ENTRY, changeSearchEntry, searchEntries, SEARCH_SETTINGS, saveSearchSettings, searchSettings } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
 import { ModelProbe, ModelProbeRequestError } from './model_probe.js';
 import { subscriptionRemovals } from './subscription_removals.js';
 
 export const MODEL_ADMIN_ROOT = MODEL_ADMIN.root;
-const INTERNAL_SEARCH_KEY_PROVIDERS = [SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key'] as const;
+const INTERNAL_SEARCH_KEY_PROVIDERS = [SEARCH_ENTRIES, SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key'] as const;
 const BODY_LIMIT = 64 * 1024;
 const DEVICE_TTL = 16 * 60_000;
 const TEXT = z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f]+$/);
@@ -98,10 +98,10 @@ export class ModelAdmin {
     if (site === 'cross-site' || (origin && URL.parse(origin)?.host !== host)) return reply(403, { error: '请从本站发起请求' });
     const method = request.method;
     const path = url.pathname.slice(MODEL_ADMIN_ROOT.length);
-    const [resource, id, extra] = path.slice(1).split('/');
+    const [resource, id, extra, ...rest] = path.slice(1).split('/');
     const invalid = () => reply(400, { error: '请检查服务商、模型名称及请求参数' });
     const missing = () => reply(404, { error: '记录不存在或已失效' });
-    if (extra !== undefined) return missing();
+    if (rest.length || (extra !== undefined && !(resource === 'search' && id === 'entries' && extra))) return missing();
     const db = getSqliteManager();
     const store = db.models;
     try {
@@ -113,26 +113,49 @@ export class ModelAdmin {
         if (current?.user_id !== adminId || current.role !== EUserRole.SuperAdministrator) return reply(403, { error: '登录已失效' });
       }
       if (!path && method === 'GET') return reply(200, {
+        supportsLocalSubscriptionRemoval: true,
         providers: await this.providers(),
         keys: store.listKeys().filter(key => !(INTERNAL_SEARCH_KEY_PROVIDERS as readonly string[]).includes(key.provider)),
         probes: this.probes.list(),
       });
       const apiIds = this.catalog.listProviders().map(provider => provider.id);
+      if (resource === 'search' && id === 'entries') {
+        if (method === 'GET' && !extra) return reply(200, searchEntries());
+        if ((method === 'POST' && !extra) || (method === 'PUT' && extra)) {
+          const value = SEARCH_ENTRY.parse(body);
+          const result = changeSearchEntry(adminId, { action: 'save', id: extra, value });
+          return result ? reply(extra ? 200 : 201, result) : reply(400, { error: '请检查搜索条目、服务类别和 API Key。' });
+        }
+        if (method === 'DELETE' && extra) {
+          const result = changeSearchEntry(adminId, { action: 'delete', id: extra });
+          return result ? reply(200, result) : missing();
+        }
+        return missing();
+      }
+      if (resource === 'search' && id === 'activate' && method === 'POST') {
+        const data = z.strictObject({ id: TEXT.nullable() }).parse(body);
+        const result = changeSearchEntry(adminId, { action: 'activate', id: data.id });
+        return result ? reply(200, result) : invalid();
+      }
       if (resource === 'search' && id==='probe') {
         if (method==='GET') return reply(200,{probes:searchProbes()});
         if (method!=='POST') return missing();
-        const data=z.strictObject({provider:z.enum(['glm','codex']),accountId:TEXT.optional(),model:TEXT.optional()}).parse(body);
+        const data=z.strictObject({provider:z.enum(['glm','codex']),entryId:TEXT.optional(),accountId:TEXT.optional(),model:TEXT.optional()}).parse(body);
+        const entry = data.entryId && searchEntries().entries.find(item => item.id === data.entryId);
+        if (data.entryId && (!entry || entry.settings.provider !== data.provider)) return missing();
+        const settings = entry ? { ...entry.settings, entryId: entry.id } : searchSettings();
         if (data.provider==='glm') {
-          if (!searchSettings().hasKey) return reply(400,{error:'请先保存 GLM 搜索密钥。'});
-          return reply(200,await probeSearch(adminId,'glm'));
+          if (!settings.hasKey) return reply(400,{error:'请先保存 GLM 搜索密钥。'});
+          return reply(200,await probeSearch(adminId,'glm',undefined,settings));
         }
         const {accountId,model}=data;
         if (!accountId || !model || !webSubscriptions().has(accountId) || !await this.checkLogin(accountId)) return invalid();
-        return reply(200,await probeSearch(adminId,'codex',{accountId,model}));
+        return reply(200,await probeSearch(adminId,'codex',{accountId,model},settings));
       }
       if (resource === 'search' && !id) {
         if (method === 'GET') return reply(200, searchSettings());
         if (method === 'PUT') {
+          if (store.keyIds(SEARCH_ENTRIES).length) return reply(409, { error: '已使用多条搜索配置，请刷新管理页面。' });
           const data = SEARCH_SETTINGS.parse(body);
           const { apiKey, clearKey, ...settings } = data;
           return reply(200, saveSearchSettings(settings, { apiKey, clearKey, adminId }));
@@ -226,9 +249,9 @@ export class ModelAdmin {
       }
       if (resource === MODEL_ADMIN.subscriptions && method === 'DELETE' && id) {
         const account = webSubscriptions().get(id);
-        if (!account) return missing();
+        if (!account) return reply(200, { deleted: false });
         if (account.configured) {
-          if (await this.checkLogin(id)) return missing();
+          if (await this.checkLogin(id)) return reply(409, { error: '本机订阅已登录，不能删除。' });
           const current = login.getAuthenticatedUser(request);
           if (current?.user_id !== adminId || current.role !== EUserRole.SuperAdministrator) return reply(403, { error: '登录已失效' });
           subscriptionRemovals().remove(id);

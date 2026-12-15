@@ -34,9 +34,14 @@ node scripts/check_project.cjs
 - 检查命令可单独运行。它检查文档链接、依赖边界和类型，再用临时库及模拟模型跑离线回归。可按需单跑 `node scripts/check_modules.cjs`、`node scripts/check_doc_links.cjs` 和 `node --import tsx --test server/scripts/test/plugin_host.test.ts`。
 - 修改 TypeScript 必须运行 `node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json` 或包含它的完整检查。新增测试可留在 `server/scripts/test/`。仅将确定可离线运行的用例命名为 `*.test.js`、`*.test.ts`。执行旧的 `*_test.ts` 或 `*_live.*` 前先核对其服务、账号和费用。
 
-## 独立工程
+# lilanode 公共库贡献约定
 
-公共库位于 `server/lilanode/`，禁止导入宿主代码。游戏助手位于 `aigameassistant/`，遵循其 `AGENTS.md`，单独启动和检查。主站不装配游戏助手。
+`server/lilanode/` 由多个项目共用。修改前先判断其他宿主能否独立使用这项能力。仅把可复用的协议、存储、运行时和通用接口放进库中，禁止引入本项目私有逻辑或导入宿主代码。
+
+本项目的页面、权限、业务流程、提示词和默认策略留在宿主模块。需要定制时，由宿主传入参数、回调或适配器。
+
+调整公共接口、存储格式或默认行为时，更新[公共库版本说明](server/lilanode/CHANGELOG.md)，写清修改原因、兼容性和调用方适配步骤。其余贡献约定见 [AGENTS.md](AGENTS.md)。
+
 
 ## 子 Agent 分工
 

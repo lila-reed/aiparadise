@@ -207,6 +207,99 @@ test('ModelAdmin enforces admin, origin and ownership while managing keys, route
     await assert.rejects(glmSearch('offline check', new AbortController().signal), /尚未配置 API Key/, 'GLM request fails locally when no key is configured');
     assert.equal((await request(searchPath, { method: 'PUT', ...adminHeaders, body: { provider: 'glm', cached: true, count: 51 } })).status, 400, 'search result count is range checked');
 
+    // 旧版关闭状态也可能保留已保存的密钥，迁移时不能丢失或自动启用。
+    const legacySecret = 'offline-migration-secret';
+    assert.equal((await request(searchPath, { method: 'PUT', ...adminHeaders,
+      body: { provider: 'off', cached: true, count: 6, apiKey: legacySecret } })).status, 200);
+    const originalEntries = (await json(await request('/search/entries', adminHeaders))).entries;
+    const legacy = originalEntries.find((item: { settings: { provider: string } }) => item.settings.provider === 'glm');
+    assert.equal(legacy.settings.hasKey, true);
+    assert.equal(legacy.settings.count, 6);
+    const entrySettings = (count: number) => ({ provider: 'glm', cached: true, count });
+    const createSearchEntry = async (name: string, count: number, apiKey: string) => {
+      const response = await request('/search/entries', {
+        method: 'POST', ...adminHeaders, body: { name, settings: { ...entrySettings(count), apiKey } },
+      });
+      assert.equal(response.status, 201, 'search entries can be created');
+      return (await json(response)).entries.at(-1);
+    };
+    const entryOneKey = 'offline-glm-entry-one-secret';
+    const entryTwoKey = 'offline-glm-entry-two-secret';
+    const entryOne = await createSearchEntry('GLM One', 3, entryOneKey);
+    const entryTwo = await createSearchEntry('GLM Two', 8, entryTwoKey);
+    assert.notEqual(entryOne.id, entryTwo.id, 'each search entry has its own id');
+    assert.deepEqual(entryOne.settings, { ...defaults, ...entrySettings(3), hasKey: true });
+    assert.deepEqual(entryTwo.settings, { ...defaults, ...entrySettings(8), hasKey: true });
+    const entriesListing = await json(await request('/search/entries', adminHeaders));
+    assert.deepEqual(entriesListing.entries.slice(-2).map((entry: Record<string, any>) => entry.id), [entryOne.id, entryTwo.id]);
+    assert.equal(entriesListing.activeId, null);
+    assert.equal(JSON.stringify(entriesListing).includes(legacySecret), false);
+    assert.equal(sqlite.models.keyIds('internal:glm-search-key').length, 0);
+    const encryptedEntriesId = sqlite.models.keyIds('internal:search-entries')[0];
+    assert.equal((await request('/keys/' + encryptedEntriesId, { method: 'DELETE', ...adminHeaders })).status, 404);
+    assert.equal(JSON.stringify(entriesListing).includes(entryOneKey), false, 'entry listing never reveals API keys');
+    assert.equal(JSON.stringify(entriesListing).includes(entryTwoKey), false, 'entry listing never reveals API keys');
+    assert.equal((await request('/search/entries', { token: tokens.ordinary, origin })).status, 403, 'ordinary users cannot read search entries');
+
+    const updatedEntry = await request(`/search/entries/${entryOne.id}`, {
+      method: 'PUT', ...adminHeaders, body: { name: 'GLM One Updated', settings: entrySettings(4) },
+    });
+    assert.equal(updatedEntry.status, 200, 'entry edits retain an omitted existing key');
+    assert.deepEqual((await json(updatedEntry)).entries.at(-2).settings, { ...defaults, ...entrySettings(4), hasKey: true });
+    const afterUpdate = await json(await request('/search/entries', adminHeaders));
+    assert.equal(afterUpdate.entries.at(-2).name, 'GLM One Updated');
+    assert.equal(afterUpdate.entries.at(-2).settings.count, 4);
+    assert.equal(afterUpdate.entries.at(-2).settings.hasKey, true);
+
+    const originalFetchForEntries = globalThis.fetch;
+    const observedEntryCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).startsWith(origin + '/')) return originalFetchForEntries(input, init);
+      assert.equal(input, 'https://open.bigmodel.cn/api/paas/v4/web_search');
+      observedEntryCalls.push({
+        authorization: new Headers(init?.headers).get('authorization'),
+        body: JSON.parse(String(init?.body)),
+      });
+      return Response.json({ search_result: [{ title: 'Entry result', content: 'Offline', link: 'https://example.test/' }] });
+    }) as typeof fetch;
+    try {
+      assert.equal((await request('/search/activate', { method: 'POST', ...adminHeaders, body: { id: legacy.id } })).status, 200);
+      await glmSearch('migration query', new AbortController().signal);
+      assert.equal(observedEntryCalls.at(-1)?.authorization, 'Bearer ' + legacySecret);
+      assert.equal(observedEntryCalls.at(-1)?.body.count, 6);
+      assert.equal((await request('/search/activate', { method: 'POST', ...adminHeaders, body: { id: entryTwo.id } })).status, 200);
+      assert.deepEqual(await glmSearch('entry two query', new AbortController().signal), [
+        { title: 'Entry result', url: 'https://example.test/', content: 'Offline' },
+      ]);
+      assert.equal(observedEntryCalls.at(-1)?.authorization, `Bearer ${entryTwoKey}`);
+      assert.equal(observedEntryCalls.at(-1)?.body.count, 8, 'active entry supplies its own search parameters');
+      assert.equal((await request('/search/activate', { method: 'POST', ...adminHeaders, body: { id: entryOne.id } })).status, 200);
+      await glmSearch('entry one query', new AbortController().signal);
+      assert.equal(observedEntryCalls.at(-1)?.authorization, `Bearer ${entryOneKey}`);
+      assert.equal(observedEntryCalls.at(-1)?.body.count, 4, 'edited entry parameters remain independent');
+
+      const probe = await json(await request('/search/probe', {
+        method: 'POST', ...adminHeaders, body: { provider: 'glm', entryId: entryTwo.id },
+      }));
+      assert.equal(probe.ok, true, 'probe can target a selected entry');
+      assert.equal(observedEntryCalls.at(-1)?.authorization, `Bearer ${entryTwoKey}`, 'probe uses the selected entry key');
+      assert.equal(observedEntryCalls.at(-1)?.body.count, 8, 'probe uses selected entry parameters');
+      assert.equal((await json(await request('/search/entries', adminHeaders))).activeId, entryOne.id);
+      await request('/search/activate', { method: 'POST', ...adminHeaders, body: { id: entryTwo.id } });
+    } finally {
+      globalThis.fetch = originalFetchForEntries;
+    }
+    assert.equal(JSON.stringify(await json(await request('', adminHeaders))).includes(entryOneKey), false, 'model listing does not expose search entry keys');
+    assert.equal(JSON.stringify(await json(await request('', adminHeaders))).includes(entryTwoKey), false, 'model listing does not expose search entry keys');
+
+    assert.equal((await request(`/search/entries/${entryOne.id}`, { method: 'DELETE', ...adminHeaders })).status, 200);
+    assert.equal((await json(await request('/search/entries', adminHeaders))).activeId, entryTwo.id, 'deleting an inactive entry preserves active selection');
+    assert.equal((await request(`/search/entries/${entryTwo.id}`, { method: 'DELETE', ...adminHeaders })).status, 200);
+    const entriesAfterDelete = await json(await request('/search/entries', adminHeaders));
+    assert.deepEqual(entriesAfterDelete.entries, originalEntries);
+    assert.equal(entriesAfterDelete.activeId, null, 'deleting the active entry clears activation');
+    await assert.rejects(glmSearch('after deletion', new AbortController().signal), /尚未配置 API Key/, 'search stays off after deleting the active entry');
+
     const added = await request(`/${MODEL_ADMIN.keys}`, {
       method: 'POST', ...adminHeaders, body: { provider: TEST.provider, apiKey: TEST.apiKey },
     });
@@ -221,6 +314,7 @@ test('ModelAdmin enforces admin, origin and ownership while managing keys, route
     const listedByCreator = await request('', adminHeaders);
     assert.equal(listedByCreator.status, 200);
     const firstListing = await json(listedByCreator);
+    assert.equal(firstListing.supportsLocalSubscriptionRemoval, true);
     assert.deepEqual(firstListing.keys, [{ id: keyRecord.id, provider: TEST.provider, createdAt: (firstListing.keys as Array<Record<string, unknown>>)[0].createdAt, adminId: adminOne.id }]);
     assert.equal(JSON.stringify(firstListing).includes(TEST.apiKey), false, 'provider listing never reveals a secret');
     const listedBySecondAdmin = await json(await request('', { token: tokens.adminTwo, origin }));
@@ -256,7 +350,7 @@ test('ModelAdmin enforces admin, origin and ownership while managing keys, route
     const [candidate] = modelCandidates(catalog, aiUser.id, 'codex');
     assert.equal(candidate.subscription?.id, 'personal');
     assert.equal(candidate.keyId, undefined);
-    assert.equal((await request('/' + MODEL_ADMIN.subscriptions + '/personal', { method:'DELETE', ...adminHeaders })).status, 404);
+    assert.equal((await request('/' + MODEL_ADMIN.subscriptions + '/personal', { method:'DELETE', ...adminHeaders })).status, 409);
     loggedIn = false;
     assert.equal((await bind()).status, 200, 'existing offline subscriptions may be retained');
     loggedIn = true;
@@ -290,6 +384,9 @@ test('ModelAdmin enforces admin, origin and ownership while managing keys, route
     const removed = await request(`/${MODEL_ADMIN.subscriptions}/${subscriptionId}`, { method: 'DELETE', ...adminHeaders });
     assert.equal(removed.status, 200);
     assert.deepEqual(await json(removed), { deleted: true, loggedOut: true });
+    const repeated = await request(`/${MODEL_ADMIN.subscriptions}/${subscriptionId}`, { method: 'DELETE', ...adminHeaders });
+    assert.equal(repeated.status, 200);
+    assert.deepEqual(await json(repeated), { deleted: false });
     assert.deepEqual(sqlite.models.listSubscriptions(), []);
     assert.deepEqual(sqlite.models.listRoutes(aiUser.id), routes, 'deleting a subscription removes every associated route');
   } finally {

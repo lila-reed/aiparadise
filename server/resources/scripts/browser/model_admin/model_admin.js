@@ -60,9 +60,13 @@ export function bindModelAdmin() {
     if (!window.confirm(question)) return;
     try {
       const result = await request(path, 'DELETE');
-      message.textContent = result.loggedOut === false ? '已移除连接，但服务器未能退出专属 CLI 登录，请检查登录目录。' : '已删除';
+      message.textContent = result.deleted === false ? '记录已移除，列表已刷新。'
+        : result.loggedOut === false ? '已移除连接，但服务器未能退出专属 CLI 登录，请检查登录目录。' : '已删除';
       await refresh();
-    } catch (error) { message.textContent = error.message; }
+    } catch (error) {
+      message.textContent = error.message;
+      await refresh();
+    }
   }
 
   /** 每条连接独立显示上次测试及本次目标模型。 */
@@ -118,6 +122,10 @@ export function bindModelAdmin() {
         addProbe(item,data,account.id);
         if (account.configured && account.available) {
           item.append(document.createTextNode('本机配置 · 在服务器管理'));
+          return item;
+        }
+        if (account.configured && !data.supportsLocalSubscriptionRemoval) {
+          item.append(document.createTextNode('当前服务未加载删除功能，请重启主站服务后刷新页面。'));
           return item;
         }
         const id = account.id.split(':')[1];

@@ -151,18 +151,18 @@ th,.readonly-profile dt { color: #806d78; }
   .readonly-profile-card { padding: 20px; grid-template-columns: minmax(0,1fr); }
   .manager-login-page { grid-template-columns: minmax(0,1fr); padding: 12px; }
 }
-#search-settings { max-width: 640px; }
-#search-provider { display: block; width: 100%; margin-top: 8px; padding: 10px; border: 1px solid #cbd8ca; border-radius: 7px; font: inherit; }
+.search-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.search-heading h3 { overflow-wrap: anywhere; }
+#search-panel [hidden] { display: none; }
+#search-list .is-active { border-left: 3px solid #c45b83; padding-left: 12px; }
+#search-list .is-active strong { color: #a84469; }
+#search-panel .connection-fields label { min-width: 0; }
+#search-panel .connection-fields :is(input, select) { width: 100%; border-color: #e5c7d2; }
 #search-settings input[type="checkbox"] { accent-color: #386746; }
-#search-remove { margin-top: 12px; }
-#search-remove:not([hidden]) { display: block; }
 #save-search { margin-top: 18px; }
 
-#device-form[hidden], #search-settings [hidden] { display: none; }
+#device-form[hidden] { display: none; }
 #search-settings > .connection-fields { margin-top: 14px; }
 #search-settings .connection-fields { margin-bottom: 12px; }
-#search-settings .connection-fields label { min-width: 0; }
-#search-settings .connection-fields input, #search-settings select { width: 100%; }
 #key-list input, #subscription-list input { width: 11rem; max-width: 100%; padding: 8px; border: 1px solid #d9c3cd; border-radius: 7px; font: inherit; }
-.connection-list .probe-failed, #search-last.probe-failed { color: #a13933; }
-#search-test { margin-top: 18px; }
+.connection-list .probe-failed { color: #a13933; }

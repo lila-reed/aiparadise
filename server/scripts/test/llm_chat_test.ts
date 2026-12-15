@@ -14,6 +14,7 @@ import type { LLMChat } from '../../lilanode/server/scripts/sqlite/llm_chat_stor
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { initializeUploadManager } from '../utility/upload_manager.js';
+import { saveSearchSettings } from '../../lilanode/server/scripts/agent_tools/search/settings.js';
 
 /** 聊天服务集成测试使用的固定参数。 */
 const TEST = {
@@ -79,7 +80,8 @@ test('AI 用户驱动聊天，按密钥和模型路由切换并保留回复来�
         const valid = body.model === TEST.workingModel && request.headers.authorization === `Bearer ${TEST.secondKey}`;
         const status = valid ? HTTP_STATUS.ok : HTTP_STATUS.tooManyRequests;
         response.writeHead(status, { 'Content-Type': JSON_MEDIA_TYPE }).end(JSON.stringify({
-          choices: [{ message: { content: `reply-${requests.length}` } }],
+          choices: [{ message: { content: body.messages.at(-1)?.content === 'API search'
+            ? '{"tool":"web_search","query":"API query"}' : `reply-${requests.length}` } }],
         }));
         return;
       }
@@ -271,6 +273,88 @@ test('AI 用户驱动聊天，按密钥和模型路由切换并保留回复来�
     sqlite.models.setRoutes(ai.id, [subscription, { provider: TEST.provider, model: TEST.workingModel }]);
     assert.equal((await resultChat(await send('fallback'))).messages.at(-1)?.provider, TEST.provider);
     assert.equal(prompts.length, 3);
+
+    const searchCalls: Array<{ authorization: string | null; query: string; count?: number }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).startsWith(origin + '/')) return originalFetch(input, init);
+      assert.equal(input, 'https://open.bigmodel.cn/api/paas/v4/web_search', 'only GLM search is intercepted here');
+      const body = JSON.parse(String(init?.body)) as { search_query: string; count?: number };
+      searchCalls.push({ authorization: new Headers(init?.headers).get('authorization'), query: body.search_query, count: body.count });
+      return Response.json({ search_result: [{ title: 'Offline source', content: 'Source text for the answer.', link: 'https://example.test/source' }] });
+    }) as typeof fetch;
+    try {
+      saveSearchSettings({
+        provider: 'glm', cached: true, count: 5, maxCalls: 1, engine: 'search_std', recency: 'noLimit',
+        domain: '', intent: false, codexCount: 5, codexContextSize: 'medium',
+      }, { apiKey: 'offline-chat-search-key', adminId: admin.id });
+      const searchSettings = { ...settings };
+      let mockMode: 'disabled' | 'search' = 'disabled';
+      let requestAnotherSearch = false;
+      const searchPrompts: string[][] = [];
+      let modelCalls = 0;
+      service = new LLMChatService(catalog, sqlite.llmChat, async id => loggedIn && id === account,
+        async (_id, _model, context) => {
+          const contents = context.map(message => message.content);
+          searchPrompts.push(contents);
+          modelCalls += 1;
+          if (mockMode === 'disabled') return '{"tool":"web_search","query":"public query"}';
+          const hasSearchSource = contents.some(content => content.includes('Offline source'));
+          if (!hasSearchSource || requestAnotherSearch) return '{"tool":"web_search","query":"public query"}';
+          return 'answer from offline source';
+        });
+      const disabledChat = await resultChat(await call('', { settings: searchSettings }));
+      const disabledSend = await resultChat(await call(disabledChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'question without search', settings: searchSettings,
+      }));
+      assert.equal(searchCalls.length, 0, 'web search remains disabled by default or false setting');
+      assert.equal(disabledSend.messages.at(-1)?.content, '{"tool":"web_search","query":"public query"}');
+
+      mockMode = 'search';
+      modelCalls = 0;
+      const enabledSettings = { ...settings, webSearch: true };
+      const enabledChat = await resultChat(await call('', { settings: enabledSettings }));
+      assert.equal((await resultChat(await call(enabledChat.id))).settings.webSearch, true);
+      const searched = await resultChat(await call(enabledChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'question with search', settings: enabledSettings,
+      }));
+      assert.equal(searchCalls.length, 1, 'maxCalls: 1 allows only one GLM search');
+      assert.equal(searchCalls[0].authorization, 'Bearer offline-chat-search-key');
+      assert.equal(searchCalls[0].query, 'public query');
+      assert.ok(searchPrompts.some(contents => contents.includes('question with search')), 'the current branch is sent to the model');
+      assert.ok(searchPrompts.some(contents => contents.some(content => content.includes('Offline source') && content.includes('https://example.test/source'))),
+        'the model receives the source-bearing search result before answering');
+      assert.equal(searched.messages.at(-1)?.content, 'answer from offline source', 'the model answers after receiving the search result');
+      assert.equal(modelCalls, 2, 'the model receives one follow-up with the search result');
+
+      requestAnotherSearch = true;
+      modelCalls = 0;
+      const limitedChat = await resultChat(await call('', { settings: enabledSettings }));
+      const limited = await resultChat(await call(limitedChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'question that requests another search', settings: enabledSettings,
+      }));
+      assert.equal(searchCalls.length, 2, 'the second search request is blocked at maxCalls: 1');
+      assert.equal(modelCalls, 2, 'the exhausted search request does not call the model again');
+      assert.match(limited.messages.at(-1)?.content ?? '', /(?:maxCalls|次数|search|搜索)/i,
+        'a further search request after the configured limit returns an explanation');
+
+      const disabledSettings = { ...settings, webSearch: false };
+      const noSearchAfterDisableChat = await resultChat(await call('', { settings: disabledSettings }));
+      await resultChat(await call(noSearchAfterDisableChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'question after disabling search', settings: disabledSettings,
+      }));
+      assert.equal(searchCalls.length, 2, 'turning web search off prevents further GLM calls');
+      sqlite.models.setRoutes(ai.id, [{ provider: TEST.provider, model: TEST.workingModel }]);
+      const apiChat = await resultChat(await call(enabledChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'API search', settings: enabledSettings,
+      }));
+      assert.equal(searchCalls.at(-1)?.query, 'API query');
+      assert.match(requests.at(-1)?.messages.at(-1)?.content ?? '', /Offline source/);
+      assert.equal(apiChat.messages.length, 4, 'tool messages stay out of the stored branches');
+      assert.equal(apiChat.messages.at(-1)?.provider, TEST.provider);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
 
     sqlite.deleteUser(owner.id);
     assert.equal(sqlite.llmChat.get(owner.id, id), undefined);

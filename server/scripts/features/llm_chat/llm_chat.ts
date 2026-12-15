@@ -1,3 +1,5 @@
+import { createChatSearch } from './chat_search.js';
+import { searchSettings } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
@@ -25,6 +27,7 @@ const HTTP_UPSTREAM_TIMEOUT = 504;
 const MESSAGE_ID = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const SETTINGS = z.strictObject({
   aiUserId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  webSearch: z.boolean().optional(),
   prompt: z.string().max(LLM_CHAT_LIMITS.promptLength),
   temperature: z.number().min(0).max(LLM_CHAT_LIMITS.temperature).optional(),
   topP: z.number().min(0).max(LLM_CHAT_LIMITS.topP).optional(),
@@ -277,6 +280,15 @@ export class LLMChatService {
     if (isSend ? parent && parent.role !== 'assistant' : parent?.role !== 'user') {
       throw new ChatRequestError(HTTP_STATUS.badRequest, '请选择该对话中正确的消息分支。');
     }
+    const search = settings.webSearch ? searchSettings() : undefined;
+    const subscription = candidates.find(item => item.subscription);
+    if (search?.provider === 'off' || (search?.provider === 'glm' && !search.hasKey)) {
+      throw new ChatRequestError(HTTP_STATUS.serviceUnavailable, '网络搜索未配置，请关闭联网搜索或联系管理员。');
+    }
+    if (search?.provider === 'codex' && !subscription) {
+      throw new ChatRequestError(HTTP_STATUS.badRequest, '当前搜索服务需要此 AI 用户绑定有效的 Codex 订阅。请切换聊天对象或关闭联网搜索。');
+    }
+    const withSearch = search && createChatSearch(search, settings.aiUserId, subscription);
     this.generating.add(chat.id);
     try {
       const { prompt } = settings;
@@ -307,9 +319,10 @@ export class LLMChatService {
         if (!getSqliteManager().models.hasRoute(settings.aiUserId, candidate)) continue;
         const signal = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
         try {
-          let response: string;
-          if (candidate.subscription) {
-            response = await this.replyWithSubscription(candidate.subscription.id, candidate.model, context, signal);
+          let complete: (messages: UnifiedMessage[]) => Promise<string>;
+          const account = candidate.subscription;
+          if (account) {
+            complete = messages => this.replyWithSubscription(account.id, candidate.model, messages, signal);
           } else {
             const provider = this.catalog.listProviders().find(({ id }) => id === candidate.provider);
             if (!provider) continue;
@@ -318,8 +331,9 @@ export class LLMChatService {
             const apiKey = resolveCandidateKey(candidate);
             const client = provider.createClient(protocol, candidate.model, apiKey,
               (input, init) => fetch(input, { ...init, signal }));
-            response = await client.complete(context, parameters);
+            complete = messages => client.complete(messages, parameters);
           }
+          const response = withSearch ? await withSearch(context, complete, signal) : await complete(context);
           if (!response.trim()) throw new Error('Empty LLM reply');
           content = response;
           used = candidate;

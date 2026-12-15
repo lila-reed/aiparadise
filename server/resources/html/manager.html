@@ -64,11 +64,24 @@
       </section>
       <section id="search-panel" class="manager-panel" hidden>
         <h2>网络搜索</h2>
-        <p class="model-help">所有管理员共享此设置。保存后从下次任务起生效。检索关键词会发送给所选服务。</p>
-        <form id="search-settings" autocomplete="off">
-          <label for="search-provider">搜索服务</label>
-          <select id="search-provider"><option value="codex">Codex 订阅搜索</option><option value="glm">GLM 网络搜索</option><option value="off">关闭搜索</option></select>
+        <p class="model-help">同一服务可以添加多条配置。所有管理员共享一个启用项，切换后从下次任务起生效。检索关键词会发送给所选服务。</p>
+        <article class="connection-card">
+          <div class="search-heading">
+            <h3 id="search-current">搜索连接</h3>
+            <button type="button" class="user-action-button" id="search-add" disabled>添加连接</button>
+          </div>
+          <ul id="search-list" class="connection-list"></ul>
+          <p class="model-help">测试使用该条已保存的参数，会发起一次真实搜索，可能消耗订阅额度或产生费用。</p>
+          <div id="search-test-fields" class="connection-fields" hidden>
+            <label>Codex 测试订阅<select id="search-account"></select></label>
+            <label>测试模型名<input id="search-model" maxlength="200" spellcheck="false"></label>
+          </div>
+        </article>
+        <form id="search-settings" class="connection-card" autocomplete="off" hidden>
+          <h3 id="search-title">添加搜索连接</h3>
           <div class="connection-fields">
+            <label>搜索服务<select id="search-provider"><option value="glm">GLM 网络搜索</option><option value="codex">Codex 订阅搜索</option></select></label>
+            <label>连接名称<input id="search-name" required maxlength="64" placeholder="例如，资讯检索"></label>
             <label>每轮搜索调用上限（1–16）<input id="search-maxCalls" type="number" min="1" max="16" required value="2"></label>
           </div>
           <article class="connection-card" id="search-codex">
@@ -83,8 +96,6 @@
                 <option value="high">较多（high）</option>
               </select></label>
               <label>最多返回条数（1–10）<input id="search-codexCount" type="number" min="1" max="10" value="5" required></label>
-              <label>测试订阅<select id="search-account"></select></label>
-              <label>测试模型名<input id="search-model" maxlength="200" spellcheck="false"></label>
             </div>
           </article>
           <article class="connection-card" id="search-glm" hidden>
@@ -105,15 +116,12 @@
             </div>
             <p id="search-rules" class="model-help"></p>
             <label><input id="search-intent" type="checkbox"> 由引擎判断是否需要搜索</label>
-            <label id="search-remove" hidden><input type="checkbox" id="search-clear"> 删除已保存的密钥</label>
             <p class="model-help">密钥保存后不可查看。调用 GLM 可能产生费用，缺少密钥时不会切换其他服务。</p>
           </article>
-          <button class="user-action-button" id="save-search" disabled>保存搜索设置</button>
-          <button type="button" class="user-action-button" id="search-test" disabled>测试已保存的连接</button>
-          <p class="model-help">测试会发起一次真实搜索，可能消耗订阅额度或产生服务费用。</p>
-          <p id="search-last" class="model-help"></p>
-          <p id="search-status" role="status"></p>
+          <button class="user-action-button" id="save-search" type="submit">保存连接</button>
+          <button class="user-action-button" id="search-cancel" type="button">取消</button>
         </form>
+        <p id="search-status" role="status"></p>
       </section>
       <section id="system-panel" class="manager-panel" hidden>
         <h2>系统操作</h2>
