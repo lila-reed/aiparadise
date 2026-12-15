@@ -73,6 +73,12 @@
             </div>
             <div class="settings-section">
               <label class="search-toggle"><input type="checkbox" id="web-search" aria-describedby="search-note">允许模型联网搜索</label>
+              <div id="search-options" hidden>
+                <label for="search-entry">搜索连接</label>
+                <select id="search-entry" required disabled></select>
+                <label for="search-max-calls">每轮最多搜索次数（1–16）</label>
+                <input id="search-max-calls" type="number" min="1" max="16" step="1" required disabled>
+              </div>
               <p id="search-note">模型按需向搜索服务发送关键词，可能产生费用。请勿输入敏感信息。</p>
             </div>
             <div class="settings-section">

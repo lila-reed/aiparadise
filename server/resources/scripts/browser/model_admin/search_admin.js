@@ -13,9 +13,7 @@ export function bindSearchAdmin() {
   const list = field('list');
   const status = field('status');
   const key = field('key');
-  const account = field('account');
   const provider = field('provider');
-  let accounts = [];
   let editing;
   let data;
   let probes = [];
@@ -90,9 +88,11 @@ export function bindSearchAdmin() {
   async function probe(entry) {
     const body = { entryId: entry.id, provider: entry.settings.provider };
     if (body.provider === 'codex') {
-      body.accountId = account.value.slice('codex:'.length);
-      body.model = field('model').value.trim();
-      if (!body.accountId || !body.model) throw new Error('请先选择已登录的测试订阅并填写模型名。');
+      const { providers } = await managerRequest(MODEL_ADMIN.root);
+      const account = providers.find(item => item.subscription && item.available);
+      if (!account) throw new Error('请先在「模型连接」中登录 Codex 订阅。');
+      body.accountId = account.id.slice('codex:'.length);
+      body.model = account.defaultModel;
     }
     status.textContent = '正在测试「' + entry.name + '」…';
     const result = await request('/probe', 'POST', body);
@@ -105,8 +105,7 @@ export function bindSearchAdmin() {
   function render(next) {
     data = next;
     const active = data.entries.find(entry => entry.id === data.activeId);
-    field('current').textContent = active ? '当前启用 · ' + active.name : '网络搜索已关闭';
-    field('test-fields').hidden = !data.entries.some(entry => entry.settings.provider === 'codex');
+    field('current').textContent = active ? '默认连接 · ' + active.name : '未设置默认连接';
     list.replaceChildren();
     for (const entry of data.entries) {
       const { id, name, settings } = entry;
@@ -140,13 +139,13 @@ export function bindSearchAdmin() {
         button.onclick = () => run(task);
         row.append(button);
       }
-      action(selected ? '停用' : '启用', async () => {
+      action(selected ? '取消默认' : '设为默认', async () => {
         render(await request('/activate', 'POST', { id: selected ? null : id }));
       }, !selected && glm && !settings.hasKey);
       action('测试连接', () => probe(entry), glm && !settings.hasKey);
       action('编辑', () => open(entry));
       action('删除', async () => {
-        if (!window.confirm('删除「' + name + '」及其配置？' + (selected ? '删除后将关闭网络搜索。' : ''))) return;
+        if (!window.confirm('删除「' + name + '」及其配置？' + (selected ? '删除后将取消默认连接。' : ''))) return;
         render(await request('/entries/' + id, 'DELETE'));
         if (editing?.id === id) close();
       });
@@ -181,24 +180,11 @@ export function bindSearchAdmin() {
       const body = { name: field('name').value.trim(), settings };
       const path = editing ? '/entries/' + editing.id : '/entries';
       render(await request(path, editing ? 'PUT' : 'POST', body));
-      status.textContent = editing ? '修改已保存。' : '连接已添加。点击「启用」可切换到此连接。';
+      status.textContent = editing ? '修改已保存。' : '连接已添加。点击「设为默认」可预选此连接。';
       close();
     });
   };
 
-  account.onchange=()=>{field('model').value=accounts.find(item=>item.id===account.value)?.defaultModel??'';};
-  /** 登录状态在管理员进入搜索页时刷新。 */
-  async function refreshAccounts(){
-    try {
-      const data=await managerRequest(MODEL_ADMIN.root);
-      accounts=data.providers.filter(item=>item.subscription && item.available);
-      account.replaceChildren(...accounts.map(item=>new Option(item.name,item.id)));
-      if(!accounts.length) account.add(new Option('未登录订阅',''));
-      account.onchange();
-
-    } catch(error){status.textContent=error.message;}
-  }
-  document.querySelector('[data-panel="search-panel"]').addEventListener('click',refreshAccounts);
   run(async () => {
     const [entries, history] = await Promise.all([request('/entries'), request('/probe')]);
     probes = history.probes;

@@ -11,6 +11,7 @@ const view = {
   composer: get('composer'), input: get('input'), send: get('send'), editBar: get('edit-bar'), cancelEdit: get('cancel-edit'),
   replyBar: get('reply-bar'), resumeReply: get('resume-reply'), settingsForm: get('settings-form'), settingsFields: get('settings-fields'),
   aiUser: get('chat-ai'), modelStatus: get('model-status'), prompt: get('prompt'), webSearch: get('web-search'),
+  searchEntry: get('search-entry'), searchMaxCalls: get('search-max-calls'), searchOptions: get('search-options'),
   temperature: get('temperature'), topP: get('top-p'), maxOutputTokens: get('max-tokens'), saveSettings: get('save-settings'),
   deleteChat: get('delete-chat'), deleteDialog: get('delete-dialog'), deleteTitle: get('delete-title'), deleteDescription: get('delete-description'),
   editor: get('edit-message-dialog'), editorForm: get('edit-message-form'), editorContent: get('edit-message-content'),
@@ -22,7 +23,7 @@ const PARAMETER_INPUTS = { temperature: view.temperature, topP: view.topP, maxOu
 const NEW_TITLE = '新对话';
 const CHAT_QUERY = 'chat';
 const CONFIRM_DELETE = 'confirm';
-const state = { chat: null, chats: [], aiUsers: [], defaultSettings: null, ready: false, busy: false, edit: null, pending: null };
+const state = { chat: null, chats: [], aiUsers: [], searchEntries: [], defaultSearchId: null, defaultSettings: null, ready: false, busy: false, edit: null, pending: null };
 
 view.input.maxLength = LLM_CHAT_LIMITS.messageLength;
 view.prompt.maxLength = LLM_CHAT_LIMITS.promptLength;
@@ -203,14 +204,40 @@ function fillSettings(settings) {
   view.aiUser.value = settings?.aiUserId ?? '';
   for (const input of Object.values(PARAMETER_INPUTS)) input.placeholder = '使用模型默认值';
   view.webSearch.checked = settings?.webSearch === true;
+  fillSearch(settings?.searchEntryId, settings?.searchMaxCalls);
   view.prompt.value = settings?.prompt ?? '';
   for (const [parameter, input] of Object.entries(PARAMETER_INPUTS)) input.value = settings?.[parameter] ?? '';
+}
+
+/** 仅展示当前聊天对象可以调用的搜索服务。 */
+function fillSearch(id, maxCalls) {
+  const entries = state.searchEntries.filter(entry => entry.provider !== 'codex' || selectedUser()?.supportsCodexSearch);
+  const selected = entries.find(entry => entry.id === (id ?? state.defaultSearchId));
+  const hint = !entries.length ? '当前聊天对象没有可用搜索连接' : id && !selected ? '原连接不可用，请重新选择' : '请选择搜索连接';
+  view.searchEntry.replaceChildren(new Option(hint, ''), ...entries.map(entry =>
+    new Option(entry.name + (entry.id === state.defaultSearchId ? '（默认）' : ''), entry.id)));
+  view.searchEntry.value = selected?.id ?? '';
+  view.searchMaxCalls.value = selected ? maxCalls ?? selected.maxCalls : '';
+  toggleSearch();
+}
+
+/** 未开启时隐藏并跳过搜索字段校验。 */
+function toggleSearch() {
+  view.searchOptions.hidden = view.searchEntry.disabled = !view.webSearch.checked;
+  view.searchMaxCalls.disabled = !view.webSearch.checked || !view.searchEntry.value;
 }
 
 /** 从表单读取本次请求使用的模型与非空参数。 */
 function readSettings() {
   if (!view.settingsForm.reportValidity()) return null;
   const settings = { aiUserId: Number(view.aiUser.value), prompt: view.prompt.value, webSearch: view.webSearch.checked };
+  if (view.searchEntry.value) {
+    settings.searchEntryId = view.searchEntry.value;
+    const calls = view.searchMaxCalls.valueAsNumber;
+    if (Number.isInteger(calls) && calls >= Number(view.searchMaxCalls.min) && calls <= Number(view.searchMaxCalls.max)) {
+      settings.searchMaxCalls = calls;
+    }
+  }
   for (const [parameter, input] of Object.entries(PARAMETER_INPUTS)) {
     if (Number.isFinite(input.valueAsNumber)) settings[parameter] = input.valueAsNumber;
   }
@@ -485,7 +512,15 @@ view.editorForm.addEventListener('submit', (event) => {
 });
 view.cancelEdit.addEventListener('click', () => { cancelEdit(); view.input.focus(); });
 view.resumeReply.addEventListener('click', () => generateReply(state.chat.activeLeafId));
-view.aiUser.addEventListener('change', updateControls);
+view.aiUser.addEventListener('change', () => {
+  fillSearch(view.searchEntry.value || undefined, view.searchMaxCalls.value || undefined);
+  updateControls();
+});
+view.webSearch.addEventListener('change', toggleSearch);
+view.searchEntry.addEventListener('change', () => {
+  view.searchMaxCalls.value = state.searchEntries.find(entry => entry.id === view.searchEntry.value)?.maxCalls ?? '';
+  toggleSearch();
+});
 view.input.addEventListener('input', updateControls);
 view.input.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || view.send.disabled) return;
@@ -516,9 +551,9 @@ view.settingsForm.addEventListener('submit', (event) => {
 /** 装载用户栏、可用模型、历史列表与指定的聊天记录。 */
 async function initialize() {
   try {
-    const { user, aiUsers, defaultSettings, chats } = await api();
+    const { user, aiUsers, defaultSettings, chats, searchEntries = [], defaultSearchId } = await api();
     renderUserBar(user);
-    Object.assign(state, { aiUsers, defaultSettings, ready: true });
+    Object.assign(state, { aiUsers, defaultSettings, searchEntries, defaultSearchId, ready: true });
     const selectedId = new URL(location.href).searchParams.get(CHAT_QUERY);
     const firstId = chats.find(({ id }) => id === selectedId)?.id ?? chats[0]?.id;
     receive({ chats, ...(firstId ? await api(firstId) : {}) });

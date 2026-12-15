@@ -15,6 +15,7 @@ import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { initializeUploadManager } from '../utility/upload_manager.js';
 import { saveSearchSettings } from '../../lilanode/server/scripts/agent_tools/search/settings.js';
+import { changeSearchEntry } from '../../lilanode/server/scripts/agent_tools/search/settings.js';
 
 /** 聊天服务集成测试使用的固定参数。 */
 const TEST = {
@@ -352,6 +353,45 @@ test('AI 用户驱动聊天，按密钥和模型路由切换并保留回复来�
       assert.match(requests.at(-1)?.messages.at(-1)?.content ?? '', /Offline source/);
       assert.equal(apiChat.messages.length, 4, 'tool messages stay out of the stored branches');
       assert.equal(apiChat.messages.at(-1)?.provider, TEST.provider);
+
+      const secondarySearchKey = 'offline-secondary-search-key';
+      const secondaryEntry = changeSearchEntry(admin.id, { action: 'save', value: {
+        name: 'Secondary GLM', settings: {
+          provider: 'glm', cached: true, count: 5, maxCalls: 1, engine: 'search_std', recency: 'noLimit',
+          domain: '', intent: false, codexCount: 5, codexContextSize: 'medium', apiKey: secondarySearchKey,
+        },
+      } });
+      assert.ok(secondaryEntry);
+      const rootAfterEntry = await (await call()).json();
+      assert.ok(rootAfterEntry.searchEntries.some((entry: Record<string, unknown>) => entry.id === secondaryEntry.entries.at(-1)?.id));
+      const secondaryId = secondaryEntry.entries.at(-1)!.id;
+      assert.equal(rootAfterEntry.searchEntries.find((entry: Record<string, unknown>) => entry.id === secondaryId).maxCalls, 1);
+      assert.equal(rootAfterEntry.defaultSearchId, 'glm');
+      assert.ok(changeSearchEntry(admin.id, { action: 'activate', id: null }));
+      assert.equal((await (await call()).json()).defaultSearchId, null, 'an administrator can clear the default connection');
+
+      const explicitlySelected = { ...enabledSettings, searchEntryId: secondaryId, searchMaxCalls: 2 };
+      const selectedChat = await resultChat(await call('', { settings: explicitlySelected }));
+      assert.equal((await resultChat(await call(selectedChat.id))).settings.searchEntryId, secondaryId, 'the explicit connection selection is saved');
+      assert.equal((await resultChat(await call(selectedChat.id))).settings.searchMaxCalls, 2, 'the per-chat call limit is saved');
+      sqlite.models.setRoutes(ai.id, [subscription]);
+      requestAnotherSearch = true;
+      modelCalls = 0;
+      const previousSearchCount = searchCalls.length;
+      const selectedResult = await resultChat(await call(selectedChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'search selected secondary connection', settings: explicitlySelected,
+      }));
+      assert.equal(searchCalls.length, previousSearchCount + 2);
+      assert.equal(searchCalls.at(-1)?.authorization, `Bearer ${secondarySearchKey}`, 'the selected connection supplies the GLM key');
+      assert.match(selectedResult.messages.at(-1)?.content ?? '', /搜索已达到上限/);
+
+      assert.equal((await call('', { settings: { ...enabledSettings, searchMaxCalls: 17 } })).status, HTTP_STATUS.badRequest,
+        'searchMaxCalls is bounded to 1 through 16');
+      const unknownEntrySettings = { ...enabledSettings, searchEntryId: 'missing-search-entry' };
+      const unknownEntryChat = await resultChat(await call('', { settings: enabledSettings }));
+      assert.equal((await call(unknownEntryChat.id, {
+        action: LLM_CHAT_API.send, parentId: null, content: 'unknown search connection', settings: unknownEntrySettings,
+      })).status, HTTP_STATUS.badRequest, 'sending with an unknown search entry is rejected');
     } finally {
       globalThis.fetch = originalFetch;
     }

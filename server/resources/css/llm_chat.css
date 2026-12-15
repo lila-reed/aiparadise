@@ -102,6 +102,7 @@ h1, h2, h3 { font-family: var(--title-font); }
 .settings-section :is(select, textarea, input) { width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid #ead0da; border-radius: 7px; background: var(--paper); font-size: 13px; }
 .settings-section .search-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--ink); }
 .settings-section #web-search { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#search-options { display: grid; gap: 7px; min-width: 0; }
 #search-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .settings-section textarea { resize: vertical; min-height: 92px; line-height: 1.55; }
 .settings-section select { text-overflow: ellipsis; }

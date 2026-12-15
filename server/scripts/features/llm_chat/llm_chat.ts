@@ -1,5 +1,5 @@
 import { createChatSearch } from './chat_search.js';
-import { searchSettings } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
+import { searchEntries, SEARCH_OPTIONS } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
@@ -28,6 +28,8 @@ const MESSAGE_ID = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const SETTINGS = z.strictObject({
   aiUserId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   webSearch: z.boolean().optional(),
+  searchEntryId: z.string().min(1).max(64).optional(),
+  searchMaxCalls: SEARCH_OPTIONS.shape.maxCalls.removeDefault().optional(),
   prompt: z.string().max(LLM_CHAT_LIMITS.promptLength),
   temperature: z.number().min(0).max(LLM_CHAT_LIMITS.temperature).optional(),
   topP: z.number().min(0).max(LLM_CHAT_LIMITS.topP).optional(),
@@ -149,8 +151,15 @@ export class LLMChatService {
         if (request.method === HTTP_METHOD.get) {
           const aiUsers = await this.listAiUsers();
           const defaultSettings = this.defaultSettings(aiUsers);
+          const directory = searchEntries();
+          const entries = directory.entries.filter(({ settings }) => settings.provider === 'glm'
+            ? settings.hasKey : aiUsers.some(user => user.supportsCodexSearch));
           return json(HTTP_STATUS.ok, {
             user: { nickname: user.nickname, avatarPath: user.avatar_path },
+            searchEntries: entries.map(({ id, name, settings }) => ({
+              id, name, provider: settings.provider, maxCalls: settings.maxCalls,
+            })),
+            defaultSearchId: directory.activeId,
             aiUsers, defaultSettings, chats: this.store.list(ownerId),
           });
         }
@@ -215,12 +224,13 @@ export class LLMChatService {
   /** 返回数据库中 AI 用户及其当前是否至少有一个可用模型路由。 */
   private listAiUsers() {
     const checks = new Map<string, Promise<boolean>>();
-    return Promise.all(getSqliteManager().listUsers().filter(({ role }) => role === EUserRole.AIAgent).map(async (user) => ({
-      id: user.id,
-      name: user.nickname,
-      avatarPath: user.avatar_path,
-      available: (await this.candidates(user.id, checks)).length > 0,
-    })));
+    return Promise.all(getSqliteManager().listUsers().filter(({ role }) => role === EUserRole.AIAgent).map(async (user) => {
+      const candidates = await this.candidates(user.id, checks);
+      return {
+        id: user.id, name: user.nickname, avatarPath: user.avatar_path, available: candidates.length > 0,
+        ...(candidates.some(item => item.subscription) && { supportsCodexSearch: true }),
+      };
+    }));
   }
 
   /** 默认选择列表中首个可用 AI 用户。 */
@@ -268,6 +278,14 @@ export class LLMChatService {
     if (this.generating.has(id)) throw new ChatRequestError(HTTP_STATUS.conflict, '该对话正在等待模型回复。');
   }
 
+  /** 显式选择失效时不切换到其他计费连接。 */
+  private resolveSearch(settings: LLMChatSettings) {
+    const { entries, activeId } = searchEntries();
+    const entry = entries.find(item => item.id === (settings.searchEntryId ?? activeId));
+    if (!entry) throw new ChatRequestError(HTTP_STATUS.badRequest, '请重新选择可用的搜索连接或关闭联网搜索。');
+    return { ...entry.settings, entryId: entry.id, maxCalls: settings.searchMaxCalls ?? entry.settings.maxCalls };
+  }
+
   /** 使用目标分支生成一条回复，保留所有已有的分支。 */
   private async generate(ownerId: number, chat: LLMChat, action: GenerateAction): Promise<HTTPResponse> {
     const { settings, parentId } = action;
@@ -280,9 +298,9 @@ export class LLMChatService {
     if (isSend ? parent && parent.role !== 'assistant' : parent?.role !== 'user') {
       throw new ChatRequestError(HTTP_STATUS.badRequest, '请选择该对话中正确的消息分支。');
     }
-    const search = settings.webSearch ? searchSettings() : undefined;
+    const search = settings.webSearch ? this.resolveSearch(settings) : undefined;
     const subscription = candidates.find(item => item.subscription);
-    if (search?.provider === 'off' || (search?.provider === 'glm' && !search.hasKey)) {
+    if (search?.provider === 'glm' && !search.hasKey) {
       throw new ChatRequestError(HTTP_STATUS.serviceUnavailable, '网络搜索未配置，请关闭联网搜索或联系管理员。');
     }
     if (search?.provider === 'codex' && !subscription) {
