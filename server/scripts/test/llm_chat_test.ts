@@ -242,6 +242,36 @@ test('AI 用户驱动聊天，按密钥和模型路由切换并保留回复来�
     assert.equal((await call(assistantFork.id)).status, HTTP_STATUS.notFound);
     assert.equal((await call(userFork.id)).status, HTTP_STATUS.ok);
 
+    const account = randomUUID();
+    const subscription = { provider: 'codex:' + account, model: 'default' };
+    sqlite.models.addSubscription(account, 'Offline');
+    sqlite.models.setRoutes(ai.id, [subscription]);
+    let loggedIn = true;
+    const prompts: string[][] = [];
+    service = new LLMChatService(catalog, sqlite.llmChat, async id => loggedIn && id === account,
+      async (id, model, context) => {
+        assert.equal(id, account);
+        assert.equal(model, 'default');
+        prompts.push(context.map(message => message.content));
+        if (context.at(-1)?.content === 'fallback') throw new Error('offline failure');
+        return 'subscription reply';
+      });
+    assert.equal((await (await call()).json()).defaultSettings.aiUserId, ai.id);
+    const send = (content: string, parentId: number | null = null) =>
+      call(id, { action: LLM_CHAT_API.send, parentId, content, settings });
+    const subscribed = await resultChat(await send('hello'));
+    assert.equal(subscribed.messages.at(-1)?.provider, subscription.provider);
+    await resultChat(await send('next', subscribed.activeLeafId));
+    assert.deepEqual(prompts[1], [TEST.prompt, 'hello', 'subscription reply', 'next']);
+    loggedIn = false;
+    assert.equal((await (await call()).json()).aiUsers[0].available, false);
+    assert.equal((await send('offline')).status, HTTP_STATUS.badRequest);
+    assert.equal(prompts.length, 2);
+    loggedIn = true;
+    sqlite.models.setRoutes(ai.id, [subscription, { provider: TEST.provider, model: TEST.workingModel }]);
+    assert.equal((await resultChat(await send('fallback'))).messages.at(-1)?.provider, TEST.provider);
+    assert.equal(prompts.length, 3);
+
     sqlite.deleteUser(owner.id);
     assert.equal(sqlite.llmChat.get(owner.id, id), undefined);
   } finally {

@@ -10,7 +10,9 @@ import type { LLMChat, LLMChatMessage, LLMChatSettings, LLMChatStore } from '../
 import { getLogManager } from '../../../lilanode/server/scripts/utility/log_manager.js';
 import type { UnifiedMessage } from '../../../lilanode/server/scripts/llm_apis/chat.js';
 import type { LLMConfig, LLMProtocol, LLMProviderConfig } from '../../../lilanode/server/scripts/llm_apis/config.js';
-import { modelCandidates, resolveCandidateKey } from '../../../lilanode/server/scripts/model_access/model_routes.js';
+import { routeCandidates, resolveCandidateKey, DEFAULT_SUBSCRIPTION_MODEL, SUBSCRIPTION_PREFIX } from '../../../lilanode/server/scripts/model_access/model_routes.js';
+import { isChatGptLoggedIn } from '../../../lilanode/server/scripts/agent_tools/codex/accounts.js';
+import { createCodexRuntime } from '../../../lilanode/server/scripts/agent_tools/codex/runtime.js';
 
 const LOG_SOURCE = 'llm_chat.ts';
 const MAX_BODY_BYTES = 192 * 1024;
@@ -109,13 +111,28 @@ function findMessage(chat: LLMChat, id: number): LLMChatMessage {
   return message;
 }
 
+/** 每轮仅传入当前分支，不在不同对话或分支间复用 SDK 会话。 */
+async function subscriptionReply(accountId: string, model: string, context: UnifiedMessage[], signal: AbortSignal) {
+  const runtime = createCodexRuntime({
+    accountId, model: model === DEFAULT_SUBSCRIPTION_MODEL ? undefined : model, turnTimeoutMs: PROVIDER_TIMEOUT_MS,
+  });
+  const session = await runtime.createSession({
+    id: 'llm_chat', name: 'LLM 聊天', tools: {}, maxSteps: 1,
+    instructions: '输入是按时间排列的 JSON 聊天记录。请根据上下文直接回复最后一条用户消息。\n' +
+      (context[0]?.role === 'system' ? context[0].content : ''),
+  });
+  const history = context.filter(message => message.role !== 'system');
+  return (await session.generate(JSON.stringify(history), { abortSignal: signal })).text;
+}
+
 /** 处理已登录用户的聊天、模型选择和分支切换。 */
 export class LLMChatService {
   /** 每个对话只同时接收一次生成，历史读取和分支切换可继续进行。 */
   private readonly generating = new Set<string>();
 
   /** 使用应用配置的模型连接和用户数据库。 */
-  constructor(private readonly catalog: LLMConfig, private readonly store: LLMChatStore) {}
+  constructor(private readonly catalog: LLMConfig, private readonly store: LLMChatStore,
+    private readonly checkLogin = isChatGptLoggedIn, private readonly replyWithSubscription = subscriptionReply) {}
 
   /** 根据 HTTP 请求读取或更新当前账户下的对话。 */
   async handle(request: IncomingMessage, url: URL): Promise<HTTPResponse> {
@@ -126,9 +143,9 @@ export class LLMChatService {
     try {
       const path = url.pathname.slice(LLM_CHAT_API.root.length);
       if (!path) {
-        const aiUsers = this.listAiUsers();
-        const defaultSettings = this.defaultSettings(aiUsers);
         if (request.method === HTTP_METHOD.get) {
+          const aiUsers = await this.listAiUsers();
+          const defaultSettings = this.defaultSettings(aiUsers);
           return json(HTTP_STATUS.ok, {
             user: { nickname: user.nickname, avatarPath: user.avatar_path },
             aiUsers, defaultSettings, chats: this.store.list(ownerId),
@@ -136,9 +153,9 @@ export class LLMChatService {
         }
         if (request.method === HTTP_METHOD.post) {
           const body = await parseBody(request, CREATE_CHAT);
-          const settings = body.settings ?? defaultSettings;
+          const settings = body.settings ?? this.defaultSettings(await this.listAiUsers());
           if (!settings) throw new ChatRequestError(HTTP_STATUS.serviceUnavailable, '没有配置可用的 AI 用户。');
-          this.requireCandidates(settings);
+          if (body.settings) await this.requireCandidates(settings);
           const id = randomUUID();
           this.store.create(ownerId, id, settings);
           return this.chatResponse(ownerId, id);
@@ -151,7 +168,7 @@ export class LLMChatService {
           const chat = this.findChat(ownerId, id);
           switch (action.action) {
             case LLM_CHAT_API.settings:
-              this.requireCandidates(action.settings);
+              await this.requireCandidates(action.settings);
               this.store.updateSettings(id, action.settings);
               return this.chatResponse(ownerId, id);
             case LLM_CHAT_API.select:
@@ -165,7 +182,7 @@ export class LLMChatService {
               this.store.editMessage(chat, findMessage(chat, action.messageId), action.content);
               return this.chatResponse(ownerId, id);
             case LLM_CHAT_API.fork: {
-              if (action.settings) this.requireCandidates(action.settings);
+              if (action.settings) await this.requireCandidates(action.settings);
               const newId = randomUUID();
               this.store.fork(ownerId, newId, pathFor(chat, action.messageId), action.settings ?? chat.settings);
               return this.chatResponse(ownerId, newId);
@@ -194,23 +211,39 @@ export class LLMChatService {
 
   /** 返回数据库中 AI 用户及其当前是否至少有一个可用模型路由。 */
   private listAiUsers() {
-    return getSqliteManager().listUsers().filter(({ role }) => role === EUserRole.AIAgent).map((user) => ({
+    const checks = new Map<string, Promise<boolean>>();
+    return Promise.all(getSqliteManager().listUsers().filter(({ role }) => role === EUserRole.AIAgent).map(async (user) => ({
       id: user.id,
       name: user.nickname,
       avatarPath: user.avatar_path,
-      available: modelCandidates(this.catalog, user.id, 'chat').length > 0,
-    }));
+      available: (await this.candidates(user.id, checks)).length > 0,
+    })));
   }
 
   /** 默认选择列表中首个可用 AI 用户。 */
-  private defaultSettings(aiUsers: ReturnType<LLMChatService['listAiUsers']>): LLMChatSettings | null {
+  private defaultSettings(aiUsers: Awaited<ReturnType<LLMChatService['listAiUsers']>>): LLMChatSettings | null {
     const first = aiUsers.find(({ available }) => available);
     return first ? { aiUserId: first.id, prompt: '' } : null;
   }
 
+  /** 按管理员顺序混排 API 和订阅，同一请求只检查一次各账户的登录状态。 */
+  private async candidates(userId: number, checks = new Map<string, Promise<boolean>>()) {
+    const db = getSqliteManager();
+    if (db.findUserById(userId)?.role !== EUserRole.AIAgent) return [];
+    const candidates = db.models.listRoutes(userId).flatMap(route =>
+      routeCandidates(this.catalog, [route], route.provider.startsWith(SUBSCRIPTION_PREFIX) ? 'codex' : 'chat'));
+    const available = await Promise.all(candidates.map(({ subscription }) => {
+      if (!subscription) return true;
+      const check = checks.get(subscription.id) ?? this.checkLogin(subscription.id);
+      checks.set(subscription.id, check);
+      return check;
+    }));
+    return candidates.filter((candidate, index) => available[index] && db.models.hasRoute(userId, candidate));
+  }
+
   /** 校验 AI 用户具有至少一个可用候选模型。 */
-  private requireCandidates(settings: LLMChatSettings) {
-    const candidates = modelCandidates(this.catalog, settings.aiUserId, 'chat');
+  private async requireCandidates(settings: LLMChatSettings) {
+    const candidates = await this.candidates(settings.aiUserId);
     if (!candidates.length) throw new ChatRequestError(HTTP_STATUS.badRequest, '所选 AI 用户没有可用模型。');
     return candidates;
   }
@@ -234,9 +267,10 @@ export class LLMChatService {
 
   /** 使用目标分支生成一条回复，保留所有已有的分支。 */
   private async generate(ownerId: number, chat: LLMChat, action: GenerateAction): Promise<HTTPResponse> {
-    this.requireIdle(chat.id);
     const { settings, parentId } = action;
-    const candidates = this.requireCandidates(settings);
+    const candidates = await this.requireCandidates(settings);
+    chat = this.findChat(ownerId, chat.id);
+    this.requireIdle(chat.id);
     const context: UnifiedMessage[] = pathFor(chat, parentId).map(({ role, content }) => ({ role, content }));
     const isSend = action.action === LLM_CHAT_API.send;
     const parent = context.at(-1);
@@ -271,16 +305,21 @@ export class LLMChatService {
       let lastTimedOut = false;
       for (const candidate of candidates) {
         if (!getSqliteManager().models.hasRoute(settings.aiUserId, candidate)) continue;
-        const provider = this.catalog.listProviders().find(({ id }) => id === candidate.provider);
-        if (!provider) continue;
-        const protocol = selectProtocol(provider);
-        if (!protocol) continue;
         const signal = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
         try {
-          const apiKey = resolveCandidateKey(candidate);
-          const client = provider.createClient(protocol, candidate.model, apiKey,
-            (input, init) => fetch(input, { ...init, signal }));
-          const response = await client.complete(context, parameters);
+          let response: string;
+          if (candidate.subscription) {
+            response = await this.replyWithSubscription(candidate.subscription.id, candidate.model, context, signal);
+          } else {
+            const provider = this.catalog.listProviders().find(({ id }) => id === candidate.provider);
+            if (!provider) continue;
+            const protocol = selectProtocol(provider);
+            if (!protocol) continue;
+            const apiKey = resolveCandidateKey(candidate);
+            const client = provider.createClient(protocol, candidate.model, apiKey,
+              (input, init) => fetch(input, { ...init, signal }));
+            response = await client.complete(context, parameters);
+          }
           if (!response.trim()) throw new Error('Empty LLM reply');
           content = response;
           used = candidate;

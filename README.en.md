@@ -6,7 +6,7 @@ Each project includes its own library and configuration in `server/lilanode/`. T
 
 ## Getting started
 
-Use Node.js 26 and npm. Windows x64 users can use the bundled Node executable under `tools/node-v26.13.1-win-x64/`. Run the following commands from the repository root.
+Run the following commands from the repository root.
 
 ```sh
 node scripts/initialize_workspace.cjs

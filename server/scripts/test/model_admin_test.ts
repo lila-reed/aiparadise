@@ -117,7 +117,7 @@ test('ModelAdmin enforces admin, origin and ownership while managing keys, route
   const devices = new FakeDeviceManager();
   const catalog = createCatalog();
   let loggedIn = true;
-  const service = new ModelAdmin(catalog, devices as unknown as DeviceLoginManager, async () => loggedIn);
+  const service = new ModelAdmin(catalog, devices as unknown as DeviceLoginManager, async id => id !== 'personal' || loggedIn);
   let origin = '';
   const server = createServer(async (request, response) => {
     const result = await service.handle(request, new URL(request.url ?? '/', origin));
@@ -276,8 +276,16 @@ test('ModelAdmin enforces admin, origin and ownership while managing keys, route
     assert.deepEqual(sqlite.models.listSubscriptions(), [{ id: subscriptionId, name: 'Offline subscription' }], 'confirmed device login creates the subscription');
 
     const subscriptionRoute = { provider: `codex:${subscriptionId}`, model: 'default' };
-    const bound = await request(routePath, { method: 'PUT', ...adminHeaders, body: { routes: [...routes, subscriptionRoute] } });
+    const bound = await request(routePath, { method: 'PUT', ...adminHeaders, body: { routes: [...routes, personal, subscriptionRoute] } });
     assert.equal(bound.status, 200, 'a confirmed subscription can be bound to an AI user');
+    loggedIn = false;
+    assert.equal((await request('/' + MODEL_ADMIN.subscriptions + '/personal', { method: 'DELETE', ...adminHeaders })).status, 200);
+    assert.equal(await getPersonal(), undefined);
+    const remaining = (await json(await request('', adminHeaders))).providers.filter((item: { subscription: boolean }) => item.subscription);
+    assert.deepEqual(remaining.map((item: { id: string }) => item.id), [subscriptionRoute.provider]);
+    assert.equal(remaining[0].available, true);
+    loggedIn = true;
+    assert.equal((await getPersonal()).available, true);
     assert.deepEqual(sqlite.models.listRoutes(aiUser.id), [...routes, subscriptionRoute]);
     const removed = await request(`/${MODEL_ADMIN.subscriptions}/${subscriptionId}`, { method: 'DELETE', ...adminHeaders });
     assert.equal(removed.status, 200);

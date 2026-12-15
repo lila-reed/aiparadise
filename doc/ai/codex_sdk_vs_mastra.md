@@ -242,7 +242,7 @@ async function inspectBoard(imagePath: string) {
 在仓库根目录用 PowerShell 运行，正常回归无需模型账号。请在独立测试进程里运行比赛测试，它使用内存数据库和临时配置，工作区及回放仍保存在 `.bin/snake01_matches/`，不会出现在正常服务的用户历史中。
 
 ```powershell
-$node = '.\tools\node-v26.13.1-win-x64\node.exe'
+$node = 'node.exe'
 & $node --import tsx --test server/scripts/test/agent_runtime_test.ts server/scripts/test/agent_tasks_test.ts server/scripts/test/agent_runtime_match_test.ts server/scripts/test/codex_account_cli_test.ts
 & $node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json
 ```
@@ -252,7 +252,7 @@ $node = '.\tools\node-v26.13.1-win-x64\node.exe'
 真实模型验收使用两个临时 AI 用户和同一把 DeepSeek 密钥，分别经过 Chat Completions 和 Responses。每席最多 8 步、150 秒工作时间，关闭实验台的请求重试及赛前胜率门槛。真实调用会消耗额度。以下两种比赛测试都需在测试进程中单独提供 `AGENT_MATCH_TEST_KEY`，用于写入临时内存库。网站服务不会读取这个测试变量。
 
 ```powershell
-$node = '.\tools\node-v26.13.1-win-x64\node.exe'
+$node = 'node.exe'
 $env:AGENT_MATCH_LIVE = '1'
 try {
   & $node --import tsx --test server/scripts/test/agent_runtime_match_test.ts
@@ -273,7 +273,7 @@ try {
 $env:AGENT_MATCH_LIVE = '1'
 $env:AGENT_MATCH_SUBSCRIPTION = 'personal'
 try {
-  & .\tools\node-v26.13.1-win-x64\node.exe --import tsx --test server/scripts/test/agent_runtime_match_test.ts
+  & node.exe --import tsx --test server/scripts/test/agent_runtime_match_test.ts
 } finally {
   Remove-Item Env:AGENT_MATCH_LIVE, Env:AGENT_MATCH_SUBSCRIPTION, Env:AGENT_MATCH_TEST_KEY
 }
@@ -287,7 +287,7 @@ try {
 $env:CODEX_SUBSCRIPTION_TEST = 'personal'
 $env:CODEX_SUBSCRIPTION_OWNER = '42'
 try {
-  & .\tools\node-v26.13.1-win-x64\node.exe --import tsx --test server/scripts/test/codex_account_cli_test.ts
+  & node.exe --import tsx --test server/scripts/test/codex_account_cli_test.ts
 } finally {
   Remove-Item Env:CODEX_SUBSCRIPTION_TEST, Env:CODEX_SUBSCRIPTION_OWNER
 }
@@ -298,7 +298,7 @@ try {
 在仓库根目录运行 PowerShell。默认只跑离线测试。
 
 ```powershell
-$node = '.\tools\node-v26.13.1-win-x64\node.exe'
+$node = 'node.exe'
 & $node --import tsx --test server/scripts/test/codex_sdk_test.ts server/scripts/test/codex_cli_test.ts
 & $node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json
 ```
@@ -308,7 +308,7 @@ $node = '.\tools\node-v26.13.1-win-x64\node.exe'
 完成登录或密钥配置后，可单独启用真实账号测试。它在空的临时工作目录中执行两轮请求，使用当前 CLI 账号和模型，可能消耗额度并在当前 Codex 会话目录留下测试记录。可通过 `CODEX_TEST_MODEL` 指定模型。
 
 ```powershell
-$node = '.\tools\node-v26.13.1-win-x64\node.exe'
+$node = 'node.exe'
 $env:CODEX_LIVE_TEST = '1'
 try {
   & $node --import tsx --test --test-name-pattern '真实账号' server/scripts/test/codex_cli_test.ts

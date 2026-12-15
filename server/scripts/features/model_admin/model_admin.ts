@@ -12,6 +12,7 @@ import type { LLMConfig } from '../../../lilanode/server/scripts/llm_apis/config
 import { probeSearch, searchProbes, SEARCH_PROBES } from '../../../lilanode/server/scripts/agent_tools/search/probe.js';
 import { SEARCH_SETTINGS, saveSearchSettings, searchSettings } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
 import { ModelProbe, ModelProbeRequestError } from './model_probe.js';
+import { subscriptionRemovals } from './subscription_removals.js';
 
 export const MODEL_ADMIN_ROOT = MODEL_ADMIN.root;
 const INTERNAL_SEARCH_KEY_PROVIDERS = [SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key'] as const;
@@ -82,7 +83,8 @@ export class ModelAdmin {
       id: SUBSCRIPTION_PREFIX + id, name, configured, defaultModel,
       subscription: true, available: await this.checkLogin(id),
     })));
-    return [...api, ...subscriptions];
+    return [...api, ...subscriptions.filter(account => !account.configured ||
+      subscriptionRemovals().visible(account.id.slice(SUBSCRIPTION_PREFIX.length), account.available))];
   }
 
   /** 处理密钥、AI 用户模型排序与 Codex 设备登录。 */
@@ -223,7 +225,16 @@ export class ModelAdmin {
         }
       }
       if (resource === MODEL_ADMIN.subscriptions && method === 'DELETE' && id) {
-        if (webSubscriptions().get(id)?.configured || !store.deleteSubscription(id)) return missing();
+        const account = webSubscriptions().get(id);
+        if (!account) return missing();
+        if (account.configured) {
+          if (await this.checkLogin(id)) return missing();
+          const current = login.getAuthenticatedUser(request);
+          if (current?.user_id !== adminId || current.role !== EUserRole.SuperAdministrator) return reply(403, { error: '登录已失效' });
+          subscriptionRemovals().remove(id);
+          return reply(200, { deleted: true });
+        }
+        if (!store.deleteSubscription(id)) return missing();
         return reply(200, { deleted: true, loggedOut: await logoutWebSubscription(id) });
       }
       return missing();

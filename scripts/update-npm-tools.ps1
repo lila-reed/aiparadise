@@ -1,12 +1,11 @@
 ﻿$ErrorActionPreference = 'Stop'
 
-$nodeHome = Join-Path $PSScriptRoot '../tools/node-v26.13.1-win-x64'
-$npmPath = Join-Path $nodeHome '/npm.ps1'
-#$modulesPath = Join-Path $nodeHome '/node_modules/'
+$npmName = if ($env:OS -eq 'Windows_NT') { 'npm.cmd' } else { 'npm' }
+$npmPath = (Get-Command $npmName -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $modulesPath = Join-Path $PSScriptRoot '../node_modules/'
 
-npm config set allow-scripts=pnpm --location=user
-npm config set allow-scripts=@opencode/cli --location=user
+& $npmPath config set allow-scripts=pnpm --location=user
+& $npmPath config set allow-scripts=@opencode/cli --location=user
 
 $packages = @(
     @('pnpm','-g'),
@@ -67,10 +66,7 @@ $packages = @(
     @('node-modules-inspector', '')
 )
 
-$env:PATH = "$nodeHome;$env:PATH"
 $failedPackages = [System.Collections.Generic.List[string]]::new()
-
-Get-ChildItem -Path $npmPath -Recurse | Unblock-File
 
 Write-Host "-------------------------------"
 foreach ($package in $packages) {
@@ -84,7 +80,7 @@ foreach ($package in $packages) {
     } else {
         Write-Host "$($package[0]) is not installed, installing..."
         #& npm install -g $package[0] $package[1]
-        & npm install $package[0]
+        & $npmPath install $package[0]
         if ($LASTEXITCODE -ne 0) {
             Write-Warning "npm failed to install/update $package[0] (exit code $LASTEXITCODE)."
             $failedPackages.Add($package[0])
@@ -93,10 +89,10 @@ foreach ($package in $packages) {
     Write-Host "-------------------------------"
 }
 
-& npm install-scripts ls
-& npm install-scripts approve --all
+& $npmPath install-scripts ls
+& $npmPath install-scripts approve --all
 
-& npm i --save-dev @types/node
+& $npmPath i --save-dev @types/node
 
 if ($failedPackages.Count -gt 0) {
     throw "Failed to install/update: $($failedPackages -join ', ')"

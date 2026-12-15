@@ -7,20 +7,6 @@
     "types": [
         "node"
     ],
-    "paths": {
-      "@mastra/core/*": [
-        "../../tools/node-v26.13.1-win-x64/node_modules/@mastra/core/dist/*"
-      ],
-      "@mastra/memory": [
-        "../../tools/node-v26.13.1-win-x64/node_modules/@mastra/memory/dist/index.d.ts"
-      ],
-      "@mastra/mcp": [
-        "../../tools/node-v26.13.1-win-x64/node_modules/@mastra/mcp/dist/index.d.ts"
-      ],
-      "zod": [
-        "../../tools/node-v26.13.1-win-x64/node_modules/zod/index.d.cts"
-      ]
-    },
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true

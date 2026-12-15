@@ -234,7 +234,7 @@ function updateControls() {
   view.resumeReply.disabled = !editable || !usable;
   view.editBar.hidden = !state.edit;
   view.replyBar.hidden = !awaitingReply || Boolean(state.edit) || Boolean(state.pending);
-  view.modelStatus.textContent = state.aiUsers.some(user => user.available) ? '请选择可用的 AI 用户。' : '没有可用的聊天对象，请管理员为 AI 用户配置 API 连接。';
+  view.modelStatus.textContent = state.aiUsers.some(user => user.available) ? '请选择可用的 AI 用户。' : '没有可用的聊天对象，请管理员检查 AI 用户的 API 连接或 Codex 订阅登录状态。';
   view.modelStatus.hidden = !state.ready || usable;
   for (const button of view.chats.querySelectorAll('button')) button.disabled = !editable;
   for (const button of view.messages.querySelectorAll('button')) {

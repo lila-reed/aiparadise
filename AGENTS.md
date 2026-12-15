@@ -23,7 +23,7 @@
 
 ## 运行与验证
 
-从仓库根目录使用 Node.js 26，Windows x64 可用 `tools/node-v26.13.1-win-x64/node.exe`。首次准备依赖见 [README](README.md)。
+首次准备依赖见 [README](README.md)。
 
 ```sh
 node server/scripts/main.js

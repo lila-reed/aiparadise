@@ -116,13 +116,15 @@ export function bindModelAdmin() {
       accounts.replaceChildren(...data.providers.filter(item => item.subscription).map(account => {
         const item = row(account.name, account.available ? '已登录 · 仅 Codex SDK' : '未登录或登录失效');
         addProbe(item,data,account.id);
-        if (account.configured) {
+        if (account.configured && account.available) {
           item.append(document.createTextNode('本机配置 · 在服务器管理'));
           return item;
         }
         const id = account.id.split(':')[1];
         item.append(action('删除', () => remove('/' + subscriptions + '/' + id,
-          '退出此连接的 Codex 登录，并删除关联的 AI 用户模型记录？此操作不会取消付费订阅。')));
+          account.configured
+            ? '删除失效的本机订阅“' + account.name + '”及关联的 AI 用户模型记录？本机配置会保留，重新登录后将再次显示。'
+            : '退出此连接的 Codex 登录，并删除关联的 AI 用户模型记录？此操作不会取消付费订阅。')));
         return item;
       }));
       if (!accounts.children.length) accounts.textContent = '还没有添加订阅。';

@@ -250,7 +250,7 @@ const savedAgain = exportBillJson(combined);
 在仓库根目录的 PowerShell 中运行以下命令。测试使用虚构数据，不依赖用户原件。
 
 ```powershell
-& .\tools\node-v26.13.1-win-x64\node.exe --test server/scripts/test/bill_bank_partial.test.js server/scripts/test/bill_wallet_partial.test.js server/scripts/test/bill_partial_import.test.js server/scripts/test/bill_guide.test.js server/scripts/test/bill_pdf_pages.test.js server/scripts/test/alipay_csv.test.js server/scripts/test/meituan_csv.test.js server/scripts/test/bill_four_files.test.js server/scripts/test/wechat_statement.test.js server/scripts/test/cmb_statement.test.js server/scripts/test/boc_statement.test.js server/scripts/test/boc_match.test.js server/scripts/test/bill_merge.test.js server/scripts/test/bill_summary.test.js server/scripts/test/bill_archive.test.js server/scripts/test/bill_archive_combinations.test.js
+& node.exe --test server/scripts/test/bill_bank_partial.test.js server/scripts/test/bill_wallet_partial.test.js server/scripts/test/bill_partial_import.test.js server/scripts/test/bill_guide.test.js server/scripts/test/bill_pdf_pages.test.js server/scripts/test/alipay_csv.test.js server/scripts/test/meituan_csv.test.js server/scripts/test/bill_four_files.test.js server/scripts/test/wechat_statement.test.js server/scripts/test/cmb_statement.test.js server/scripts/test/boc_statement.test.js server/scripts/test/boc_match.test.js server/scripts/test/bill_merge.test.js server/scripts/test/bill_summary.test.js server/scripts/test/bill_archive.test.js server/scripts/test/bill_archive_combinations.test.js
 ```
 
 | 修改位置 | 优先检查 |

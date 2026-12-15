@@ -7,7 +7,7 @@
       "request": "launch",
       "program": "${workspaceFolder}/scripts/debug_server.cjs",
       "cwd": "${workspaceFolder}",
-      "windows": { "runtimeExecutable": "${workspaceFolder}/tools/node-v26.13.1-win-x64/node.exe" },
+      "windows": { "runtimeExecutable": "node.exe" },
       "skipFiles": [
         "<node_internals>/**"
       ],

@@ -88,7 +88,7 @@ replay.advanceTurn();
 在仓库根目录运行：
 
 ```sh
-tools/node-v26.13.1-win-x64/node.exe --test server/resources/scripts/common/games/snake01/test/snakeGame.test.js
+node.exe --test server/resources/scripts/common/games/snake01/test/snakeGame.test.js
 ```
 
 测试使用 Node.js 内建的 `node:test`，无需安装依赖。测试覆盖移动、豆子生成与增长、墙体和身体碰撞、同格碰撞以及录像序列化与回放。
