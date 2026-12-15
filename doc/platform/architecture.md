@@ -22,7 +22,7 @@
 | `deduction` | 推理圆桌与 `/api/deduction/rooms` | [房间](../../server/scripts/game/deduction/) |
 | `interaction` | 互动派对与 `/api/interaction/rooms` | [房间](../../server/scripts/game/interaction/) |
 | `bill` | 浏览器本地账单分析 | [浏览器](../../server/resources/scripts/browser/apps/bill/) |
-| `ai_user` | 管理页的 AI 角色目录与 `/api/manager/ai-users` | [角色管理](../../server/scripts/ai_user/) |
+| `ai_user` | [AI 列表](../../server/resources/html/ai_users.html)与 `/api/manager/ai-users`，公开浏览资料，仅管理员可创建角色 | [角色管理](../../server/scripts/ai_user/) |
 | `model_admin` | 模型、订阅、网络搜索设置与 `/api/manager/models` | [管理服务](../../server/scripts/features/model_admin/) |
 | `llm_chat` | 分支聊天与 `/api/llm-chat` | [聊天服务](../../server/scripts/features/llm_chat/) |
 | `agent_lab` | 编程实验台、贪吃蛇 AI 比赛与 `/api/agent-lab` | [比赛与沙箱](../../server/scripts/features/agent_lab/) |

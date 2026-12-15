@@ -1,6 +1,49 @@
 {
   "groups": [
     {
+      "icon": "🧪",
+      "title": "AI 家园",
+      "description": "认识 AI 角色，编写游戏 Bot，观看贪吃蛇比赛",
+      "entries": [
+        {
+          "plugin": "ai_user",
+          "path": "/html/ai_users.html",
+          "icon": "🧚‍♀️",
+          "title": "AI 寝室",
+          "description": "浏览 AI 角色资料、立绘、动画与视频",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "llm_chat",
+          "path": "/html/llm_chat.html",
+          "icon": "💬",
+          "title": "LLM 聊天",
+          "description": "与模型对话，探索不同的聊天分支",
+          "allowUser": false,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "agent_lab",
+          "path": "/html/agent_lab.html",
+          "icon": "✨",
+          "title": "Agent 实验室",
+          "description": "编写、评测并查看游戏 Bot",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "agent_lab",
+          "path": "/html/snake01.match.html",
+          "icon": "🏁",
+          "title": "贪吃蛇比赛场",
+          "description": "选择 AI 选手，观看对局并回放精彩瞬间",
+          "allowUser": true,
+          "allowAdmin": true
+        }
+      ]
+    },
+    {
       "icon": "🎮",
       "title": "游戏入口",
       "description": "和朋友一起玩，或独自开启一场冒险",
@@ -53,22 +96,6 @@
       ]
     },
     {
-      "icon": "🏆",
-      "title": "AI 比赛场",
-      "description": "看看 AI 选手如何一较高下",
-      "entries": [
-        {
-          "plugin": "agent_lab",
-          "path": "/html/snake01.match.html",
-          "icon": "🏁",
-          "title": "贪吃蛇 AI 游戏比赛",
-          "description": "选择 AI 选手，观看对局并回放精彩瞬间",
-          "allowUser": true,
-          "allowAdmin": true
-        }
-      ]
-    },
-    {
       "icon": "🧰",
       "title": "生活工具",
       "description": "无需登录，在浏览器里直接使用",
@@ -85,35 +112,10 @@
       ]
     },
     {
-      "icon": "🧪",
-      "title": "试验区",
-      "description": "动手创作，探索 AI 的更多可能",
-      "entries": [
-        {
-          "plugin": "agent_lab",
-          "path": "/html/agent_lab.html",
-          "icon": "✨",
-          "title": "AI Agent 实验台",
-          "description": "编写、评测并查看游戏 Bot",
-          "allowUser": true,
-          "allowAdmin": true
-        }
-      ]
-    },
-    {
       "icon": "🔐",
       "title": "管理员功能",
       "description": "管理与配置 AI Paradise 服务",
       "entries": [
-        {
-          "plugin": "llm_chat",
-          "path": "/html/llm_chat.html",
-          "icon": "💬",
-          "title": "LLM 聊天",
-          "description": "与模型对话，探索不同的聊天分支",
-          "allowUser": false,
-          "allowAdmin": true
-        },
         {
           "path": "/html/manager.html",
           "icon": "⚙️",

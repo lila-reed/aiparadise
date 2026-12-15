@@ -78,6 +78,16 @@ for (const minimal of [true, false]) {
       assert.equal(paths.includes('/html/poker.html'), !minimal);
       assert.equal(paths.includes('/html/agent_lab.html'), !minimal);
       assert.equal(paths.includes('/html/snake01.match.html'), !minimal);
+      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html'];
+      const pageGroups = portal.groups.filter((group: { entries: { path: string }[] }) =>
+        group.entries.some(entry => publicAIPagePaths.includes(entry.path)));
+      assert.equal(pageGroups.length, minimal ? 0 : 1, 'AI directory, agent lab and match page share one portal group');
+      if (!minimal) {
+        assert.deepEqual(
+          pageGroups[0].entries.filter((entry: { path: string }) => publicAIPagePaths.includes(entry.path)).map((entry: { path: string }) => entry.path).sort(),
+          [...publicAIPagePaths].sort(),
+        );
+      }
       assert.equal(portal.enabledPlugins.includes('model_admin'), !minimal);
       assert.equal(existsSync(join(directory, 'mastra.sqlite')), !minimal);
       for (const path of ['/html/oni_helper.html', '/config/oni_atlas.json', '/image/%6fni/AdvancedCraftingTable.png?v=1', '/api/oni-helper']) {
@@ -85,14 +95,52 @@ for (const minimal of [true, false]) {
       }
       assert.equal(paths.includes('/html/oni_helper.html'), false);
       assert.equal((await fetch(base + '/html/llm%5fchat.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
-      for (const path of ['/html/%70oker.html', '/html/agent_lab.html', '/html/snake01.match.html']) {
+      for (const path of ['/html/%70oker.html', '/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html']) {
         assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
       }
-      for (const path of ['/api/manager/models', '/api/manager/ai-users', '/api/llm-chat', '/api/agent-lab/options']) {
+      for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options']) {
         const response = await fetch(base + path);
-        const denied = path === '/api/manager/ai-users' ? 403 : 401;
-        assert.equal(response.status, minimal ? 404 : denied, path);
+        assert.equal(response.status, minimal ? 404 : 401, path);
         await response.body?.cancel();
+      }
+      const response = await fetch(base + '/api/manager/ai-users');
+      assert.equal(response.status, minimal ? 404 : 200);
+      if (!minimal) {
+        const body = await response.json();
+        assert.ok(body.aiUsers.length > 0);
+        const entry = body.aiUsers[0];
+        assert.deepEqual(Object.keys(entry.aiUser.group).sort(), ['creatorName', 'id', 'videos']);
+        assert.deepEqual(Object.keys(entry.aiUser.base).sort(), ['description', 'gender', 'id', 'name', 'nickname', 'race', 'videos']);
+        assert.ok(entry.logoPath.startsWith('/image/ai/'));
+        const entryUrl = `${base}/api/manager/ai-users/${encodeURIComponent(entry.aiUser.base.id)}`;
+        const create = await fetch(`${entryUrl}/create-role`, { method: 'POST' });
+        assert.equal(create.status, 403, 'guest cannot create an AI role');
+        for (const action of ['cartoon-actions', 'chibi-animations']) {
+          const resources = await fetch(`${entryUrl}/${action}`);
+          assert.equal(resources.status, 200, `guest can read ${action}`);
+          const body = await resources.json();
+          assert.ok(Array.isArray(body.resources) && body.resources.length > 0);
+        }
+        const ordinaryPassword = 'ordinary-user-password';
+        const registration = await fetch(base + '/api/register', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'ordinary-user', password: ordinaryPassword, confirmPassword: ordinaryPassword }),
+        });
+        assert.equal(registration.status, 200);
+        const ordinaryLogin = await fetch(base + '/api/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'ordinary-user', password: ordinaryPassword }),
+        });
+        assert.equal(ordinaryLogin.status, 200);
+        const ordinaryHeaders = { Cookie: ordinaryLogin.headers.get('set-cookie')!.split(';')[0] };
+        assert.equal((await fetch(base + '/api/manager/ai-users', { headers: ordinaryHeaders })).status, 200,
+          'ordinary users can read the AI directory');
+        assert.equal((await fetch(`${entryUrl}/cartoon-actions`, {
+          headers: ordinaryHeaders,
+        })).status, 200, 'ordinary users can read AI image resources');
+        assert.equal((await fetch(`${entryUrl}/create-role`, {
+          method: 'POST', headers: ordinaryHeaders,
+        })).status, 403, 'ordinary users cannot create an AI role');
       }
       if (minimal) assert.equal((await fetch(base + '/api/agent-lab/runs', { method: 'POST' })).status, 404);
       for (const game of ['poker', 'mahjong', 'deduction', 'interaction', 'unknown']) {

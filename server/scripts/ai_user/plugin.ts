@@ -14,9 +14,9 @@ export const AI_USERS: Plugin = {
       const manager = users.getAIUserManager();
       const actionPath = /^\/([A-Za-z0-9_-]+)\/([^/]+)$/;
       return {
-        /** 各项操作仍由管理器验证管理员权限。 */
+        /** 列表和资源允许公开读取，创建角色由管理器校验管理员权限。 */
         handle(request, url) {
-          if (url.pathname === auth.managerAIUsersPath && request.method === 'GET') return manager.handleListAIUsersRequest(request);
+          if (url.pathname === auth.managerAIUsersPath && request.method === 'GET') return manager.handleListAIUsersRequest();
           const match = actionPath.exec(url.pathname.slice(auth.managerAIUsersPath.length));
           if (match) {
             const [, id, action] = match;
@@ -30,7 +30,7 @@ export const AI_USERS: Plugin = {
             }
             if (request.method === 'GET' && (action === auth.managerAIUserCartoonActionsAction || action === auth.managerAIUserChibiAnimationsAction)) {
               const resource = action === auth.managerAIUserCartoonActionsAction ? 'cartoon-actions' : 'chibi-animations';
-              return manager.handleGetAIUserResourcesRequest(request, id, resource);
+              return manager.handleGetAIUserResourcesRequest(id, resource);
             }
           }
           if (request.method !== 'GET' && request.method !== 'HEAD') {

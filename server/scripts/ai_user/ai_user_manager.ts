@@ -37,9 +37,9 @@ interface AIUserListEntry {
   /** 已展开视频引用的 AI 组别和角色资料。 */
   aiUser: {
     /** 组别资料和共用视频。 */
-    group: Omit<AIBaseGroup, 'videos'> & { videos: AIVideoListItem[] };
+    group: Pick<AIBaseGroup, 'id' | 'creatorName'> & { videos: AIVideoListItem[] };
     /** 角色资料和专属视频。 */
-    base: Omit<AIBaseInfo, 'videos'> & { videos: AIVideoListItem[] };
+    base: Pick<AIBaseInfo, 'id' | 'name' | 'nickname' | 'gender' | 'race' | 'description'> & { videos: AIVideoListItem[] };
   };
   logoPath: string;
   portraitPath: string;
@@ -51,7 +51,7 @@ const HTTP_HEADER_CONTENT_TYPE = 'Content-Type';
 const LOG_SOURCE_FILE = 'ai_user_manager.ts';
 const AI_USER_GENDERS = new Map([['female', '女'], ['male', '男'], ['other', '其他']]);
 
-/** 管理 AI 基础资料，并提供仅管理员可访问的资料和图片接口。 */
+/** 管理 AI 基础资料，并提供公开目录及仅管理员可访问的角色创建接口。 */
 class AIUserManager {
   private readonly loginManager: LoginManager;
   /** 存储从 AI 基础资料创建的用户角色。 */
@@ -94,17 +94,27 @@ class AIUserManager {
     return undefined;
   }
 
-  /** 返回 AI 列表、展开后的视频资料和图片资源 URL。 */
-  public handleListAIUsersRequest(request: IncomingMessage): HTTPResponse {
-    const deniedResponse = this.loginManager.authorizeAdminRequest(request);
-    if (deniedResponse !== undefined) return deniedResponse;
-
+  /** 返回公开 AI 列表、展示资料和图片资源 URL。 */
+  public handleListAIUsersRequest(): HTTPResponse {
     const aiUsers: AIUserListEntry[] = [...this.aiUsers.values()]
       .sort((left, right) => left.base.sort - right.base.sort)
       .map((aiUser) => ({
         aiUser: {
-          group: { ...aiUser.group, videos: this.resolveVideos(aiUser.group.videos) },
-          base: { ...aiUser.base, videos: this.resolveVideos(aiUser.base.videos) },
+          // 只返回页面使用的字段，避免新增配置被自动公开。
+          group: {
+            id: aiUser.group.id,
+            creatorName: aiUser.group.creatorName,
+            videos: this.resolveVideos(aiUser.group.videos),
+          },
+          base: {
+            id: aiUser.base.id,
+            name: aiUser.base.name,
+            nickname: aiUser.base.nickname,
+            gender: aiUser.base.gender,
+            race: aiUser.base.race,
+            description: aiUser.base.description,
+            videos: this.resolveVideos(aiUser.base.videos),
+          },
         },
         logoPath: this.getResourceUrl(aiUser, AI_USER_CONFIG.constants.icon_images.logo),
         portraitPath: this.getResourceUrl(aiUser, AI_USER_CONFIG.constants.icon_images.portrait),
@@ -153,13 +163,9 @@ class AIUserManager {
 
   /** 返回指定 AI 的全部立绘动作或 Q 版动画资源。 */
   public handleGetAIUserResourcesRequest(
-    request: IncomingMessage,
     aiUserId: string,
     resourceType: 'cartoon-actions' | 'chibi-animations',
   ): HTTPResponse {
-    const deniedResponse = this.loginManager.authorizeAdminRequest(request);
-    if (deniedResponse !== undefined) return deniedResponse;
-
     const aiUser = this.aiUsers.get(aiUserId);
     if (aiUser === undefined) {
       getLogManager().warn(LOG_SOURCE_FILE, '读取 AI 用户资源失败，基础资料不存在', { aiBaseId: aiUserId, resourceType });

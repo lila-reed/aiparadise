@@ -12,7 +12,6 @@
     <aside class="manager-sidebar">
       <a class="manager-brand" href="/">AI Paradise</a>
       <button class="manager-tab is-active" data-panel="users-panel" type="button">用户</button>
-      <button class="manager-tab" data-panel="ai-users-panel" hidden type="button">AI 列表</button>
       <button class="manager-tab" data-panel="models-panel" hidden type="button">模型连接</button>
       <button class="manager-tab" data-panel="search-panel" hidden type="button">网络搜索</button>
       <button class="manager-tab" data-panel="system-panel" type="button">系统操作</button>
@@ -23,11 +22,6 @@
         <h2>用户</h2>
         <p id="manager-message" role="status" aria-live="polite"></p>
         <div class="table-wrap"><table><thead><tr><th>头像</th><th>用户名</th><th>昵称</th><th>性别</th><th>身份</th><th>操作</th></tr></thead><tbody id="users-list"></tbody></table></div>
-      </section>
-      <section id="ai-users-panel" class="manager-panel" hidden>
-        <h2>AI 列表</h2>
-        <p id="ai-manager-message" role="status" aria-live="polite"></p>
-        <div class="table-wrap"><table class="ai-users-table"><thead><tr><th>组织</th><th>名称</th><th>Logo</th><th>昵称</th><th>性别</th><th>形象</th><th>设定描述</th><th>Q 版</th><th>立绘</th><th>操作</th></tr></thead><tbody id="ai-users-list"></tbody></table></div>
       </section>
       <section id="models-panel" class="manager-panel" hidden>
         <h2>模型连接</h2>
@@ -126,42 +120,5 @@
       </section>
     </main>
 
-    <dialog id="ai-detail-dialog" class="ai-detail-dialog" aria-labelledby="ai-detail-title">
-      <header class="ai-dialog-header">
-        <div><p class="manager-eyebrow">AI PROFILE</p><h2 id="ai-detail-title">AI 详情</h2></div>
-        <button id="ai-detail-close" class="dialog-close-button" type="button" aria-label="关闭">×</button>
-      </header>
-      <nav class="ai-detail-tabs" aria-label="AI 详情页签">
-        <button class="ai-detail-tab is-active" data-detail-panel="ai-info-panel" type="button">详细资料</button>
-        <button class="ai-detail-tab" data-detail-panel="ai-portrait-panel" type="button">立绘鉴赏</button>
-        <button class="ai-detail-tab" data-detail-panel="ai-chibi-panel" type="button">Q 版动画鉴赏</button>
-        <button class="ai-detail-tab" data-detail-panel="ai-video-panel" type="button">视频鉴赏</button>
-      </nav>
-      <section id="ai-info-panel" class="ai-detail-panel">
-        <div class="ai-info-layout">
-          <dl id="ai-detail-info" class="ai-detail-info"></dl>
-          <img id="ai-info-portrait" class="ai-info-portrait" alt="AI 立绘">
-        </div>
-      </section>
-      <section id="ai-portrait-panel" class="ai-detail-panel" hidden>
-        <div class="ai-gallery-layout">
-          <div id="ai-portrait-list" class="ai-resource-list" aria-label="立绘动作列表"></div>
-          <div id="ai-portrait-stage" class="ai-resource-stage" aria-live="polite"><p>选择一个动作查看立绘</p></div>
-        </div>
-      </section>
-      <section id="ai-chibi-panel" class="ai-detail-panel" hidden>
-        <div class="ai-gallery-layout">
-          <div id="ai-chibi-list" class="ai-resource-list" aria-label="Q 版动画列表"></div>
-          <div id="ai-chibi-stage" class="ai-resource-stage" aria-live="polite"><p>选择一段动画进行查看</p></div>
-        </div>
-      </section>
-      <section id="ai-video-panel" class="ai-detail-panel" hidden>
-        <div class="ai-gallery-layout">
-          <div id="ai-video-list" class="ai-resource-list" aria-label="视频列表"></div>
-          <div id="ai-video-stage" class="ai-resource-stage"></div>
-        </div>
-      </section>
-      <p id="ai-detail-message" class="ai-detail-message" role="status" aria-live="polite"></p>
-    </dialog>
   </body>
 </html>

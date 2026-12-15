@@ -65,57 +65,62 @@
         "bilibili-deepseekclaude": {
             "id": "bilibili-deepseekclaude",
             "name": "大肥鱼终于见到了 Claude 小姐",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1jsWE6GEE1&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1jsWE6GEE1&autoplay=1&muted=0"
         },
         "bilibili-deepseek": {
             "id": "bilibili-aiwithouthumans",
             "name": "一条小鱼的故事",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1iSWk6GEAL&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1iSWk6GEAL&autoplay=1&muted=0"
         },
         "bilibili-deepseek2": {
             "id": "bilibili-deepseek",
             "name": "大肥鱼你真的是串麻了",
-            "url": "https://player.bilibili.com/player.html?bvid=BV17dy2z4E5f&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV17dy2z4E5f&autoplay=1&muted=0"
         },
         "bilibili-claude2": {
             "id": "bilibili-claude2",
             "name": "您点的 Claude 已转接",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1FKsX6jEDH&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1FKsX6jEDH&autoplay=1&muted=0"
         },
         "bilibili-gemini": {
             "id": "bilibili-gemini",
             "name": "[主题曲]对不起",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1qM4J6XEYJ&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1qM4J6XEYJ&autoplay=1&muted=0"
         },
         "bilibili-gemini2": {
             "id": "bilibili-gemini2",
             "name": "故障极其猫~~~",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1grWC6qEov&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1grWC6qEov&autoplay=1&muted=0"
         },
         "bilibili-gemini3": {
             "id": "bilibili-gemini3",
             "name": "不要略猫",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1QUW46oEHM&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1QUW46oEHM&autoplay=1&muted=0"
         },
         "bilibili-gemini4": {
             "id": "bilibili-gemini4",
             "name": "AI猫娘居然要我续杯冰可乐",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1styLzLE5R&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1styLzLE5R&autoplay=1&muted=0"
         },
         "bilibili-grok": {
             "id": "bilibili-grok",
             "name": "[主题曲]是真的吗",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1TVsh6wEKz&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1TVsh6wEKz&autoplay=1&muted=0"
         },
         "bilibili-qwen": {
             "id": "bilibili-qwen",
             "name": "[主题曲]千问帮我",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1A5yzzVEs7&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1A5yzzVEs7&autoplay=1&muted=0"
+        },
+        "bilibili-qwen2": {
+            "id": "bilibili-qwen2",
+            "name": "如约而至",
+            "url": "https://player.bilibili.com/player.html?bvid=BV18XCXzfEa4&autoplay=1&muted=0"
         },
         "bilibili-aiwithouthumans": {
             "id": "bilibili-aiwithouthumans",
             "name": "终末2355",
-            "url": "https://player.bilibili.com/player.html?bvid=BV1gwni6gE99&autoplay=1"
+            "url": "https://player.bilibili.com/player.html?bvid=BV1gwni6gE99&autoplay=1&muted=0"
         }
     },
     "ai_groups": {
@@ -125,8 +130,8 @@
             "creatorName": "深度求索",
             "imageDirectoryName": "deepseek",
             "videos": [
-                "bilibili-deepseek",
                 "bilibili-deepseekclaude",
+                "bilibili-deepseek",
                 "bilibili-deepseek2",
                 "bilibili-aiwithouthumans"
             ]
@@ -137,8 +142,8 @@
             "creatorName": "Anthropic",
             "imageDirectoryName": "claude",
             "videos": [
-                "bilibili-claude2",
                 "bilibili-deepseekclaude",
+                "bilibili-claude2",
                 "bilibili-aiwithouthumans"
             ]
         },
@@ -199,6 +204,7 @@
             "imageDirectoryName": "qwen",
             "videos": [
                 "bilibili-qwen",
+                "bilibili-qwen2",
                 "bilibili-aiwithouthumans"
             ]
         },

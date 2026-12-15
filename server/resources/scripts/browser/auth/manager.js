@@ -202,17 +202,7 @@ refreshUsers();
 /** 可选面板只有在服务端启用对应模块时才加载。 */
 async function loadAdminPanels() {
   const plugins = await enabledPlugins();
-  const panels = [];
-  if (plugins.has(ADMIN_PLUGIN.aiUser)) panels.push(loadAIUsers());
-  if (plugins.has(ADMIN_PLUGIN.models)) panels.push(loadModels());
-  await Promise.all(panels);
-}
-
-/** 角色目录加载失败时，用户列表和模型配置仍可使用。 */
-async function loadAIUsers() {
-  const { bindAIUsers } = await import('../ai_user/ai_user.js');
-  bindAIUsers({ refreshUsers, createUserActionButton });
-  document.querySelector('[data-panel="ai-users-panel"]').hidden = false;
+  if (plugins.has(ADMIN_PLUGIN.models)) await loadModels();
 }
 
 /** 模型与搜索设置共享同一组管理接口。 */

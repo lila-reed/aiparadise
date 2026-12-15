@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>AI 列表 · AI Paradise</title>
+    <link rel="stylesheet" href="../css/portal.css">
+    <link rel="stylesheet" href="../css/ai_users.css">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <script type="module" src="../scripts/browser/ai_user/ai_user.js"></script>
+  </head>
+  <body class="portal-page">
+    <header id="user-bar-host" class="site-topbar" data-page-name="AI 列表"></header>
+    <main>
+      <header class="catalog-heading">
+        <h1>AI 列表</h1>
+        <p id="ai-message" role="status" aria-live="polite"></p>
+      </header>
+      <div class="table-wrap">
+        <table class="ai-users-table" aria-label="AI 角色列表">
+          <thead>
+            <tr>
+              <th>组织</th><th>名称</th><th>Logo</th><th>昵称</th><th>性别</th>
+              <th>形象</th><th>设定描述</th><th>Q 版</th><th>立绘</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="ai-users-list"></tbody>
+        </table>
+      </div>
+    </main>
+    <dialog id="ai-detail-dialog" class="ai-detail-dialog" aria-labelledby="ai-detail-title">
+      <header class="ai-dialog-header">
+        <div><h2 id="ai-detail-title">AI 详情</h2></div>
+        <button id="ai-detail-close" class="dialog-close-button" type="button" aria-label="关闭">×</button>
+      </header>
+      <nav class="ai-detail-tabs" aria-label="AI 详情页签">
+        <button class="ai-detail-tab is-active" data-detail-panel="ai-info-panel" type="button">详细资料</button>
+        <button class="ai-detail-tab" data-detail-panel="ai-portrait-panel" type="button">立绘鉴赏</button>
+        <button class="ai-detail-tab" data-detail-panel="ai-chibi-panel" type="button">Q 版动画鉴赏</button>
+        <button class="ai-detail-tab" data-detail-panel="ai-video-panel" type="button">视频鉴赏</button>
+      </nav>
+      <section id="ai-info-panel" class="ai-detail-panel">
+        <div class="ai-info-layout">
+          <dl id="ai-detail-info" class="ai-detail-info"></dl>
+          <img id="ai-info-portrait" class="ai-info-portrait" alt="AI 立绘">
+        </div>
+      </section>
+      <section id="ai-portrait-panel" class="ai-detail-panel" hidden>
+        <div class="ai-gallery-layout">
+          <div id="ai-portrait-list" class="ai-resource-list" aria-label="立绘动作列表"></div>
+          <div id="ai-portrait-stage" class="ai-resource-stage" aria-live="polite"><p>选择一个动作查看立绘</p></div>
+        </div>
+      </section>
+      <section id="ai-chibi-panel" class="ai-detail-panel" hidden>
+        <div class="ai-gallery-layout">
+          <div id="ai-chibi-list" class="ai-resource-list" aria-label="Q 版动画列表"></div>
+          <div id="ai-chibi-stage" class="ai-resource-stage" aria-live="polite"><p>选择一段动画进行查看</p></div>
+        </div>
+      </section>
+      <section id="ai-video-panel" class="ai-detail-panel" hidden>
+        <div class="ai-gallery-layout">
+          <div id="ai-video-list" class="ai-resource-list" aria-label="视频列表"></div>
+          <div id="ai-video-stage" class="ai-resource-stage"></div>
+        </div>
+      </section>
+      <p id="ai-detail-message" class="ai-detail-message" role="status" aria-live="polite"></p>
+    </dialog>
+  </body>
+</html>
