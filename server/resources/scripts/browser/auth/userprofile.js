@@ -98,7 +98,8 @@ async function loadUserProfile() {
       bindProfileEditor(userEndpoint, user);
       if ((await enabledPlugins()).has(ADMIN_PLUGIN.models)) {
         const { bindModelRoutes } = await import('../model_admin/model_admin.js');
-        await bindModelRoutes(user.id);
+        const { bindSpeechProfile } = await import('../model_admin/speech_admin.js');
+        await Promise.all([bindModelRoutes(user.id), bindSpeechProfile(user.id)]);
       }
     }
   } catch (error) {

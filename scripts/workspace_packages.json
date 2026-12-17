@@ -1,7 +1,9 @@
 {
+  "@elevenlabs/elevenlabs-js": "2.84.0",
   "@types/node": "26.6.12",
   "@types/ws": "8.18.2",
   "better-sqlite3": "13.2.0",
+  "dashscope-sdk-nodejs": "file:vendor/dashscope-sdk-nodejs-0.1.0.tgz",
   "git": "0.1.5",
   "md5": "2.3.0",
   "quickjs-emscripten": "0.32.0",

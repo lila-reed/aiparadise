@@ -93,3 +93,17 @@ th,.readonly-profile dt { color: #806d78; }
 #search-settings .connection-fields { margin-bottom: 12px; }
 #key-list input, #subscription-list input { width: 11rem; max-width: 100%; padding: 8px; border: 1px solid #d9c3cd; border-radius: 7px; font: inherit; }
 .connection-list .probe-failed { color: #a13933; }
+#speech-settings .connection-fields { margin-top: 14px; }
+#speech-settings :is(input, select) { width: 100%; border-color: #e5c7d2; }
+#speech-profile h2 { margin: 0; font-size: 1.1rem; }
+#speech-profile a, #voice-fields summary { color: #a84469; cursor: pointer; }
+#voice-form, #voice-fields { grid-template-columns: minmax(0, 1fr); }
+#voice-fields { display: grid; gap: 10px; }
+#voice-fields .search-heading button { margin: 0; padding: 4px 10px; min-height: 32px; font-size: .9rem; }
+#voice-fields :is(audio, input, select) { min-width: 0; width: 100%; }
+#voice-fields audio { margin-top: 8px; }
+.voice-parameters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.voice-parameters label { display: grid; gap: 6px; font-size: .9rem; }
+#voice-form .secondary, #speech-settings .secondary { color: #94385d; background: #fff0f5; }
+#speech-profile [hidden], #speech-panel [hidden] { display: none; }
+#voice-message, #speech-message { overflow-wrap: anywhere; }

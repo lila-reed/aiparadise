@@ -19,15 +19,42 @@ function ensureSharedLibrary() {
     process.exit(1);
   }
   if (!checkOnly && fs.existsSync(path.join(root, '.git'))) {
-    const result = spawnSync('git', args, { cwd: root, stdio: 'inherit', windowsHide: true });
-    if (result.error) console.error(result.error.message);
-    if (result.status === 0 && fs.existsSync(entry)) return;
+    runGit(args);
+    if (fs.existsSync(entry)) return;
   }
   console.error(`[missing] 缺少公共库，请在仓库根目录运行 git ${args.join(' ')}`);
   process.exit(1);
 }
 
+/** 读取 Git 输出或执行更新，失败时停止初始化并保留 Git 的诊断。 */
+function runGit(args, capture = false) {
+  const result = spawnSync('git', args, {
+    cwd: root, encoding: 'utf8', windowsHide: true,
+    stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'],
+  });
+  if (result.status !== 0) {
+    console.error(result.error?.message || `[failed] git ${args.join(' ')}`);
+    process.exit(1);
+  }
+  return result.stdout?.trim();
+}
+
+/** 仅在子模块分支不匹配时切换并快进，兼容不含 Git 元数据的部署。 */
+function ensureSharedBranch() {
+  if (!fs.existsSync(path.join(sharedDir, '.git'))) return;
+  const branch = runGit(['config', '-f', '.gitmodules', '--get', `submodule.${shared}.branch`], true);
+  const current = runGit(['-C', shared, 'branch', '--show-current'], true);
+  if (current === branch) return;
+  if (checkOnly) {
+    console.error(`[check] ${shared} 当前为 ${current || 'detached HEAD'}，应为 ${branch}，请运行 node scripts/initialize_workspace.cjs`);
+    process.exit(1);
+  }
+  runGit(['-C', shared, 'switch', branch]);
+  runGit(['-C', shared, 'pull', '--ff-only', 'origin', branch]);
+}
+
 ensureSharedLibrary();
+ensureSharedBranch();
 const { initialize } = require(entry);
 const file = path.join(root, 'package.json');
 if (!fs.existsSync(file)) {

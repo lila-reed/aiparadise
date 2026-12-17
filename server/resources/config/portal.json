@@ -3,7 +3,7 @@
     {
       "icon": "🧪",
       "title": "AI 家园",
-      "description": "认识 AI 角色，编写游戏 Bot，观看贪吃蛇比赛",
+      "description": "认识 AI 角色，设计声音，编写游戏 Bot，观看贪吃蛇比赛",
       "entries": [
         {
           "plugin": "ai_user",
@@ -20,6 +20,15 @@
           "icon": "💬",
           "title": "LLM 聊天",
           "description": "与模型对话，探索不同的聊天分支",
+          "allowUser": false,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "model_admin",
+          "path": "/html/voice_studio.html",
+          "icon": "🎙️",
+          "title": "AI录音棚",
+          "description": "用文字描述设计音色，试听并生成语音",
           "allowUser": false,
           "allowAdmin": true
         },

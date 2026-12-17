@@ -52,6 +52,38 @@
         </form>
         <p id="route-message" role="status">添加、移除和调整顺序后自动保存。</p>
       </section>
+      <section id="speech-profile" class="connection-card" hidden>
+        <h2>默认语音</h2>
+        <p class="model-help">在<a href="/html/manager.html#speech-panel">系统设置 → 语音合成</a>管理 API Key。连接失效后，请重新选择或清除默认语音。</p>
+        <form id="voice-form" class="user-profile-editor" hidden>
+          <label for="voice-entry">语音连接</label>
+          <select id="voice-entry" required></select>
+          <div id="voice-fields" hidden>
+            <label for="voice-model">模型名</label>
+            <input id="voice-model" required maxlength="200" spellcheck="false">
+            <div class="search-heading">
+              <label for="voice-id">音色 ID</label>
+              <button class="secondary" type="button" id="voice-load">获取音色</button>
+            </div>
+            <select id="voice-list" aria-label="选择音色" hidden></select>
+            <input id="voice-id" required maxlength="200" placeholder="从列表选择或手动填写" spellcheck="false">
+            <div class="voice-parameters">
+              <label>语速<input id="voice-speed" type="number" step="0.01" required></label>
+              <label><span id="voice-param-label"></span><input id="voice-param" type="number" step="0.01" required></label>
+            </div>
+            <button type="submit">保存默认语音</button>
+            <details>
+              <summary>试听当前设置</summary>
+              <p class="model-help">点击生成后，试听文本会发送给服务商，可能产生费用。无需先保存。</p>
+              <textarea id="voice-text" rows="2" aria-label="试听文本" maxlength="200">你好，很高兴认识你。</textarea>
+              <button type="button" class="secondary" id="voice-preview">生成试听</button>
+              <audio id="voice-audio" controls hidden></audio>
+            </details>
+          </div>
+          <button type="button" class="secondary" id="voice-clear" hidden>清除默认语音</button>
+        </form>
+        <p id="voice-message" role="status"></p>
+      </section>
       <p id="view-message" role="status" aria-live="polite"></p>
       <a href="/html/manager.html">返回管理界面</a>
     </main>

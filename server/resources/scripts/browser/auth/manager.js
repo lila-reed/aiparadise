@@ -205,14 +205,18 @@ async function loadAdminPanels() {
   if (plugins.has(ADMIN_PLUGIN.models)) await loadModels();
 }
 
-/** 模型与搜索设置共享同一组管理接口。 */
+/** 模型、语音与搜索设置共享同一组管理接口。 */
 async function loadModels() {
   const { bindModelAdmin } = await import('../model_admin/model_admin.js');
   const { bindSearchAdmin } = await import('../model_admin/search_admin.js');
+  const { bindSpeechAdmin } = await import('../model_admin/speech_admin.js');
   bindModelAdmin();
   bindSearchAdmin();
-  for (const panel of ['models-panel', 'search-panel']) {
-    document.querySelector('[data-panel="' + panel + '"]').hidden = false;
+  bindSpeechAdmin();
+  for (const panel of ['models-panel', 'search-panel', 'speech-panel']) {
+    const tab = document.querySelector('[data-panel="' + panel + '"]');
+    tab.hidden = false;
+    if (location.hash === '#' + panel) tab.click();
   }
 }
 

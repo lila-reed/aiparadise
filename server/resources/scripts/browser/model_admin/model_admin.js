@@ -6,7 +6,7 @@ const POLL_MS = 2000;
 const get = id => document.getElementById(id);
 
 /** 站内管理员请求，密钥只放入新增请求体。 */
-function request(path = '', method = 'GET', body) {
+export function request(path = '', method = 'GET', body) {
   return managerRequest(root + path, {
     method, headers: body && { 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
@@ -14,7 +14,7 @@ function request(path = '', method = 'GET', body) {
 }
 
 /** 使用文本节点显示管理员填写的内容。 */
-function row(title, detail) {
+export function row(title, detail) {
   const item = document.createElement('li');
   const label = document.createElement('span');
   const description = document.createElement('small');
@@ -25,7 +25,7 @@ function row(title, detail) {
 }
 
 /** 创建列表项操作。 */
-function action(title, handler, disabled = false) {
+export function action(title, handler, disabled = false) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'user-action-button';

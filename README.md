@@ -10,8 +10,10 @@
 
 1. 在 VS Code 中打开 `aiparadise.code-workspace`。Windows x64 优先使用仓库自带的 Node.js，Linux 和 macOS 请先安装 Node.js 26 和 npm。
 2. 确认信任仓库后，允许 VS Code 运行自动任务。打开工作区和调试 `Server` 前会执行 **初始化并检查开发环境**。也可在“终端 → 运行任务”中手动执行，在命令行使用 `node scripts/initialize_workspace.cjs`。
-3. 首次准备需要 Git 和网络。若尚未检出 `server/lilanode` 子模块，初始化任务会按主仓库锁定的版本自动检出。也可手动运行 `git submodule update --init -- server/lilanode`。任务会用 `scripts/workspace_packages.json` 创建缺失的本地清单，并分别检查项目与公共库，已有依赖可复用。运行 `node scripts/initialize_workspace.cjs --check` 仅检查。
+3. 首次准备需要 Git 和网络。初始化任务会自动检出缺失的 `server/lilanode` 子模块。若子模块处于分离 HEAD 状态或其他分支，任务会切换到 `.gitmodules` 指定的 `main` 分支并从 `origin` 拉取最新提交（仅允许快进）。已在目标分支时跳过拉取。任务会用 `scripts/workspace_packages.json` 创建缺失的本地清单，并分别检查项目与公共库，已有依赖可复用。运行 `node scripts/initialize_workspace.cjs --check` 仅检查。
 4. Windows 可直接运行 `start.bat`，Linux 和 macOS 使用 `bash start.sh`。两者均自动准备依赖。首次启动无需设置环境变量。管理员登录后在「系统设置 → 模型连接」按服务商添加 API Key，密钥加密存入 SQLite。同库的游戏助手可复用这些密钥。
+
+工作空间初始化和两个启动脚本共用 [依赖清单](scripts/workspace_packages.json)。语音合成使用 npm 官方源的 `@elevenlabs/elevenlabs-js@2.84.0` 和[千问本地安装包](vendor/dashscope-sdk-nodejs-0.1.0.tgz)。部署时保留 `vendor/`。管理员可在「系统设置 → 语音合成」添加连接，再为 [AI 用户配置默认语音](doc/ai/model_access.md#默认语音)。
 
 ## 启动和检查
 

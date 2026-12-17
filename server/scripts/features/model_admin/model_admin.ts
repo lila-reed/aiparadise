@@ -13,9 +13,13 @@ import { probeSearch, searchProbes, SEARCH_PROBES } from '../../../lilanode/serv
 import { SEARCH_ENTRIES, SEARCH_ENTRY, changeSearchEntry, searchEntries, SEARCH_SETTINGS, saveSearchSettings, searchSettings } from '../../../lilanode/server/scripts/agent_tools/search/settings.js';
 import { ModelProbe, ModelProbeRequestError } from './model_probe.js';
 import { subscriptionRemovals } from './subscription_removals.js';
+import { SpeechAdmin, SPEECH_KEY_PROVIDERS } from './speech_admin.js';
 
 export const MODEL_ADMIN_ROOT = MODEL_ADMIN.root;
-const INTERNAL_SEARCH_KEY_PROVIDERS = [SEARCH_ENTRIES, SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key'] as const;
+const INTERNAL_KEY_PROVIDERS = new Set([SEARCH_ENTRIES, SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key',
+  ...Object.values(SPEECH_KEY_PROVIDERS)]);
+const SPEECH_RESOURCES = new Set<string>([MODEL_ADMIN.speech, MODEL_ADMIN.speechUsers, MODEL_ADMIN.speechVoices,
+  MODEL_ADMIN.speechPreview, MODEL_ADMIN.voiceDesign]);
 const BODY_LIMIT = 64 * 1024;
 const DEVICE_TTL = 16 * 60_000;
 const TEXT = z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f]+$/);
@@ -56,11 +60,13 @@ interface PendingAccount {
 export class ModelAdmin {
   private readonly pending = new Map<string, PendingAccount>();
   private readonly probes: ModelProbe;
+  private readonly speech: SpeechAdmin;
 
   /** 设备管理器允许离线测试替换。 */
   constructor(private readonly catalog: LLMConfig, private readonly devices = new DeviceLoginManager(),
-    private readonly checkLogin = isChatGptLoggedIn, probes?: ModelProbe) {
+    private readonly checkLogin = isChatGptLoggedIn, probes?: ModelProbe, speech?: SpeechAdmin) {
     this.probes = probes ?? new ModelProbe(catalog, { checkLogin });
+    this.speech = speech ?? new SpeechAdmin();
   }
 
   /** 停机时终止尚未完成的设备授权。 */
@@ -112,10 +118,11 @@ export class ModelAdmin {
         const current = login.getAuthenticatedUser(request);
         if (current?.user_id !== adminId || current.role !== EUserRole.SuperAdministrator) return reply(403, { error: '登录已失效' });
       }
+      if (SPEECH_RESOURCES.has(resource)) return await this.speech.handle(method, resource, id, body, adminId);
       if (!path && method === 'GET') return reply(200, {
         supportsLocalSubscriptionRemoval: true,
         providers: await this.providers(),
-        keys: store.listKeys().filter(key => !(INTERNAL_SEARCH_KEY_PROVIDERS as readonly string[]).includes(key.provider)),
+        keys: store.listKeys().filter(key => !INTERNAL_KEY_PROVIDERS.has(key.provider)),
         probes: this.probes.list(),
       });
       const apiIds = this.catalog.listProviders().map(provider => provider.id);
@@ -177,8 +184,7 @@ export class ModelAdmin {
           return reply(201, { id: store.addKey(data.provider, data.apiKey, adminId) });
         }
         if (method === 'DELETE' && ID.test(id)) {
-          const protectedIds = INTERNAL_SEARCH_KEY_PROVIDERS.flatMap(provider => store.keyIds(provider));
-          if (protectedIds.includes(Number(id))) return missing();
+          if (store.listKeys().some(key => key.id === Number(id) && INTERNAL_KEY_PROVIDERS.has(key.provider))) return missing();
           return store.deleteKey(Number(id)) ? reply(200, { deleted: true }) : missing();
         }
       }

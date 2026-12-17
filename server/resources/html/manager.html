@@ -14,6 +14,7 @@
       <button class="manager-tab is-active" data-panel="users-panel" type="button">用户</button>
       <button class="manager-tab" data-panel="models-panel" hidden type="button">模型连接</button>
       <button class="manager-tab" data-panel="search-panel" hidden type="button">网络搜索</button>
+      <button class="manager-tab" data-panel="speech-panel" hidden type="button">语音合成</button>
       <button class="manager-tab" data-panel="system-panel" type="button">系统操作</button>
     </aside>
     <main class="manager-main">
@@ -55,6 +56,28 @@
           <ul id="subscription-list" class="connection-list"></ul>
         </article>
         <p id="model-message" role="status"></p>
+      </section>
+      <section id="speech-panel" class="manager-panel" hidden>
+        <h2>语音合成</h2>
+        <p class="model-help">每条连接对应一个 API Key。保存后密钥不可查看，可在「用户 → 编辑资料」为每位 AI Agent 选择连接和音色。</p>
+        <article class="connection-card">
+          <h3>语音连接</h3>
+          <ul id="speech-list" class="connection-list"></ul>
+        </article>
+        <form id="speech-settings" class="connection-card" autocomplete="off">
+          <h3 id="speech-title">添加连接</h3>
+          <div class="connection-fields">
+            <label>服务商<select id="speech-provider">
+              <option value="elevenlabs">ElevenLabs</option>
+              <option value="qwen">千问 Qwen-Audio-TTS</option>
+            </select></label>
+            <label>连接名称<input id="speech-name" maxlength="64" placeholder="例如，中文旁白" required></label>
+            <label>API Key<input id="speech-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
+            <button class="user-action-button" type="submit" id="speech-submit">添加连接</button>
+            <button class="user-action-button secondary" type="button" id="speech-cancel" hidden>取消</button>
+          </div>
+        </form>
+        <p id="speech-message" role="status"></p>
       </section>
       <section id="search-panel" class="manager-panel" hidden>
         <h2>网络搜索</h2>

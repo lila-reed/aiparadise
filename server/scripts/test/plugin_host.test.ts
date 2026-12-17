@@ -77,6 +77,8 @@ for (const minimal of [true, false]) {
       assert.ok(paths.includes('/html/bill.html'));
       assert.equal(paths.includes('/html/poker.html'), !minimal);
       assert.equal(paths.includes('/html/agent_lab.html'), !minimal);
+      assert.equal(paths.includes('/html/voice_studio.html'), !minimal);
+      assert.equal((await fetch(base + '/html/voice_studio.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       assert.equal(paths.includes('/html/snake01.match.html'), !minimal);
       const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html'];
       const pageGroups = portal.groups.filter((group: { entries: { path: string }[] }) =>
@@ -152,6 +154,7 @@ for (const minimal of [true, false]) {
       });
       assert.equal(login.status, 200);
       const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+      assert.equal((await fetch(base + '/html/voice_studio.html', { headers, method: 'HEAD' })).status, minimal ? 404 : 200);
       assert.equal((await fetch(base + '/lilanode/server/resources/scripts/common/agent_protocol.js')).status, 404);
       const protocol = await fetch(base + '/scripts/common/agent_protocol.js');
       assert.equal(protocol.status, 200);
