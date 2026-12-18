@@ -64,6 +64,17 @@ button.primary:hover { background: #902752; }
 button:disabled, [inert] button { opacity: .55; cursor: default; }
 :focus-visible { outline: 3px solid #e591b6; outline-offset: 2px; }
 .buttons { justify-content: flex-start; gap: 7px; }
+.creation-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 16px; padding: 4px; border-radius: 12px; background: #f8edf2; }
+.creation-modes button { background: transparent; border: 0; color: #735563; font-size: .97rem; }
+.creation-modes [aria-pressed=true] { background: white; color: var(--accent); box-shadow: 0 1px 4px #49213718; }
+.source-picker { display: flex; flex-wrap: wrap; gap: 18px; margin: 0 0 -12px; padding: 0; border: 0; min-width: 0; }
+.source-picker legend { margin-bottom: 8px; padding: 0; font-weight: 650; }
+.source-picker label { display: flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 500; }
+.source-picker input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#clone-file::file-selector-button { border: 0; border-radius: 6px; background: #f8edf2; color: var(--accent); padding: 6px 10px; cursor: pointer; }
+#url-source p, #sample-audio { margin-top: 9px; }
+.sample-guide { padding: 14px 16px; border-radius: 10px; background: #fbf6f8; font-size: .9rem; }
+.sample-guide p { margin-top: 5px; }
 #examples { margin-top: 10px; }
 #examples button { border-radius: 24px; background: #fff5f8; border-color: #f5dce7; }
 .result { padding: 16px; margin-top: 16px; gap: 10px; background: #fcf4f7; border-radius: 12px; }

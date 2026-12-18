@@ -46,6 +46,13 @@ test('ModelAdmin speech routes enforce access, isolate keys, validate and persis
   const designCalls: unknown[] = [];
   const targetModel = 'qwen-audio-3.1-tts-flash';
   const designed = { voiceId: targetModel + '-vd-Studio-test', targetModel, audio: 'YWJj' };
+  const cloned = { voiceId: targetModel + '-Sample-test', targetModel };
+  const cloneCalls: unknown[] = [];
+  const cloudVoices = [
+    { voiceId: designed.voiceId, targetModel, status: 'OK', createdAt: '2026-12-18' },
+    { voiceId: 'cloud-pending', targetModel, status: 'DEPLOYING', createdAt: '' },
+    { voiceId: 'cloud-other-model', targetModel: 'other-model', status: 'OK', createdAt: '' },
+  ];
   const speech = new SpeechAdmin({
     listSpeechVoices: async (provider, apiKey) => {
       voiceCalls.push({ provider, apiKey });
@@ -61,9 +68,17 @@ test('ModelAdmin speech routes enforce access, isolate keys, validate and persis
       designCalls.push({ apiKey, input });
       return designed;
     },
-    async list(pageIndex, pageSize) {
-      designCalls.push({ apiKey, pageIndex, pageSize });
-      return { voices: [], hasMore: false };
+    async clone(input) {
+      cloneCalls.push({ apiKey, input });
+      if (input.prefix === 'Error') throw new Error(apiKey + ' ' + input.audio);
+      return cloned;
+    },
+    async list(pageIndex, pageSize, includeCloned) {
+      designCalls.push({ apiKey, pageIndex, pageSize, includeCloned });
+      if (includeCloned && pageIndex === 2) {
+        return { voices: [{ ...cloned, status: 'OK', createdAt: '' }], hasMore: false };
+      }
+      return { voices: pageIndex === 0 ? cloudVoices : [], hasMore: pageIndex === 0 };
     },
   }));
   const service = new ModelAdmin(createCatalog(), undefined, undefined, undefined, speech);
@@ -151,13 +166,102 @@ test('ModelAdmin speech routes enforce access, isolate keys, validate and persis
     assert.deepEqual(await json(page), { voices: [], hasMore: false });
     assert.deepEqual(designCalls, [
       { apiKey: REPLACEMENT_SECRET, input: { ...designInput, targetModel } },
-      { apiKey: REPLACEMENT_SECRET, pageIndex: 1, pageSize: 10 },
+      { apiKey: REPLACEMENT_SECRET, pageIndex: 1, pageSize: 10, includeCloned: true },
     ]);
 
-    const voices = await adminRequest(`/speech-voices/${qwenId}`);
-    assert.deepEqual(await json(voices), { voices: [{ id: 'voice-offline', name: 'Offline voice' }] });
+    // 仅复刻接口接受大于管理请求默认限制的音频，转交给所选千问连接，不回传样本。
+    const clonePath = '/voice-clone/' + qwenId;
+    const remote = { prefix: 'Sample', audio: 'https://audio.example.org/file.wav?signature=private' };
+    const local = { prefix: 'Sample', audio: 'data:audio/wav;base64,' + Buffer.alloc(96 * 1024).toString('base64') };
+    const postClone = (body: object) => adminRequest(clonePath, { method: 'POST', body });
+    assert.equal((await request(clonePath, { method: 'POST', body: remote })).status, 401);
+    assert.equal((await request(clonePath, { method: 'POST', token: tokens.ordinary, body: remote })).status, 403);
+    assert.equal((await adminRequest('/voice-clone/' + elevenId, { method: 'POST', body: remote })).status, 404);
+    assert.equal((await adminRequest(designPath, { method: 'POST', body: local })).status, 400);
+    for (const change of [{ prefix: '无效' }, { targetModel: 'other' }, { apiKey: SECRET }, { audio: 'file:///x.wav' },
+      { audio: 'https://user:pass@example.org/a' }, { audio: 'data:image/png;base64,AAAA' }, { audio: 'data:audio/wav;base64,a?' }]) {
+      assert.equal((await postClone({ ...remote, ...change })).status, 400);
+    }
+    assert.equal((await postClone({ ...remote, audio: 'A'.repeat(14 * 1024 * 1024) })).status, 413);
+    assert.deepEqual(cloneCalls, []);
+    for (const input of [remote, local]) {
+      const response = await postClone(input);
+      assert.equal(response.status, 201);
+      assert.deepEqual(await json(response), cloned);
+    }
+    assert.deepEqual(cloneCalls, [remote, local].map(input => ({ apiKey: REPLACEMENT_SECRET, input: { ...input, targetModel } })));
+    const failure = await postClone({ ...remote, prefix: 'Error' });
+    assert.equal(failure.status, 502);
+    assert.doesNotMatch(await failure.text(), /offline-speech|signature|example.org/);
+
+    const firstPath = `/speech-voices/${qwenId}`;
+    const systemVoices = { voices: [{ id: 'voice-offline', name: 'Offline voice' }] };
+    const listVoices = async (path: string) => json(await adminRequest(path));
+    assert.deepEqual(await listVoices(firstPath), systemVoices);
     assert.deepEqual(voiceCalls, [{ provider: 'qwen', apiKey: REPLACEMENT_SECRET }], 'voice lookup receives only the selected connection key');
     assert.equal((await adminRequest('/speech-voices/999999')).status, 404);
+
+    // 只给当前模型已审核的云端音色签发保存凭据。
+    const query = async (id: number) => json(await adminRequest(`/voice-design/${id}`, {
+      method: 'POST', body: { action: 'list', pageIndex: 0 },
+    }));
+    assert.ok(qwenId);
+    const cloud = await query(qwenId);
+    const { voiceId, saveToken } = cloud.voices[0];
+    assert.ok(typeof saveToken === 'string' && saveToken.length);
+    assert.deepEqual(cloud, { voices: [{ ...cloudVoices[0], saveToken }, ...cloudVoices.slice(1)], hasMore: true });
+    assert.equal(JSON.stringify(cloud).includes(REPLACEMENT_SECRET), false);
+
+    const save = { method: 'PUT', body: { voiceId, name: '  夜间故事  ', saveToken } };
+    const update = (path: string, changes: object = {}) => adminRequest(path, {
+      method: 'PUT', body: { ...save.body, ...changes },
+    });
+    assert.equal((await request(firstPath, save)).status, 401);
+    assert.equal((await request(firstPath, { ...save, token: tokens.ordinary, requestOrigin: origin })).status, 403);
+    assert.equal((await request(firstPath, { ...save, token: tokens.admin, requestOrigin: 'http://attacker.invalid' })).status, 403);
+    assert.equal((await update(`/speech-voices/${elevenId}`)).status, 404);
+    assert.equal((await update('/speech-voices/999999')).status, 404);
+    for (const changes of [{ name: ' ' }, { name: 'x'.repeat(65) }, { name: 'bad\nname' }, { saveToken: undefined }, { apiKey: SECRET }]) {
+      assert.equal((await update(firstPath, changes)).status, 400);
+    }
+    assert.equal((await update(firstPath, { voiceId: 'cloud-pending' })).status, 409, 'a token cannot be used for another voice');
+
+    const savedVoice = { id: voiceId, name: '夜间故事', saved: true, saveToken };
+    const savedVoices = await json(await update(firstPath));
+    assert.deepEqual(savedVoices, await listVoices(firstPath));
+    assert.deepEqual(savedVoices.voices.filter((item: { saved?: boolean }) => item.saved), [savedVoice]);
+    assert.deepEqual(savedVoices.voices.filter((item: { saved?: boolean }) => !item.saved), systemVoices.voices);
+    assert.equal(JSON.stringify(savedVoices).includes(REPLACEMENT_SECRET), false);
+    assert.deepEqual(await listVoices(`/speech-voices/${elevenId}`), systemVoices, 'ElevenLabs keeps its provider list');
+
+    // 同一云端 ID 可在两条密钥下独立保存、改名和移除。
+    const secondId = await add('qwen', 'Second Qwen offline', 'offline-second-qwen-secret');
+    assert.ok(secondId);
+    const secondPath = `/speech-voices/${secondId}`;
+    assert.deepEqual(await listVoices(secondPath), systemVoices);
+    assert.equal((await update(secondPath)).status, 409, 'tokens cannot cross keys');
+    const secondToken = (await query(secondId)).voices[0].saveToken;
+    const secondVoice = { name: '另一条旁白', saveToken: secondToken };
+    assert.equal((await update(secondPath, secondVoice)).status, 200);
+    assert.equal((await update(secondPath, { ...secondVoice, name: '电台' })).status, 200);
+    const secondList = await listVoices(secondPath);
+    assert.deepEqual(secondList.voices.filter((item: { id: string }) => item.id === voiceId),
+      [{ ...savedVoice, name: '电台', saveToken: secondToken }], 'renaming does not create duplicates');
+    const secondEntry = `/speech/${secondId}`;
+    await adminRequest(secondEntry, { method: 'PUT', body: { name: 'Rename only' } });
+    assert.deepEqual(await listVoices(secondPath), secondList);
+    await adminRequest(secondEntry, { method: 'PUT', body: { name: 'Replace key', apiKey: 'offline-new-qwen-secret' } });
+    assert.deepEqual(await listVoices(secondPath), systemVoices, 'a replacement key starts with no saved voices');
+    assert.equal((await update(secondPath, secondVoice)).status, 409, 'stale tokens cannot write to a replacement key');
+    assert.equal((await adminRequest(secondEntry, { method: 'DELETE' })).status, 200);
+    assert.deepEqual(await listVoices(firstPath), savedVoices);
+    assert.equal((await update(firstPath, { name: null })).status, 200);
+    assert.deepEqual(await listVoices(firstPath), systemVoices);
+
+    const clonePage = await json(await adminRequest(designPath, { method: 'POST', body: { action: 'list', pageIndex: 2 } }));
+    const savedClone = await update(firstPath, { voiceId: cloned.voiceId, saveToken: clonePage.voices[0].saveToken });
+    assert.equal(savedClone.status, 200);
+    assert.ok((await listVoices(firstPath)).voices.some((item: { id: string }) => item.id === cloned.voiceId));
 
     const userPath = `/speech-users/${ai.id}`;
     assert.deepEqual(await json(await adminRequest(userPath)), { entries: (await json(await adminRequest('/speech'))).entries, config: null });

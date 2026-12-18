@@ -107,3 +107,41 @@ th,.readonly-profile dt { color: #806d78; }
 #voice-form .secondary, #speech-settings .secondary { color: #94385d; background: #fff0f5; }
 #speech-profile [hidden], #speech-panel [hidden] { display: none; }
 #voice-message, #speech-message { overflow-wrap: anywhere; }
+
+#voice-manager {
+  width: min(720px, 94vw);
+  max-height: 88dvh;
+  padding: 0;
+  border: 1px solid #efd8e1;
+  border-radius: 16px;
+  color: inherit;
+  box-shadow: 0 20px 64px #49213838;
+  overflow-wrap: anywhere;
+}
+#voice-manager[open] { display: flex; flex-direction: column; }
+#voice-manager::backdrop { background: #30182766; }
+#voice-manager header { padding: 20px 24px; border-bottom: 1px solid #f0e2e8; }
+#voice-manager header > div { flex: 1; min-width: 0; }
+#voice-manager h2, #voice-manager h3 { margin: 0; }
+#voice-manager h2 { font-size: 1.25rem; }
+#voice-manager h3 { font-size: 1.05rem; }
+#voice-manager p { margin: 6px 0 0; color: #785e6b; font-size: .9rem; }
+#voice-manager #voice-manager-message:not(:empty) { padding: 8px 24px; margin: 0; background: #fff4f8; color: #97345c; }
+#voice-manager-content { padding: 18px 24px 24px; overflow-y: auto; overscroll-behavior: contain; }
+#voice-manager .connection-card, #voice-manager li { border-color: #f0e2e8; }
+#voice-manager .connection-list { margin-bottom: 0; font-size: .92rem; }
+#voice-manager .connection-list small { color: #785e6b; font-size: .84rem; }
+#voice-manager button { margin: 0; }
+#voice-manager .secondary { color: #94385d; background: #fff0f5; }
+#voice-manager .secondary:hover { background: #f7dce7; }
+#cloud-voices li > button { color: white; background: #ac456e; }
+#cloud-voices li > button:hover { background: #953359; }
+#cloud-voices strong { color: #376749; font-size: .85rem; }
+#cloud-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; font-size: .9rem; }
+#cloud-pager button:disabled { cursor: default; opacity: .55; }
+#voice-name-form { flex-basis: 100%; padding: 12px; background: #fff8fb; border-radius: 10px; }
+#voice-name-form input { width: 100%; border-color: #e5c7d2; }
+@media (max-width: 540px) {
+  #voice-manager header, #voice-manager-content { padding: 16px; }
+  #voice-manager .connection-list li > span, #voice-name-form label { flex-basis: 100%; }
+}

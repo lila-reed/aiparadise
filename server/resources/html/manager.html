@@ -78,6 +78,41 @@
           </div>
         </form>
         <p id="speech-message" role="status"></p>
+        <dialog id="voice-manager" aria-labelledby="voice-manager-title" aria-describedby="voice-manager-entry">
+          <header class="search-heading">
+            <div>
+              <h2 id="voice-manager-title">管理音色</h2>
+              <p id="voice-manager-entry"></p>
+            </div>
+            <form method="dialog"><button class="user-action-button secondary">关闭</button></form>
+          </header>
+          <p id="voice-manager-message" role="status"></p>
+          <div id="voice-manager-content">
+            <section>
+              <div class="search-heading">
+                <h3>云端音色</h3>
+                <button id="cloud-query" class="user-action-button" type="button">查询云端音色</button>
+              </div>
+              <p class="model-help">为审核通过的设计或复刻音色取名，保存后即可在 AI 录音棚和角色资料中选择。</p>
+              <ul id="cloud-voices" class="connection-list"></ul>
+              <div id="cloud-pager" hidden>
+                <button id="cloud-back" class="user-action-button secondary" type="button">上一页</button>
+                <span id="cloud-page"></span>
+                <button id="cloud-next" class="user-action-button secondary" type="button">下一页</button>
+              </div>
+            </section>
+            <section class="connection-card">
+              <h3>已保存的音色 <span id="saved-count"></span></h3>
+              <p class="model-help">仅对当前 API Key 生效。改名或移除不会更改云端音色和角色的默认语音。</p>
+              <ul id="saved-voices" class="connection-list"></ul>
+            </section>
+            <form id="voice-name-form" class="connection-fields" autocomplete="off" hidden>
+              <label>自定义名称<input id="voice-name" placeholder="例如，晚间电台" required></label>
+              <button class="user-action-button" type="submit">保存</button>
+              <button id="voice-name-cancel" class="user-action-button secondary" type="button">取消</button>
+            </form>
+          </div>
+        </dialog>
       </section>
       <section id="search-panel" class="manager-panel" hidden>
         <h2>网络搜索</h2>

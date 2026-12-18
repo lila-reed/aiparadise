@@ -1,5 +1,7 @@
 import { MODEL_ADMIN, SPEECH_PROVIDERS as PROVIDERS } from '../../common/model_admin_protocol.js';
 import { action, request, row } from './model_admin.js';
+import { voiceOptions } from './speech_voices.js';
+import { bindVoiceManager } from './voice_manager.js';
 
 const get = id => document.getElementById(id);
 
@@ -17,6 +19,7 @@ export function bindSpeechAdmin() {
   const key = get('speech-key');
   const message = get('speech-message');
   const list = get('speech-list');
+  const manageVoices = bindVoiceManager();
   let editing;
 
   function edit(entry) {
@@ -42,8 +45,12 @@ export function bindSpeechAdmin() {
       const { entries } = await request(url, method, body);
       list.replaceChildren(...entries.map(entry => {
         const item = row(entryLabel(entry), entry.available ? '已保存密钥' : '请编辑连接并重新填写密钥');
+        if (entry.provider === 'qwen') {
+          item.append(action('管理音色', () => manageVoices(entry), !entry.available));
+        }
         item.append(action('编辑', () => edit(entry)), action('删除', () => {
-          if (window.confirm(`删除「${entry.name}」？使用此连接的默认语音将失效。`)) {
+          const warning = entry.provider === 'qwen' ? '此密钥的本地音色列表也会删除。' : '';
+          if (window.confirm(`删除「${entry.name}」？${warning}使用此连接的默认语音将失效。`)) {
             void update(path + '/' + entry.id, 'DELETE');
           }
         }));
@@ -63,6 +70,8 @@ export function bindSpeechAdmin() {
     event.preventDefault();
     const data = { name: name.value.trim() };
     if (key.value.trim()) data.apiKey = key.value.trim();
+    if (editing?.provider === 'qwen' && data.apiKey &&
+        !window.confirm('更换 API Key 会清除原密钥的本地音色列表，云端音色不受影响。继续保存？')) return;
     if (editing) void update(path + '/' + editing.id, 'PUT', data);
     else void update(path, 'POST', { ...data, provider: provider.value });
   });
@@ -101,7 +110,7 @@ export async function bindSpeechProfile(userId) {
     audio.hidden = true;
   }
 
-  /** 同类连接可沿用原配置，跨服务商切换时重置模型和音色。 */
+  /** 同类连接可沿用语速等参数，切换千问密钥时不沿用另一密钥的音色 ID。 */
   function selectEntry() {
     const selected = entries.find(item => item.available && item.id === Number(entry.value));
     get('voice-fields').hidden = !selected;
@@ -112,7 +121,7 @@ export async function bindSpeechProfile(userId) {
     provider = PROVIDERS[selected.provider];
     const previous = saved?.entryId === selected.id || saved?.[provider.param] !== undefined ? saved : null;
     model.value = previous?.model ?? provider.model;
-    voice.value = previous?.voice ?? '';
+    voice.value = selected.provider === 'qwen' && previous?.entryId !== selected.id ? '' : previous?.voice ?? '';
     [speed.min, speed.max] = provider.speed;
     speed.value = previous?.speed ?? 1;
     get('voice-param-label').textContent = provider.label;
@@ -162,11 +171,16 @@ export async function bindSpeechProfile(userId) {
   get('voice-clear').addEventListener('click', () => {
     if (window.confirm('清除此用户的默认语音？')) void save(null);
   });
-  list.addEventListener('change', () => { if (list.value) voice.value = list.value; });
+  list.addEventListener('change', () => {
+    if (!list.value) return;
+    voice.value = list.value;
+    const targetModel = list.selectedOptions[0].dataset.model;
+    if (targetModel) model.value = targetModel;
+  });
   voice.addEventListener('input', () => { list.value = voice.value; });
   get('voice-load').addEventListener('click', () => run('正在获取音色…', async () => {
     const { voices } = await request('/' + MODEL_ADMIN.speechVoices + '/' + entry.value);
-    list.replaceChildren(new Option('选择音色', ''), ...voices.map(item => new Option(item.name + ' · ' + item.id, item.id)));
+    list.replaceChildren(new Option('选择音色', ''), ...voiceOptions(voices));
     list.hidden = !voices.length;
     if (voices.some(item => item.id === voice.value)) list.value = voice.value;
     return voices.length ? '可从列表选择，也可手动输入其他音色 ID。' : '暂无音色，请手动填写 ID。';

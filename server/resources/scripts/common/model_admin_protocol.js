@@ -2,12 +2,18 @@
 export const MODEL_ADMIN = Object.freeze({
   root: '/api/manager/models', keys: 'keys', users: 'users', devices: 'devices', subscriptions: 'subscriptions',
   speech: 'speech', speechUsers: 'speech-users', speechVoices: 'speech-voices', speechPreview: 'speech-preview',
-  voiceDesign: 'voice-design',
+  voiceDesign: 'voice-design', voiceClone: 'voice-clone',
 });
 
-/** 千问录音棚的设计参数与云端列表分页大小。 */
+/** 参考音频的原文件上限和浏览器编码为 Data URI 时使用的媒体类型。 */
+export const VOICE_CLONE = Object.freeze({
+  maxBytes: 10 * 1024 * 1024, maxSeconds: 60, minSeconds: 5,
+  formats: Object.freeze({ wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4' }),
+});
+
+/** 千问录音棚的设计参数、云端列表分页大小和本地名称长度上限。 */
 export const VOICE_DESIGN = Object.freeze({
-  promptMax: 500, previewMin: 15, previewMax: 200, pageSize: 10,
+  promptMax: 500, previewMin: 15, previewMax: 200, pageSize: 10, nameMax: 64,
 });
 
 /** 服务商默认模型、语速范围及专属参数，供表单和服务端校验共用。 */

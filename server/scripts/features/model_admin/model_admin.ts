@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
-import { MODEL_ADMIN } from '../../../resources/scripts/common/model_admin_protocol.js';
+import { MODEL_ADMIN, VOICE_CLONE } from '../../../resources/scripts/common/model_admin_protocol.js';
 import { getLoginManager, type HTTPResponse } from '../../login/login_manager.js';
 import { getSqliteManager } from '../../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../../lilanode/server/scripts/sqlite/user.data.js';
@@ -19,8 +19,10 @@ export const MODEL_ADMIN_ROOT = MODEL_ADMIN.root;
 const INTERNAL_KEY_PROVIDERS = new Set([SEARCH_ENTRIES, SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key',
   ...Object.values(SPEECH_KEY_PROVIDERS)]);
 const SPEECH_RESOURCES = new Set<string>([MODEL_ADMIN.speech, MODEL_ADMIN.speechUsers, MODEL_ADMIN.speechVoices,
-  MODEL_ADMIN.speechPreview, MODEL_ADMIN.voiceDesign]);
+  MODEL_ADMIN.speechPreview, MODEL_ADMIN.voiceDesign, MODEL_ADMIN.voiceClone]);
 const BODY_LIMIT = 64 * 1024;
+// 仅复刻请求需要容纳 Base64 膨胀后的音频、Data URI 头和 JSON 字段。
+const CLONE_BODY_LIMIT = Math.ceil(VOICE_CLONE.maxBytes / 3) * 4 + 1024;
 const DEVICE_TTL = 16 * 60_000;
 const TEXT = z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f]+$/);
 const ROUTES = z.strictObject({ routes: z.array(z.strictObject({ provider: TEXT, model: TEXT })).max(64) });
@@ -35,15 +37,17 @@ function reply(statusCode: number, data: object): HTTPResponse {
 }
 
 /** 只读取有界的同源管理请求。 */
-async function readBody(request: IncomingMessage): Promise<unknown> {
+async function readBody(request: IncomingMessage, limit: number): Promise<unknown> {
   const parts: Buffer[] = [];
   let bytes = 0;
-  for await (const part of request.iterator({ destroyOnReturn: false })) {
+  for await (const part of request) {
     bytes += part.length;
-    if (bytes > BODY_LIMIT) { request.resume(); throw new RangeError(); }
-    parts.push(Buffer.from(part));
+    // 超限后只排空剩余字节，避免浏览器上传中途断开而收不到错误响应。
+    if (bytes <= limit) parts.push(part);
+    else parts.length = 0;
   }
-  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+  if (bytes > limit) throw new RangeError();
+  return JSON.parse(Buffer.concat(parts, bytes).toString('utf8'));
 }
 
 /** 仅在管理员完成设备认证时注册订阅，临时状态不写入数据库。 */
@@ -114,7 +118,12 @@ export class ModelAdmin {
       let body: unknown;
       if (method === 'POST' || method === 'PUT') {
         if (type?.split(';')[0] !== 'application/json') return invalid();
-        try { body = await readBody(request); } catch { return invalid(); }
+        const cloning = method === 'POST' && resource === MODEL_ADMIN.voiceClone && id && ID.test(id);
+        try { body = await readBody(request, cloning ? CLONE_BODY_LIMIT : BODY_LIMIT); }
+        catch (error) {
+          if (cloning && error instanceof RangeError) return reply(413, { error: '参考音频不能超过 10 MB。' });
+          return invalid();
+        }
         const current = login.getAuthenticatedUser(request);
         if (current?.user_id !== adminId || current.role !== EUserRole.SuperAdministrator) return reply(403, { error: '登录已失效' });
       }

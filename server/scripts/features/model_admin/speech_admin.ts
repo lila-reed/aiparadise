@@ -1,5 +1,6 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { MODEL_ADMIN, SPEECH_PROVIDERS, VOICE_DESIGN } from '../../../resources/scripts/common/model_admin_protocol.js';
-import { createQwenVoiceDesign } from '../../../lilanode/server/scripts/speech/voice_design.js';
+import { createQwenVoiceDesign, isQwenCloneAudio } from '../../../lilanode/server/scripts/speech/voice_design.js';
 import { z } from 'zod';
 import { getSqliteManager, registerSqliteExtension } from '../../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import type { SqliteDatabase } from '../../../lilanode/server/scripts/sqlite/connection_types.js';
@@ -34,6 +35,14 @@ export interface SpeechConfig {
 interface SpeechEntryRow { id: number; provider: SpeechProvider; name: string; key_id: number; }
 interface SpeechConfigRow { config_json: string; }
 
+/** 供音色选择器使用的云端 ID 和本地名称。 */
+interface SavedVoice {
+  /** 合成请求实际使用的千问音色 ID。 */
+  id: string;
+  /** 管理员为本条密钥下的音色设置的显示名称。 */
+  name: string;
+}
+
 const CREATE_TABLES_SQL = `
   CREATE TABLE IF NOT EXISTS speech_entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,13 +54,21 @@ const CREATE_TABLES_SQL = `
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     config_json TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS speech_saved_voices (
+    key_id INTEGER NOT NULL REFERENCES model_api_keys(id) ON DELETE CASCADE,
+    voice_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (key_id, voice_id)
+  );
 `;
 
 /** 语音资源映射到 models 的 AES-GCM 密钥存储，用户配置随 AI Agent 生命周期保存。 */
 function createSpeechStore(database: SqliteDatabase) {
   return {
     initialize() { database.exec(CREATE_TABLES_SQL); },
-    reset() { database.exec('DROP TABLE IF EXISTS speech_user_configs; DROP TABLE IF EXISTS speech_entries;'); },
+    reset() {
+      database.exec('DROP TABLE IF EXISTS speech_saved_voices; DROP TABLE IF EXISTS speech_user_configs; DROP TABLE IF EXISTS speech_entries;');
+    },
     transaction<T>(action: () => T): T {
       database.exec('BEGIN');
       try { const result = action(); database.exec('COMMIT'); return result; }
@@ -75,6 +92,20 @@ function createSpeechStore(database: SqliteDatabase) {
     deleteEntry(id: number) {
       database.prepare('DELETE FROM speech_entries WHERE id = ?').run(id);
     },
+    /** 音色跟随密钥记录，连接改名不会改变列表，换钥时旧记录级联删除。 */
+    listVoices(keyId: number): SavedVoice[] {
+      return database.prepare('SELECT voice_id AS id, name FROM speech_saved_voices WHERE key_id = ? ORDER BY name, voice_id')
+        .all(keyId) as SavedVoice[];
+    },
+    /** 同一密钥和音色再次保存即改名，移除只影响本站选择列表。 */
+    setVoice(keyId: number, voiceId: string, name: string | null) {
+      if (name === null) {
+        database.prepare('DELETE FROM speech_saved_voices WHERE key_id = ? AND voice_id = ?').run(keyId, voiceId);
+      } else {
+        database.prepare(`INSERT INTO speech_saved_voices(key_id, voice_id, name) VALUES (?, ?, ?)
+          ON CONFLICT(key_id, voice_id) DO UPDATE SET name = excluded.name`).run(keyId, voiceId, name);
+      }
+    },
     readConfig(userId: number): SpeechConfig | null {
       const row = database.prepare('SELECT config_json FROM speech_user_configs WHERE user_id = ?').get(userId) as SpeechConfigRow | undefined;
       return row ? JSON.parse(row.config_json) as SpeechConfig : null;
@@ -94,14 +125,17 @@ function reply(statusCode: number, data: object): HTTPResponse {
 
 const ADD_ENTRY = z.strictObject({ provider: z.enum(PROVIDERS), name: TEXT.max(64), apiKey: API_KEY });
 const UPDATE_ENTRY = z.strictObject({ name: TEXT.max(64), apiKey: API_KEY.optional() });
+const SAVE_VOICE = z.strictObject({ voiceId: TEXT, name: TEXT.max(VOICE_DESIGN.nameMax).nullable(), saveToken: TEXT });
 const BASE_CONFIG = z.strictObject({ entryId: z.number().int().positive(), model: TEXT, voice: TEXT, speed: z.number().finite() });
 const SPEECH_CONFIG = BASE_CONFIG.extend({ stability: z.number().finite().optional(), pitch: z.number().finite().optional() });
 const CONFIG = z.strictObject({ config: z.union([z.null(), SPEECH_CONFIG]) });
+const VOICE_PREFIX = z.string().trim().regex(/^[a-zA-Z0-9]{1,10}$/);
+const CLONE_REQUEST = z.strictObject({ prefix: VOICE_PREFIX, audio: z.string().refine(isQwenCloneAudio) });
 const DESIGN_REQUEST = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('list'), pageIndex: z.number().int().nonnegative() }),
   z.strictObject({
     action: z.literal('create'),
-    prefix: z.string().trim().regex(/^[a-zA-Z0-9]{1,10}$/),
+    prefix: VOICE_PREFIX,
     voicePrompt: z.string().trim().min(1).max(VOICE_DESIGN.promptMax),
     previewText: z.string().trim().min(VOICE_DESIGN.previewMin).max(VOICE_DESIGN.previewMax),
     language: z.enum(['zh', 'en']),
@@ -111,6 +145,9 @@ const DESIGN_REQUEST = z.discriminatedUnion('action', [
 
 /** 语音管理路由；身份、同源和 JSON body 由 ModelAdmin 统一校验后传入。 */
 export class SpeechAdmin {
+  /** 只对本次服务运行期间查询到的音色签名，不使用或暴露服务商凭据。 */
+  private readonly voiceSigningKey = randomBytes(32);
+
   constructor(private readonly service: SpeechService = { listSpeechVoices, previewSpeech },
     private readonly design = createQwenVoiceDesign) {}
 
@@ -140,7 +177,7 @@ export class SpeechAdmin {
         if (method === 'PUT') {
           const data = UPDATE_ENTRY.parse(body);
           store.transaction(() => {
-            if (data.apiKey === undefined) store.updateEntry(entry.id, data.name);
+            if (data.apiKey === undefined || data.apiKey === this.readKey(entry)) store.updateEntry(entry.id, data.name);
             else {
               const keyId = models.addKey(SPEECH_KEY_PROVIDERS[entry.provider], data.apiKey, adminId);
               store.updateEntry(entry.id, data.name, keyId);
@@ -175,27 +212,50 @@ export class SpeechAdmin {
           return reply(200, { entries: this.entries(store.listEntries()), config });
         }
       }
-      if (resource === MODEL_ADMIN.voiceDesign && id && ID.test(id) && method === 'POST') {
-        const data = DESIGN_REQUEST.parse(body);
+      if ((resource === MODEL_ADMIN.voiceDesign || resource === MODEL_ADMIN.voiceClone) && id && ID.test(id) && method === 'POST') {
         const entry = store.findEntry(Number(id));
         if (entry?.provider !== 'qwen') return missing();
         const apiKey = this.readKey(entry);
         if (!apiKey) return reply(409, { error: '千问连接已失效，请更新密钥。' });
         const client = this.design(apiKey);
-        if (data.action === 'list') return reply(200, await client.list(data.pageIndex, VOICE_DESIGN.pageSize));
+        if (resource === MODEL_ADMIN.voiceClone) {
+          const data = CLONE_REQUEST.safeParse(body);
+          if (!data.success) return reply(400, { error: '请检查音色前缀、音频 URL 或本地文件格式和大小。' });
+          const result = await client.clone({ ...data.data, targetModel: SPEECH_PROVIDERS.qwen.model });
+          return reply(201, { voiceId: result.voiceId, targetModel: result.targetModel });
+        }
+        const data = DESIGN_REQUEST.parse(body);
+        if (data.action === 'list') {
+          const page = await client.list(data.pageIndex, VOICE_DESIGN.pageSize, true);
+          const voices = page.voices.map(voice => voice.targetModel === SPEECH_PROVIDERS.qwen.model && voice.status === 'OK'
+            ? { ...voice, saveToken: this.voiceToken(entry.key_id, voice.voiceId) }
+            : voice);
+          return reply(200, { voices, hasMore: page.hasMore });
+        }
         const { voicePrompt, previewText, prefix, language, sampleRate } = data;
         const result = await client.create({
           targetModel: SPEECH_PROVIDERS.qwen.model, voicePrompt, previewText, prefix, language, sampleRate,
         });
         return reply(201, result);
       }
-      if (resource === MODEL_ADMIN.speechVoices && id && ID.test(id) && method === 'GET') {
+      if (resource === MODEL_ADMIN.speechVoices && id && ID.test(id) && (method === 'GET' || method === 'PUT')) {
         const entry = store.findEntry(Number(id));
-        if (!entry) return missing();
+        if (!entry || (method === 'PUT' && entry.provider !== 'qwen')) return missing();
         const apiKey = this.readKey(entry);
         if (!apiKey) return reply(409, { error: '语音连接已失效，请编辑密钥后重试。' });
+        if (method === 'PUT') {
+          const { voiceId, name, saveToken } = SAVE_VOICE.parse(body);
+          if (saveToken !== this.voiceToken(entry.key_id, voiceId)) {
+            return reply(409, { error: '音色或密钥已变更，请重新打开管理音色并查询。' });
+          }
+          store.setVoice(entry.key_id, voiceId, name);
+        }
         const voices = await this.service.listSpeechVoices(entry.provider, apiKey);
-        return reply(200, { voices });
+        if (entry.provider !== 'qwen') return reply(200, { voices });
+        const saved = store.listVoices(entry.key_id).map(voice => ({
+          ...voice, saved: true, saveToken: this.voiceToken(entry.key_id, voice.id),
+        }));
+        return reply(200, { voices: [...voices, ...saved] });
       }
       if (resource === MODEL_ADMIN.speechPreview && id === undefined && method === 'POST') {
         const data = z.strictObject({ config: SPEECH_CONFIG, text: z.string().trim().min(1).max(200) }).parse(body);
@@ -213,6 +273,11 @@ export class SpeechAdmin {
       // SDK 错误可能包含密钥、请求头或上游响应，统一屏蔽原始内容。
       return reply(502, { error: '语音服务请求失败，请检查连接配置或稍后重试。' });
     }
+  }
+
+  /** 绑定密钥和音色，防止旧弹窗或其他连接的 ID 写入当前密钥，无需保存时再请求云端。 */
+  private voiceToken(keyId: number, voiceId: string) {
+    return createHmac('sha256', this.voiceSigningKey).update(keyId + ':' + voiceId).digest('base64url');
   }
 
   /** 密钥文件或密文失效时仍可查看条目、重新录入或删除。 */
