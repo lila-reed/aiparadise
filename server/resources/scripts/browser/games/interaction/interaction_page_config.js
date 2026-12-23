@@ -1,8 +1,10 @@
 import { INTERACTION_SPEAK } from "../../../common/games/interaction/index.js";
 import {
   INTERACTION_MODE,
+  INTERACTION_MAX_ROOM_PLAYERS,
   INTERACTION_SEAT_TYPE,
 } from "../../../common/games/interaction/interaction_online_protocol.js";
+import { EASY_WORD_LIMIT } from "../../../common/games/interaction/interaction_topics.js";
 import {
   UNDERCOVER_DEFAULT_PLAYERS,
   UNDERCOVER_MIN_PLAYERS,
@@ -29,6 +31,11 @@ import {
 export const MODE = INTERACTION_MODE;
 export const SEAT_TYPE = INTERACTION_SEAT_TYPE;
 
+/** 猜词要求每人分到不同的词，低难度需同时限制人数。 */
+export function maxPlayers(mode, difficulty) {
+  return mode === MODE.Hedbanz && difficulty === "easy" ? EASY_WORD_LIMIT : INTERACTION_MAX_ROOM_PLAYERS;
+}
+
 /** 默认建房人数（谁是卧底默认 6 人以演示双卧底/单卧底调节）。 */
 export const DEFAULT_UNDERCOVER_ROOM_PLAYERS = 6;
 export const DEFAULT_HEDBANZ_ROOM_PLAYERS = 4;
@@ -40,7 +47,7 @@ export const MODES = Object.freeze({
     mark: "◉",
     minPlayers: UNDERCOVER_MIN_PLAYERS,
     defaultPlayers: Math.max(UNDERCOVER_DEFAULT_PLAYERS, DEFAULT_UNDERCOVER_ROOM_PLAYERS),
-    note: "4 人以上 · 卧底占 15%–35%。玩家仅知自己词条且全程不知身份，平票达 50% 触发加投累加。",
+    note: "4 人以上 · 卧底占 15%–35%。结算前仅知自己词条，不知身份，平票达 50% 触发加投累加。",
     Game: UndercoverGame,
     Input: UndercoverGameInput,
     Output: UndercoverGameOutput,
@@ -49,6 +56,7 @@ export const MODES = Object.freeze({
       [UndercoverPhase.Speak]: "轮流发言",
       [UndercoverPhase.Vote]: "投票淘汰",
       [UndercoverPhase.RunoffVote]: "第二轮加投",
+      [UndercoverPhase.Reflection]: "赛后感言",
       [UndercoverPhase.Finished]: "对局结束",
     },
   },
@@ -66,6 +74,8 @@ export const MODES = Object.freeze({
       [HedbanzPhase.AskQuestion]: "轮流提问",
       [HedbanzPhase.AnswerQuestion]: "二元解答",
       [HedbanzPhase.GuessWord]: "选择猜词",
+      [HedbanzPhase.Comment]: "猜错点评",
+      [HedbanzPhase.Reflection]: "赛后感言",
       [HedbanzPhase.Finished]: "对局结束",
     },
   },
@@ -102,12 +112,6 @@ export const BINARY_ANSWER_PRESETS = Object.freeze([
   [HedbanzBinaryAnswer.Big, HedbanzBinaryAnswer.Small],
 ]);
 
-/** 对局记录弹窗标签页标识。 */
-export const HISTORY_TAB = Object.freeze({
-  Speech: "speech",
-  Actions: "actions",
-  Results: "results",
-});
 
 export { HEDBANZ_DEFAULT_MAX_GUESSES };
 

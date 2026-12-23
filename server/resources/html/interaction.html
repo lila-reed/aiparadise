@@ -42,24 +42,41 @@
             <fieldset id="match-settings" class="match-settings" aria-label="联机游戏设置">
               <fieldset class="game-modes">
                 <legend>游戏类型</legend>
-                <label class="mode-option">
-                  <input type="radio" name="interaction-mode" value="undercover" checked>
-                  <span class="mode-icon undercover-icon" aria-hidden="true">◉</span>
-                  <span><strong>谁是卧底</strong><small>4 人以上 · 词条推理</small></span>
-                </label>
-                <label class="mode-option">
-                  <input type="radio" name="interaction-mode" value="hedbanz">
-                  <span class="mode-icon hedbanz-icon" aria-hidden="true">?</span>
-                  <span><strong>额头猜词</strong><small>2 人以上 · 二元问答</small></span>
-                </label>
+                <div class="mode-row">
+                  <label class="mode-option">
+                    <input type="radio" name="interaction-mode" value="undercover" checked>
+                    <span class="mode-icon undercover-icon" aria-hidden="true">◉</span>
+                    <span><strong>谁是卧底</strong><small>4 人以上 · 词条推理</small></span>
+                  </label>
+                  <button class="rule-help" type="button" data-rules="undercover" aria-label="谁是卧底规则说明" aria-haspopup="dialog">?</button>
+                </div>
+                <div class="mode-row">
+                  <label class="mode-option">
+                    <input type="radio" name="interaction-mode" value="hedbanz">
+                    <span class="mode-icon hedbanz-icon" aria-hidden="true">?</span>
+                    <span><strong>额头猜词</strong><small>2 人以上 · 二元问答</small></span>
+                  </label>
+                  <button class="rule-help" type="button" data-rules="hedbanz" aria-label="额头猜词规则说明" aria-haspopup="dialog">?</button>
+                </div>
               </fieldset>
 
               <fieldset class="settings-group">
                 <legend>游戏设置</legend>
+                <div class="setting-row">
+                  <span>题材</span>
+                  <button type="button" id="choose-topics" class="button" aria-haspopup="dialog">全部题材</button>
+                </div>
+                <label class="setting-row">难度
+                  <select id="difficulty">
+                    <option value="hard">高 · 不限范围</option>
+                    <option value="easy">低 · 前 12 词</option>
+                  </select>
+                </label>
                 <label class="setting-row" for="player-count">
                   <span>玩家人数</span>
-                  <input id="player-count" type="number" min="4" max="24" step="1" value="6" required>
+                  <input id="player-count" type="number" min="4" max="24" step="1" value="6" required aria-describedby="player-count-error">
                 </label>
+                <p id="player-count-error" class="error-message" role="alert" hidden></p>
                 <label id="undercover-count-row" class="setting-row" for="undercover-count">
                   <span>卧底数量</span>
                   <select id="undercover-count"></select>
@@ -83,7 +100,16 @@
 
               <fieldset class="settings-group seat-settings">
                 <legend>玩家设置</legend>
+                <div id="ai-user-options" hidden>
+                  <button id="refresh-ai-users" class="button button-quiet" type="button">刷新 AI 用户和语音连接</button>
+                  <p id="ai-user-note" class="setting-note" role="status"></p>
+                  <label id="asr-row" hidden>本局语音识别（ASR）
+                    <select id="asr-connection"></select>
+                    <span class="setting-note" id="asr-note"></span>
+                  </label>
+                </div>
                 <div id="seat-settings"></div>
+                <p class="setting-note">发言录音会分享给同局玩家并随对局记录导出。无 AI 用户时只播放原声。</p>
                 <p id="seat-login-note" class="setting-note">仅支持联机对战：请先创建或加入房间。</p>
               </fieldset>
             </fieldset>
@@ -102,12 +128,15 @@
               <p id="table-status" class="table-status" role="status"></p>
             </header>
             <p id="control-error" class="error-message board-error" role="alert" hidden></p>
+            <p id="ai-fallback" class="setting-note" role="status" hidden></p>
+            <p id="voice-warning" class="setting-note" role="status" hidden></p>
           </div>
           <div id="table-stage" class="table-stage roster-stage" aria-label="游戏桌">
             <div class="table-rim" aria-hidden="true"></div>
             <div class="table-felt" aria-hidden="true"></div>
             <div class="table-center">
               <span id="table-emblem" class="table-emblem" aria-hidden="true">◉</span>
+              <span id="table-category" hidden></span>
               <strong id="table-phase" aria-live="polite">等待进入联机房间</strong>
               <span id="table-actor" class="table-actor" hidden></span>
               <p id="table-pending" class="table-pending compact-only" tabindex="0" hidden></p>
@@ -120,6 +149,10 @@
           <section class="action-panel" aria-labelledby="action-title">
             <header><h3 id="action-title">玩家操作</h3><span id="action-view"></span></header>
             <p id="action-word" class="action-word compact-only" hidden></p>
+            <div id="voice-playback" hidden>
+              <span id="voice-speaker" class="setting-note" role="status"></span>
+              <audio controls id="voice-player" aria-label="发言语音"></audio>
+            </div>
             <div id="player-actions"></div>
             <p id="action-error" class="error-message" role="alert" hidden></p>
           </section>
@@ -132,6 +165,11 @@
             <strong id="turn-player" aria-live="polite">等待加入房间</strong>
             <p id="turn-note" class="muted"></p>
           </section>
+          <p id="match-result" class="match-result" hidden></p>
+          <section class="match-log" aria-labelledby="history-title">
+            <h3 id="history-title">对局记录</h3>
+            <ol id="history-content" class="history-list" role="log" aria-labelledby="history-title" tabindex="0"></ol>
+          </section>
           <dl id="match-stats" class="match-stats"></dl>
           <section class="scoreboard" aria-labelledby="scores-title">
             <div class="score-heading">
@@ -140,11 +178,6 @@
             </div>
             <ol id="score-list" class="score-list"></ol>
           </section>
-          <p id="match-result" class="match-result" hidden></p>
-          <div class="info-buttons">
-            <button id="open-history" class="button" type="button" aria-haspopup="dialog" aria-controls="history-dialog" disabled>对局记录</button>
-            <button id="open-rules" class="button" type="button" aria-haspopup="dialog" aria-controls="rules-dialog">规则说明</button>
-          </div>
         </aside>
 
         <section id="game-controls" class="panel game-controls" aria-label="对局控制">
@@ -154,23 +187,39 @@
               <button id="restart-game" class="button" type="button" hidden><span aria-hidden="true">↻</span> 再来一局</button>
               <button id="return-setup" class="button" type="button" hidden>返回房间设置</button>
               <button id="export-game" class="button" type="button" disabled><span aria-hidden="true">↓</span> 导出对局记录</button>
+              <button id="import-game" class="button" type="button">播放回放</button>
+              <input id="replay-file" type="file" accept=".json,application/json" hidden>
             </div>
             <span id="room-match-badge" class="muted">仅联机模式 · 请先创建或加入房间</span>
           </div>
         </section>
       </div>
 
-      <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title">
+      <dialog id="replay-dialog" class="history-dialog" aria-labelledby="replay-title">
         <header class="history-heading">
-          <div><h2 id="history-title">对局记录</h2><p id="history-view" class="muted"></p></div>
-          <form method="dialog"><button class="button" type="submit" autofocus>关闭</button></form>
+          <div><h2 id="replay-title">对局回放</h2><p class="muted" id="replay-status" role="status"></p></div>
+          <form method="dialog"><button class="button" type="submit">关闭</button></form>
         </header>
-        <div class="history-tabs" aria-label="记录类型">
-          <button id="speech-tab" class="button" type="button" aria-pressed="true">发言与问答</button>
-          <button id="actions-tab" class="button" type="button" aria-pressed="false">行动历史</button>
-          <button id="results-tab" class="button" type="button" aria-pressed="false">公开结算</button>
+        <div class="history-tabs">
+          <button class="button button-primary" type="button" id="replay-toggle">暂停</button>
+          <button class="button" type="button" id="replay-step">下一步</button>
+          <button class="button" type="button" id="replay-reset">从头播放</button>
         </div>
-        <div id="history-content" class="history-content"></div>
+        <audio controls id="replay-player" aria-label="回放发言" hidden></audio>
+        <div class="history-content"><ol class="history-list" id="replay-actions"></ol></div>
+      </dialog>
+
+      <dialog id="topics-dialog" class="history-dialog" aria-labelledby="topics-title">
+        <header class="history-heading">
+          <h2 id="topics-title">选择题材</h2>
+          <form method="dialog"><button type="submit" class="button">关闭</button></form>
+        </header>
+        <div class="history-content">
+          <label class="topic-option"><input type="checkbox" id="topics-all">全部题材</label>
+          <div id="topics-list"></div>
+          <p id="topics-error" class="error-message" role="alert" hidden></p>
+          <button id="topics-confirm" class="button button-primary" type="button">确认选择</button>
+        </div>
       </dialog>
 
       <dialog id="rules-dialog" class="history-dialog" aria-labelledby="rules-title">

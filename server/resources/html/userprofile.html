@@ -8,84 +8,116 @@
     <link rel="stylesheet" href="../css/manager.css">
     <script type="module" src="../scripts/browser/auth/userprofile.js"></script>
   </head>
-  <body class="manager-login-page">
+  <body class="manager-login-page profile-page">
     <main class="manager-login-card readonly-profile-card">
-      <p class="manager-eyebrow">USER PROFILE</p>
-      <h1>用户资料</h1>
-      <img id="view-avatar" class="view-profile-avatar" alt="用户头像">
-      <div id="edit-avatar" class="edit-avatar" hidden>
-        <label for="edit-avatar-file">更换头像</label>
-        <input id="edit-avatar-file" type="file" accept="image/jpeg,image/png,image/webp">
-      </div>
-      <dl class="readonly-profile">
-        <dt>用户名</dt><dd id="view-username">读取中…</dd>
-        <dt>权限</dt><dd id="view-role"></dd>
-      </dl>
+      <header class="profile-heading">
+        <img id="view-avatar" class="view-profile-avatar" alt="用户头像">
+        <div>
+          <p class="manager-eyebrow">USER PROFILE</p>
+          <h1 id="view-username">读取中…</h1>
+          <span id="view-role"></span>
+        </div>
+        <a class="profile-back" href="/html/manager.html">返回管理</a>
+      </header>
+      <nav id="profile-tabs" class="profile-tabs" role="tablist" aria-label="用户资料" hidden>
+        <button id="basic-tab" type="button" role="tab" aria-controls="basic" aria-selected="true">基本资料</button>
+        <button id="games-tab" type="button" role="tab" aria-controls="games">游戏人格</button>
+        <button id="models-tab" type="button" role="tab" aria-controls="models" hidden>模型连接</button>
+        <button id="voice-tab" type="button" role="tab" aria-controls="voice" hidden>默认语音</button>
+      </nav>
       <dl id="view-profile-details" class="readonly-profile">
         <dt>昵称</dt><dd id="view-nickname"></dd>
         <dt>性别</dt><dd id="view-gender"></dd>
         <dt>个性签名</dt><dd id="view-bio"></dd>
       </dl>
       <form id="edit-profile-form" class="user-profile-editor" hidden>
-        <label for="edit-nickname">昵称</label>
-        <input id="edit-nickname" type="text">
-        <label for="edit-gender">性别</label>
-        <select id="edit-gender" required>
-          <option value="女">女</option>
-          <option value="男">男</option>
-          <option value="其他">其他</option>
-        </select>
-        <label for="edit-bio">个性签名</label>
-        <textarea id="edit-bio" rows="4"></textarea>
-        <button id="save-profile" type="submit">保存资料</button>
-      </form>
-      <section id="model-routes" hidden>
-        <h2>模型连接</h2>
-        <p class="model-help">从上到下尝试，自动跳过不支持的接口。Codex 订阅仅通过 Codex SDK 调用。未登录的订阅不可新增，登录后刷新页面即可。模型填 default 时由 Codex 自动选择。</p>
-        <ol class="connection-list" id="route-list"></ol>
-        <form id="route-form" class="user-profile-editor">
-          <label for="route-provider">服务商</label>
-          <select id="route-provider" required></select>
-          <label for="route-model">模型名</label>
-          <input id="route-model" required maxlength="200" spellcheck="false">
-          <button type="submit">添加模型</button>
-        </form>
-        <p id="route-message" role="status">添加、移除和调整顺序后自动保存。</p>
-      </section>
-      <section id="speech-profile" class="connection-card" hidden>
-        <h2>默认语音</h2>
-        <p class="model-help">在<a href="/html/manager.html#speech-panel">系统设置 → 语音合成</a>管理 API Key。连接失效后，请重新选择或清除默认语音。</p>
-        <form id="voice-form" class="user-profile-editor" hidden>
-          <label for="voice-entry">语音连接</label>
-          <select id="voice-entry" required></select>
-          <div id="voice-fields" hidden>
-            <label for="voice-model">模型名</label>
-            <input id="voice-model" required maxlength="200" spellcheck="false">
-            <div class="search-heading">
-              <label for="voice-id">音色 ID</label>
-              <button class="secondary" type="button" id="voice-load">获取音色</button>
-            </div>
-            <select id="voice-list" aria-label="选择音色" hidden></select>
-            <input id="voice-id" required maxlength="200" placeholder="从列表选择或手动填写" spellcheck="false">
-            <div class="voice-parameters">
-              <label>语速<input id="voice-speed" type="number" step="0.01" required></label>
-              <label><span id="voice-param-label"></span><input id="voice-param" type="number" step="0.01" required></label>
-            </div>
-            <button type="submit">保存默认语音</button>
-            <details>
-              <summary>试听当前设置</summary>
-              <p class="model-help">点击生成后，试听文本会发送给服务商，可能产生费用。无需先保存。</p>
-              <textarea id="voice-text" rows="2" aria-label="试听文本" maxlength="200">你好，很高兴认识你。</textarea>
-              <button type="button" class="secondary" id="voice-preview">生成试听</button>
-              <audio id="voice-audio" controls hidden></audio>
-            </details>
+        <section id="basic" role="tabpanel" aria-labelledby="basic-tab">
+          <div id="edit-avatar" class="edit-avatar" hidden>
+            <label for="edit-avatar-file">更换头像</label>
+            <input id="edit-avatar-file" type="file" accept="image/jpeg,image/png,image/webp">
           </div>
-          <button type="button" class="secondary" id="voice-clear" hidden>清除默认语音</button>
-        </form>
-        <p id="voice-message" role="status"></p>
-      </section>
+          <label for="edit-nickname">昵称</label>
+          <input id="edit-nickname" type="text">
+          <label for="edit-gender">性别</label>
+          <select id="edit-gender" required>
+            <option value="女">女</option>
+            <option value="男">男</option>
+            <option value="其他">其他</option>
+          </select>
+          <label for="edit-bio">个性签名</label>
+          <textarea id="edit-bio" rows="4"></textarea>
+        </section>
+        <section id="games" class="game-profiles" role="tabpanel" aria-labelledby="games-tab" hidden>
+          <h2 id="game-profiles-title">互动派对人格</h2>
+          <p class="model-help">分别描述角色的背景、说话方式和决策习惯。留空时使用昵称、个性签名和默认策略。设定会发给模型，请勿填写隐私或密钥。</p>
+          <fieldset>
+            <legend>谁是卧底</legend>
+            <label for="undercover-persona">人格与策略</label>
+            <textarea id="undercover-persona" rows="3" placeholder="例如，做过侦探，发言简短，投票前仔细比较每个人的描述。"></textarea>
+            <label for="undercover-runtime">Agent SDK</label>
+            <select id="undercover-runtime"></select>
+          </fieldset>
+          <fieldset>
+            <legend>额头猜词</legend>
+            <label for="hedbanz-persona">人格与策略</label>
+            <textarea id="hedbanz-persona" rows="3" placeholder="例如，好奇的博物馆讲解员，喜欢用俏皮的比喻提问，有把握才猜。"></textarea>
+            <label for="hedbanz-runtime">Agent SDK</label>
+            <select id="hedbanz-runtime"></select>
+          </fieldset>
+          <p class="model-help">自动选择按「模型连接」页的顺序尝试。同一连接兼容两个 SDK 时优先 Mastra。指定 SDK 后只使用兼容的连接。</p>
+        </section>
+        <button id="save-profile" type="submit">保存资料和人格</button>
+      </form>
       <p id="view-message" role="status" aria-live="polite"></p>
-      <a href="/html/manager.html">返回管理界面</a>
+      <section id="models" role="tabpanel" aria-labelledby="models-tab" hidden>
+        <section id="model-routes" hidden>
+          <h2>模型连接</h2>
+          <p class="model-help">从上到下尝试，自动跳过不支持的接口。Codex 订阅仅通过 Codex SDK 调用。未登录的订阅不可新增，登录后刷新页面即可。模型填 default 时由 Codex 自动选择。</p>
+          <ol class="connection-list" id="route-list"></ol>
+          <form id="route-form" class="user-profile-editor">
+            <label for="route-provider">服务商</label>
+            <select id="route-provider" required></select>
+            <label for="route-model">模型名</label>
+            <input id="route-model" required maxlength="200" spellcheck="false">
+            <button type="submit">添加模型</button>
+          </form>
+          <p id="route-message" role="status">添加、移除和调整顺序后自动保存。</p>
+        </section>
+      </section>
+      <section id="voice" role="tabpanel" aria-labelledby="voice-tab" hidden>
+        <section id="speech-profile" class="connection-card" hidden>
+          <h2>默认语音</h2>
+          <p class="model-help">在<a href="/html/manager.html#speech-panel">系统设置 → 语音合成</a>管理 API Key。连接失效后，请重新选择或清除默认语音。</p>
+          <form id="voice-form" class="user-profile-editor" hidden>
+            <label for="voice-entry">语音连接</label>
+            <select id="voice-entry" required></select>
+            <div id="voice-fields" hidden>
+              <label for="voice-model">模型名</label>
+              <input id="voice-model" required maxlength="200" spellcheck="false">
+              <label for="voice-list">音色</label>
+              <select id="voice-list"></select>
+              <span id="voice-list-status" class="model-help" role="status" hidden></span>
+              <label id="voice-custom" hidden>音色 ID
+                <input id="voice-id" required maxlength="200" placeholder="手动填写音色 ID" spellcheck="false">
+              </label>
+              <div class="voice-parameters">
+                <label>语速<input id="voice-speed" type="number" step="0.01" required></label>
+                <label><span id="voice-param-label"></span><input id="voice-param" type="number" step="0.01" required></label>
+              </div>
+              <button type="submit">保存默认语音</button>
+              <details>
+                <summary>试听当前设置</summary>
+                <p class="model-help">点击生成后，试听文本会发送给服务商，可能产生费用。无需先保存。</p>
+                <textarea id="voice-text" rows="2" aria-label="试听文本" maxlength="200">你好，很高兴认识你。</textarea>
+                <button type="button" class="secondary" id="voice-preview">生成试听</button>
+                <audio id="voice-audio" controls hidden></audio>
+              </details>
+            </div>
+            <button type="button" class="secondary" id="voice-clear" hidden>清除默认语音</button>
+          </form>
+          <p id="voice-message" role="status"></p>
+        </section>
+      </section>
     </main>
   </body>
 </html>

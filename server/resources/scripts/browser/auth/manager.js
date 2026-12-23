@@ -210,10 +210,12 @@ async function loadModels() {
   const { bindModelAdmin } = await import('../model_admin/model_admin.js');
   const { bindSearchAdmin } = await import('../model_admin/search_admin.js');
   const { bindSpeechAdmin } = await import('../model_admin/speech_admin.js');
+  const { bindASRAdmin } = await import('../model_admin/asr_admin.js');
   bindModelAdmin();
   bindSearchAdmin();
   bindSpeechAdmin();
-  for (const panel of ['models-panel', 'search-panel', 'speech-panel']) {
+  bindASRAdmin();
+  for (const panel of ['models-panel', 'search-panel', 'speech-panel', 'asr-panel']) {
     const tab = document.querySelector('[data-panel="' + panel + '"]');
     tab.hidden = false;
     if (location.hash === '#' + panel) tab.click();

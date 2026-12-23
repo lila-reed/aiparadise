@@ -19,7 +19,7 @@ const ID = /^[1-9]\d*$/;
 /** 可注入的语音服务，便于离线验证路由和脱敏行为。 */
 export interface SpeechService {
   listSpeechVoices(provider: SpeechProvider, apiKey: string): Promise<Array<{ id: string; name: string }>>;
-  previewSpeech(provider: SpeechProvider, apiKey: string, config: SpeechConfig, text: string): Promise<Buffer>;
+  previewSpeech(provider: SpeechProvider, apiKey: string, config: SpeechConfig, text: string, signal?: AbortSignal): Promise<Buffer>;
 }
 
 /** AI Agent 的语音默认参数。 */
@@ -150,6 +150,36 @@ export class SpeechAdmin {
 
   constructor(private readonly service: SpeechService = { listSpeechVoices, previewSpeech },
     private readonly design = createQwenVoiceDesign) {}
+
+  /** 是否有有效语音设置的 AI 角色。 */
+  hasGameVoice(userId: number): boolean {
+    const db = getSqliteManager();
+    if (db.findUserById(userId)?.role !== EUserRole.AIAgent) return false;
+    const store = db.extension<ReturnType<typeof createSpeechStore>>(EXTENSION);
+    const config = store.readConfig(userId);
+    if (!config) return false;
+    const entry = store.findEntry(config.entryId);
+    return !!entry && this.validConfig(entry.provider, config) && !!this.readKey(entry);
+  }
+
+  /** 按 AI 用户当前配置合成语音，统一屏蔽上游错误内容。 */
+  async synthesizeGameVoice(userId: number, text: string, signal: AbortSignal): Promise<Buffer> {
+    try {
+      signal.throwIfAborted();
+      const db = getSqliteManager();
+      if (db.findUserById(userId)?.role !== EUserRole.AIAgent) throw new Error('voice unavailable');
+      const store = db.extension<ReturnType<typeof createSpeechStore>>(EXTENSION);
+      const config = store.readConfig(userId);
+      const entry = config && store.findEntry(config.entryId);
+      const apiKey = entry && this.readKey(entry);
+      if (!config || !entry || !apiKey || !this.validConfig(entry.provider, config)) throw new Error('voice unavailable');
+      const audio = await this.service.previewSpeech(entry.provider, apiKey, config, text, signal);
+      signal.throwIfAborted();
+      return audio;
+    } catch {
+      throw new Error('Speech synthesis failed');
+    }
+  }
 
   /** 处理 speech 资源，保持密钥和上游错误不出现在响应或日志中。 */
   async handle(method: string | undefined, resource: string, id: string | undefined, body: unknown, adminId: number): Promise<HTTPResponse> {
@@ -301,4 +331,14 @@ export class SpeechAdmin {
     return unsupported === undefined && config.speed >= speed[0] && config.speed <= speed[1] &&
       (value === undefined || (value >= range[0] && value <= range[1]));
   }
+}
+
+/** 游戏语音入口：检查指定 AI 角色是否配置了有效语音连接。 */
+export function hasGameVoice(userId: number): boolean {
+  return new SpeechAdmin().hasGameVoice(userId);
+}
+
+/** 游戏语音入口：按 AI 角色当前语音配置合成 MP3 音频。 */
+export function synthesizeGameVoice(userId: number, text: string, signal: AbortSignal): Promise<Buffer> {
+  return new SpeechAdmin().synthesizeGameVoice(userId, text, signal);
 }

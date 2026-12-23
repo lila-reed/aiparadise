@@ -104,6 +104,8 @@ const ROUND_TWO_MIN_CANDIDATES = 2;
  * @property {string|null} category 词组分类（终局揭示）。
  * @property {UndercoverRoleValue|null} winner 终局获胜阵营。
  * @property {string[]} winnerIds 终局获胜玩家列表。
+ * @property {import("../interaction_rules.js").InteractionSpeech[]} socialHistory 公开点评与感言。
+ * @property {string|null} socialSpeakerId 当前社交发言者。
  */
 
 /**
@@ -115,12 +117,14 @@ export class UndercoverGame extends InteractionGame {
    * @param {object} [options] 开局配置。
    * @param {readonly string[]} [options.playerIds] 按座位顺序排列的玩家标识。
    * @param {number} [options.undercoverCount] 卧底数量（占总人数 15%–35%）。
+   * @param {boolean} [options.socialRounds=false] 是否启用终局感言。
    * @param {readonly UndercoverWordEntry[]} [options.wordBank] 词库数据，可通过 loadWordBank() 从 JSON 载入。
    * @param {() => number} [options.random] 开局抽词和分配身份的随机源。
    */
   constructor({
     playerIds = createInteractionPlayerIds(UNDERCOVER_DEFAULT_PLAYERS),
     undercoverCount,
+    socialRounds = false,
     wordBank,
     random = Math.random,
   } = {}) {
@@ -133,8 +137,8 @@ export class UndercoverGame extends InteractionGame {
       playerIds,
       minPlayers: UNDERCOVER_MIN_PLAYERS,
       random,
-      createRules: (ids) => new UndercoverRules(ids, /** @type {number} */ (resolvedUndercoverCount), validatedWordBank),
-      options: { undercoverCount: resolvedUndercoverCount },
+      createRules: (ids) => new UndercoverRules(ids, /** @type {number} */ (resolvedUndercoverCount), validatedWordBank, socialRounds),
+      options: { undercoverCount: resolvedUndercoverCount, socialRounds },
     });
   }
 
@@ -206,16 +210,22 @@ class UndercoverRules {
   #settlements = new Map();
   /** @type {UndercoverRoleValue|null} 获胜阵营。 */
   #winner = null;
+  /** @type {boolean} */
+  #socialRounds;
+  /** 社交发言也按座次排队，所有座位都能参与。 */
+  #social = new InteractionDiscussion();
 
   /**
    * @param {readonly string[]} ids 已验证的座位。
    * @param {number} undercoverCount 卧底数量。
    * @param {UndercoverWordEntry[]|null} wordBank 已校验的词库。
+   * @param {boolean} socialRounds 是否安排感言，旧回放默认跳过。
    */
-  constructor(ids, undercoverCount, wordBank) {
+  constructor(ids, undercoverCount, wordBank, socialRounds = false) {
     this.#ids = ids;
     this.#undercoverCount = undercoverCount;
     this.#wordBank = wordBank;
+    this.#socialRounds = socialRounds === true;
     this.#alive = new Set(ids);
   }
 
@@ -272,7 +282,7 @@ class UndercoverRules {
    * @returns {UndercoverState} 状态快照。
    */
   getState(playerId) {
-    const finished = this.#phase === UndercoverPhase.Finished;
+    const finished = this.#phase === UndercoverPhase.Finished || this.#phase === UndercoverPhase.Reflection;
     return {
       phase: this.#phase,
       round: this.#round,
@@ -289,6 +299,8 @@ class UndercoverRules {
       category: finished ? this.#category : null,
       winner: this.#winner,
       winnerIds: finished ? this.#ids.filter((id) => this.#settlements.get(id)?.won) : [],
+      socialHistory: this.#social.getHistory(playerId),
+      socialSpeakerId: this.#social.publicSpeakerId,
     };
   }
 
@@ -308,7 +320,7 @@ class UndercoverRules {
    * @returns {InteractionSpeech[]} 可见的发言历史。
    */
   getSpeechHistory(playerId) {
-    return this.#discussion.getHistory(playerId);
+    return [...this.#discussion.getHistory(playerId), ...this.#social.getHistory(playerId)];
   }
 
   /**
@@ -324,6 +336,7 @@ class UndercoverRules {
    * @returns {UndercoverRequest|null} 待处理的决策请求。
    */
   getRequest(playerId) {
+    if (this.#phase === UndercoverPhase.Reflection) return this.#social.getRequest(playerId);
     const speech = this.#discussion.getRequest(playerId);
     if (speech !== null) {
       return speech;
@@ -357,6 +370,11 @@ class UndercoverRules {
       throw new Error("当前没有有效的谁是卧底决策请求。");
     }
     if (request.type === INTERACTION_SPEAK) {
+      if (this.#phase === UndercoverPhase.Reflection) {
+        this.#social.speak(playerId, value);
+        if (this.#social.speakerId === null) this.#phase = UndercoverPhase.Finished;
+        return { type, value };
+      }
       this.#discussion.speak(playerId, value);
       if (this.#discussion.speakerId === null) {
         this.#beginVote();
@@ -510,7 +528,12 @@ class UndercoverRules {
    */
   #finish(winner, scoreForPlayer) {
     this.#winner = winner;
-    this.#phase = UndercoverPhase.Finished;
+    if (this.#socialRounds) {
+      this.#phase = UndercoverPhase.Reflection;
+      this.#social.begin("reflection", this.#round, this.#phase, this.#ids, null, false, {});
+    } else {
+      this.#phase = UndercoverPhase.Finished;
+    }
     this.#ballot = null;
     for (const id of this.#ids) {
       this.#settlements.set(id, scoreForPlayer(id));

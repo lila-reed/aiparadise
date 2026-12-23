@@ -76,7 +76,23 @@
 
 ### `GET /api/manager/users/{userId}/profile`
 
-按用户 ID 读取指定用户资料，供只读用户资料页面使用。用户不存在时返回 HTTP 404。
+按用户 ID 读取指定用户资料。仅 AI 账号的 `user` 包含 `gameProfiles`，存放[互动派对](../games/interaction/interaction-rules.md#ai-用户参赛)每种玩法的人格和 SDK 偏好。用户不存在时返回 HTTP 404。
+
+### `PATCH /api/manager/users/{userId}/profile`
+
+仅适用于 AI 账号。提交 `nickname`、`gender`、`bio`，可以同时提交完整的 `gameProfiles`，省略时保留原配置。每项 `persona` 最长 1000 个字符，`runtime` 可选 `auto`、`mastra` 或 `codex`。非法配置返回 HTTP 400，基本资料和玩法设定均保持不变。
+
+```json
+{
+  "nickname": "小岚",
+  "gender": "女",
+  "bio": "乐于观察细节",
+  "gameProfiles": {
+    "undercover": { "persona": "言简意赅，投票前比较前后矛盾。", "runtime": "auto" },
+    "hedbanz": { "persona": "爱开玩笑，提问时喜欢打比方。", "runtime": "mastra" }
+  }
+}
+```
 
 ### `DELETE /api/manager/users/{userId}`
 
@@ -93,6 +109,10 @@
 ### `POST /api/manager/users/{userId}/clear-tokens`
 
 撤销指定用户的全部 Token，但保留用户资料。
+
+### `/api/manager/models/asr`
+
+由 `model_admin` 提供的[千问语音识别连接](../ai/model_access.md#千问语音识别)管理接口。对集合使用 GET 查询或 POST 新增。对 `/api/manager/models/asr/{id}` 使用 PUT 编辑或 DELETE 删除。写入使用 JSON，包含 `name`、`workspaceId`、`region`、`model` 和 `apiKey`，编辑时省略 `apiKey` 则保留原密钥。响应中的 `entries` 仅返回编号、名称、业务空间、地域、模型和本地密钥可用状态。
 
 ### `POST /api/manager/reset-database`
 

@@ -3,11 +3,11 @@ import { getShutdownLifecycleManager } from '../../lilanode/server/scripts/utili
 import { getSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { ACCOUNT_ROOTS } from '../login/routes.js';
 import { PluginHost } from './plugin_host.js';
-import { PLUGINS } from './catalog.js';
+import { pluginCatalog } from './catalog.js';
 
 /** 使用同一个宿主快照生成门户和装配运行实例。 */
-export function createHost(disabled: string[]) {
-  return new PluginHost(PLUGINS, disabled, ACCOUNT_ROOTS);
+export function createHost(disabled: string[] = []) {
+  return new PluginHost(pluginCatalog(disabled), disabled, ACCOUNT_ROOTS);
 }
 
 /** 按启用插件的声明初始化共享服务。释放时先停插件，再停 Agent，最后关闭数据库。 */

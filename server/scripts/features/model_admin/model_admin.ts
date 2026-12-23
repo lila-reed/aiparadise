@@ -14,10 +14,11 @@ import { SEARCH_ENTRIES, SEARCH_ENTRY, changeSearchEntry, searchEntries, SEARCH_
 import { ModelProbe, ModelProbeRequestError } from './model_probe.js';
 import { subscriptionRemovals } from './subscription_removals.js';
 import { SpeechAdmin, SPEECH_KEY_PROVIDERS } from './speech_admin.js';
+import { ASRAdmin, ASR_INTERNAL_KEY_PROVIDER } from './asr_admin.js';
 
 export const MODEL_ADMIN_ROOT = MODEL_ADMIN.root;
 const INTERNAL_KEY_PROVIDERS = new Set([SEARCH_ENTRIES, SEARCH_PROBES, 'internal:search-settings', 'internal:glm-search-key',
-  ...Object.values(SPEECH_KEY_PROVIDERS)]);
+  ...Object.values(SPEECH_KEY_PROVIDERS), ASR_INTERNAL_KEY_PROVIDER]);
 const SPEECH_RESOURCES = new Set<string>([MODEL_ADMIN.speech, MODEL_ADMIN.speechUsers, MODEL_ADMIN.speechVoices,
   MODEL_ADMIN.speechPreview, MODEL_ADMIN.voiceDesign, MODEL_ADMIN.voiceClone]);
 const BODY_LIMIT = 64 * 1024;
@@ -65,6 +66,7 @@ export class ModelAdmin {
   private readonly pending = new Map<string, PendingAccount>();
   private readonly probes: ModelProbe;
   private readonly speech: SpeechAdmin;
+  private readonly asr = new ASRAdmin();
 
   /** 设备管理器允许离线测试替换。 */
   constructor(private readonly catalog: LLMConfig, private readonly devices = new DeviceLoginManager(),
@@ -128,6 +130,10 @@ export class ModelAdmin {
         if (current?.user_id !== adminId || current.role !== EUserRole.SuperAdministrator) return reply(403, { error: '登录已失效' });
       }
       if (SPEECH_RESOURCES.has(resource)) return await this.speech.handle(method, resource, id, body, adminId);
+      if (resource === MODEL_ADMIN.asr) {
+        const result = this.asr.handle(method, id, body, adminId);
+        return reply(result.status, result.data);
+      }
       if (!path && method === 'GET') return reply(200, {
         supportsLocalSubscriptionRemoval: true,
         providers: await this.providers(),

@@ -1,5 +1,6 @@
 import { InteractionGameInput, InteractionGameOutput } from "./interaction_game_ports.js";
 import { copyInteractionData } from "./interaction_rules.js";
+import { INTERACTION_AUDIO, validateInteractionAudio } from "./interaction_audio.js";
 
 /** 当前回放格式版本。 */
 const REPLAY_VERSION = 1;
@@ -14,7 +15,8 @@ const REPLAY_ACTION_TYPE = Object.freeze({ Setup: "setup", Decision: "decision" 
 
 /**
  * @typedef {{ type: "setup", setup: Record<string, unknown> }
- *   | { type: "decision", playerId: string, requestId: string, decision: InteractionDecision }} InteractionAction 回放的开局与决策记录。
+ *   | { type: "decision", playerId: string, requestId: string, decision: InteractionDecision,
+ *       audio?: { mimeType: 'audio/wav'|'audio/mpeg', data: string } }} InteractionAction 回放的开局与决策记录。
  */
 
 /**
@@ -58,6 +60,10 @@ export class InteractionGame {
   #actions = [];
   /** @type {InteractionAction[]|null} 待播放的回放操作，实时对局为 null。 */
   #replay = null;
+  /** @type {{ mimeType: string, data: string }|null} 最近一步回放动作的音频副本。 */
+  #lastReplayAudio = null;
+  /** @type {number} 本局已保存音频的解码字节数。 */
+  #audioBytes = 0;
   /** @type {(InteractionState & InteractionStateMetadata)|null} 服务器推送的最新座位快照。 */
   #networkState = null;
   /** 防止随机源回调在开局期间重入。 */
@@ -196,7 +202,7 @@ export class InteractionGame {
     }
     const playerId = this.#resolvePlayer(targetPlayer);
     return output._attach(
-      (decision, requestId) => this.submitDecision(playerId, decision, requestId),
+      (decision, requestId, audio) => this.submitDecision(playerId, decision, requestId, audio),
       () => copyInteractionData(this.#rules.getSpeechHistory(playerId)),
       () => copyInteractionData(this.#rules.getVisibleActionHistory(playerId)),
     );
@@ -207,10 +213,16 @@ export class InteractionGame {
    * @param {string|number} targetPlayer 玩家标识或从 0 开始的座位。
    * @param {InteractionDecision} decision 决策类型及内容。
    * @param {string} [requestId] 异步决策对应的请求标识。
+   * @param {{mimeType: 'audio/wav'|'audio/mpeg', data: string}} [audio] 可选的语音片段。
    */
-  submitDecision(targetPlayer, decision, requestId) {
+  submitDecision(targetPlayer, decision, requestId, audio) {
     this.#requireLive();
-    this.#applyDecision(this.#resolvePlayer(targetPlayer), decision, requestId);
+    this.#applyDecision(this.#resolvePlayer(targetPlayer), decision, requestId, audio);
+  }
+
+  /** 返回最近一步回放动作的音频副本。 */
+  getLastReplayAudio() {
+    return this.#lastReplayAudio === null ? null : { ...this.#lastReplayAudio };
   }
 
   /** @returns {InteractionReplayDataset} 可 JSON 序列化的裁判回放。由对局管理方保管。 */
@@ -241,6 +253,18 @@ export class InteractionGame {
     if (dataset.gameId !== game.#gameId) {
       throw new TypeError("回放玩法与目标游戏不匹配。");
     }
+    let totalAudioBytes = 0;
+    for (const action of dataset.actions) {
+      if (action?.audio === undefined) continue;
+      if (action?.type !== REPLAY_ACTION_TYPE.Decision
+        || !["speak", "ask_question", "answer_question"].includes(action.decision?.type)) {
+        throw new TypeError("互动回放音频只能附加到发言、提问或回答决策。");
+      }
+      totalAudioBytes += validateInteractionAudio(action.audio).byteLength;
+      if (totalAudioBytes > INTERACTION_AUDIO.maxMatchBytes) {
+        throw new RangeError("互动回放总音频大小超出限制。");
+      }
+    }
     game.#replay = copyInteractionData(dataset.actions);
     return game;
   }
@@ -254,12 +278,13 @@ export class InteractionGame {
       return false;
     }
     const action = this.#replay[this.#actions.length];
+    this.#lastReplayAudio = null;
     if (action?.type === REPLAY_ACTION_TYPE.Setup) {
       this.#applySetup(action.setup);
     } else if (action?.type === REPLAY_ACTION_TYPE.Decision
       && typeof action.playerId === "string"
       && typeof action.requestId === "string") {
-      this.#applyDecision(this.#resolvePlayer(action.playerId), action.decision, action.requestId);
+      this.#applyDecision(this.#resolvePlayer(action.playerId), action.decision, action.requestId, action.audio);
     } else {
       throw new TypeError("无效的互动社交回放操作。");
     }
@@ -305,12 +330,28 @@ export class InteractionGame {
    * @param {InteractionDecision} decision 待应用的决策。
    * @param {string} [requestId] 如已绑定，必须匹配当前请求。
    */
-  #applyDecision(playerId, decision, requestId) {
+  #applyDecision(playerId, decision, requestId, audio) {
     const request = this.#rules.getRequest(playerId);
     if (request === null || request.type !== decision?.type || (requestId !== undefined && requestId !== request.id)) {
       throw new Error("玩家没有对应的当前决策请求。");
     }
+    let acceptedAudio;
+    if (audio !== undefined) {
+      if (!["speak", "ask_question", "answer_question"].includes(decision.type)) {
+        throw new TypeError("互动语音只能附加到发言、提问或回答决策。");
+      }
+      acceptedAudio = validateInteractionAudio(audio);
+      if (this.#audioBytes + acceptedAudio.byteLength > INTERACTION_AUDIO.maxMatchBytes) {
+        throw new RangeError("互动回放总音频大小超出限制。");
+      }
+    }
     const accepted = this.#rules.applyDecision(playerId, decision);
-    this.#actions.push({ type: REPLAY_ACTION_TYPE.Decision, playerId, requestId: request.id, decision: accepted });
+    const action = { type: REPLAY_ACTION_TYPE.Decision, playerId, requestId: request.id, decision: accepted };
+    if (acceptedAudio !== undefined) {
+      action.audio = { mimeType: acceptedAudio.mimeType, data: acceptedAudio.data };
+      this.#audioBytes += acceptedAudio.byteLength;
+      if (this.isReplay) this.#lastReplayAudio = { mimeType: acceptedAudio.mimeType, data: acceptedAudio.data };
+    }
+    this.#actions.push(action);
   }
 }

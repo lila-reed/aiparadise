@@ -15,6 +15,7 @@
       <button class="manager-tab" data-panel="models-panel" hidden type="button">模型连接</button>
       <button class="manager-tab" data-panel="search-panel" hidden type="button">网络搜索</button>
       <button class="manager-tab" data-panel="speech-panel" hidden type="button">语音合成</button>
+      <button class="manager-tab" data-panel="asr-panel" hidden type="button">语音识别</button>
       <button class="manager-tab" data-panel="system-panel" type="button">系统操作</button>
     </aside>
     <main class="manager-main">
@@ -113,6 +114,28 @@
             </form>
           </div>
         </dialog>
+      </section>
+      <section id="asr-panel" class="manager-panel" hidden>
+        <h2>语音识别 · Qwen ASR</h2>
+        <p class="model-help">每条连接对应一个百炼 API Key。房主可以按名称和模型选择本局的连接。含 AI 用户的对局会将玩家录音发给百炼转写，可能产生费用。</p>
+        <article class="connection-card">
+          <h3>识别连接</h3>
+          <ul id="asr-list" class="connection-list"></ul>
+        </article>
+        <form id="asr-settings" class="connection-card" autocomplete="off">
+          <h3 id="asr-title">添加连接</h3>
+          <p class="model-help">地域、业务空间和密钥需要对应。密钥保存后无法查看，请避免在连接名称中填写敏感信息。</p>
+          <div class="connection-fields">
+            <label>连接名称<input id="asr-name" required maxlength="64" placeholder="例如，派对语音"></label>
+            <label>模型<select id="asr-model" required></select></label>
+            <label>地域<select id="asr-region" required></select></label>
+            <label>业务空间 ID<input id="asr-workspace" required maxlength="63" placeholder="例如，ws-xxxx" spellcheck="false"></label>
+            <label>API Key<input id="asr-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
+            <button class="user-action-button" type="submit" id="asr-submit">添加连接</button>
+            <button class="user-action-button secondary" type="button" id="asr-cancel" hidden>取消</button>
+          </div>
+        </form>
+        <p id="asr-message" role="status"></p>
       </section>
       <section id="search-panel" class="manager-panel" hidden>
         <h2>网络搜索</h2>

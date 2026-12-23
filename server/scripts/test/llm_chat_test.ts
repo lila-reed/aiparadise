@@ -41,7 +41,7 @@ interface ModelRequest {
   /** 请求采样温度。 */
   temperature?: number;
   /** 请求输出上限。 */
-  max_tokens?: number;
+  max_completion_tokens?: number;
 }
 
 test('AI 用户驱动聊天，按密钥和模型路由切换并保留回复来源与历史分支', async () => {
@@ -144,7 +144,8 @@ test('AI 用户驱动聊天，按密钥和模型路由切换并保留回复来�
     assert.equal(reply.aiName, ai.nickname);
     assert.deepEqual(requests.at(-1)?.messages.map(({ content }) => content), [TEST.prompt, 'question']);
     assert.equal(requests.at(-1)?.temperature, settings.temperature);
-    assert.equal(requests.at(-1)?.max_tokens, settings.maxOutputTokens);
+    assert.equal(requests.at(-1)?.max_completion_tokens, settings.maxOutputTokens);
+    assert.equal(Object.hasOwn(requests.at(-1)!, 'max_tokens'), false);
 
     const followup = await resultChat(await call(id, { action: LLM_CHAT_API.send, parentId: reply.id, content: 'follow-up', settings }));
     const secondReply = followup.messages.at(-1)!;

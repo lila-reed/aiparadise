@@ -2,7 +2,6 @@ import { INTERACTION_EVENT } from "../../../common/games/interaction/interaction
 import { INTERACTION_SPEAK } from "../../../common/games/interaction/interaction_rules.js";
 import {
   getAllowedUndercoverCounts,
-  UndercoverDecisionType,
   UndercoverPhase,
 } from "../../../common/games/interaction/undercover/index.js";
 import {
@@ -12,11 +11,15 @@ import {
 } from "../../../common/games/interaction/hedbanz/index.js";
 import { collapseGameControls } from "../game_compact_panels.js";
 import { avatar, button, byId, element } from "./interaction_dom.js";
+import { InteractionVoice } from "./interaction_voice.js";
+import { mountRecorder } from "./interaction_recorder.js";
+import { bindReplay } from "./interaction_replay.js";
+import { historyRows, renderHistory } from "./interaction_history.js";
 import {
   HEDBANZ_STATUS_LABEL,
-  HISTORY_TAB,
   MODE,
   MODES,
+  maxPlayers,
   REQUEST_LABEL,
   SEAT_TYPE,
   UNDERCOVER_ROLE_LABEL,
@@ -38,14 +41,15 @@ export class InteractionPageOutput {
   #online;
   /** @type {import("./interaction_input.js").InteractionPageInput} 输入控制器（用于渲染房间加入/操作输入控件）。 */
   #inputController;
-  /** @type {{ matchId: string, mode: string, game: object, input: object, registration: { cancel: () => void }, canExport: boolean }|null} 当前绑定的联机对局镜像与 Input 端口。 */
+  /** @type {{ matchId: string, mode: string, game: object, input: object, registration: { cancel: () => void }, canExport: boolean, aiFallback?: { seat: string, count: number } }|null} 当前绑定的联机对局镜像与 Input 端口。 */
   #matchView = null;
   /** @type {Map<string, number>} 已入座或待入座的最新玩家累计积分。 */
   #lastDataset = null;
-  /** 对局记录弹窗当前分页。 */
-  #historyTab = HISTORY_TAB.Speech;
   /** 已挂载的操作请求，用于保留联机刷新前的输入、选择和焦点。 */
   #renderedDecision = null;
+  #voice;
+  #recorder;
+  #voiceClips = [];
   /** 静态规则配置缓存。 */
   #ruleGuides = null;
   #ruleGuideRequest = null;
@@ -57,24 +61,16 @@ export class InteractionPageOutput {
   constructor(online, inputController) {
     this.#online = online;
     this.#inputController = inputController;
+    this.#voice = new InteractionVoice(online);
   }
 
   /** 绑定弹窗按钮与规则说明事件，并订阅服务端推送。 */
   initialize() {
+    bindReplay(error => this.showControlError(error));
+    window.addEventListener("pagehide", () => this.#clearMatch());
     this.#online.subscribe((event) => this.handleServerEvent(event));
-    byId("open-history").addEventListener("click", () => {
-      this.#historyTab = HISTORY_TAB.Speech;
-      this.#renderHistoryDialog();
-      byId("history-dialog").showModal();
-    });
-    byId("open-rules").addEventListener("click", () => {
-      void this.#openRulesDialog();
-    });
-    for (const tab of Object.values(HISTORY_TAB)) {
-      byId(`${tab}-tab`).addEventListener("click", () => {
-        this.#historyTab = tab;
-        this.#renderHistoryDialog();
-      });
+    for (const trigger of document.querySelectorAll("[data-rules]")) {
+      trigger.addEventListener("click", () => void this.#openRulesDialog(trigger.dataset.rules));
     }
     this.render();
     void this.#loadRuleGuides().catch(() => {});
@@ -83,6 +79,7 @@ export class InteractionPageOutput {
   /** 处理后端发来的全部联机事件并刷新页面视图。 */
   handleServerEvent(event) {
     switch (event.type) {
+      case INTERACTION_EVENT.AIUsers:
       case INTERACTION_EVENT.Lobby:
         this.render();
         break;
@@ -97,8 +94,14 @@ export class InteractionPageOutput {
         break;
       case INTERACTION_EVENT.State:
         this.#applyBackendState(event);
+        this.#voiceClips = event.voiceClips ?? [];
+        byId("voice-warning").hidden = !event.voiceWarning;
+        byId("voice-warning").textContent = event.voiceWarning ?? "";
         this.showActionError(null);
         this.render();
+        break;
+      case INTERACTION_EVENT.Voice:
+        this.#voice.receive(event);
         break;
       case INTERACTION_EVENT.Replay:
         this.#downloadReplay(event.dataset, this.#online.room?.settings?.mode ?? MODE.Undercover);
@@ -116,6 +119,7 @@ export class InteractionPageOutput {
         this.render();
         break;
       case INTERACTION_EVENT.Error:
+        this.#recorder?.retry();
         if (this.#matchView && !this.#online.room?.finished) {
           this.showActionError(event.message);
         } else {
@@ -161,24 +165,32 @@ export class InteractionPageOutput {
 
     this.#renderLobby(room, lobby);
     this.#renderSettings(settings, room);
+    const fallback = this.#matchView?.aiFallback;
+    const notice = byId("ai-fallback");
+    notice.hidden = !fallback;
+    notice.textContent = fallback
+      ? `本局普通 Bot 已代行 ${fallback.count} 次，最近一次为 ${seats.get(fallback.seat)?.displayName}。AI 未返回有效操作或已达本局调用上限。`
+      : "";
     this.#renderIdentity(mode, state, seats, room);
     this.#renderTable(mode, settings, state, seats, room);
     this.#renderActions(mode, state, seats, room);
     this.#renderInfoPanel(mode, settings, state, seats, room);
     this.#renderControls(room, state);
-    if (byId("history-dialog").open) {
-      this.#renderHistoryDialog();
-    }
+    const rows = historyRows(state, id => seats.get(id)?.displayName ?? id, this.#voiceClips);
+    renderHistory(rows, id => {
+      try { this.#voice.replay(id); } catch (error) { this.showActionError(error); }
+    });
   }
 
   /** 接收后端推送的单座位状态快照并更新 `InteractionGameInput` 视图端口。 */
   #applyBackendState(message) {
     const room = this.#online.room;
     if (!room) return;
-    const { matchId, state, canExport } = message;
+    const { matchId, state, canExport, aiFallback } = message;
     if (this.#matchView?.matchId === matchId) {
       this.#matchView.game.applyNetworkState(state);
       this.#matchView.canExport = Boolean(canExport);
+      this.#matchView.aiFallback = aiFallback;
       return;
     }
     this.#clearMatch();
@@ -190,12 +202,20 @@ export class InteractionPageOutput {
     const input = new Input();
     const registration = game.registerInput(input, room.seat);
     this.#inputController.bindMatchOutput(mode, matchId);
-    this.#matchView = { matchId, mode, game, input, registration, canExport: Boolean(canExport) };
+    this.#matchView = { matchId, mode, game, input, registration, canExport: Boolean(canExport), aiFallback };
     collapseGameControls();
   }
 
   /** 清理当前联机镜像和 Input/Output 绑定。 */
   #clearMatch() {
+    this.#recorder?.dispose();
+    this.#recorder = null;
+    this.#renderedDecision = null;
+    this.#voice.reset();
+    this.#voiceClips = [];
+    byId("voice-warning").hidden = true;
+    byId("history-content").replaceChildren();
+    byId("topics-dialog").close();
     this.#matchView?.registration.cancel();
     this.#matchView = null;
     this.#inputController.clearMatchOutput();
@@ -208,7 +228,8 @@ export class InteractionPageOutput {
         seat.id,
         {
           ...seat,
-          displayName: seat.name || (seat.type === SEAT_TYPE.Bot ? `${seat.label} (Bot)` : seat.label),
+          displayName: seat.type === SEAT_TYPE.AI ? `${seat.name} (AI)`
+            : seat.name || (seat.type === SEAT_TYPE.Bot ? `${seat.label} (Bot)` : seat.label),
           isSelf: seat.id === room.seat,
         },
       ]));
@@ -218,8 +239,10 @@ export class InteractionPageOutput {
       const id = `player-${index + 1}`;
       const label = `${index + 1} 号座`;
       const type = settings.types[index];
-      const displayName = index === 0 ? "1 号座 (房主)" : type === SEAT_TYPE.Bot ? `${label} (Bot)` : label;
-      return [id, { id, index, label, type, occupied: false, name: null, avatarPath: null, displayName, isSelf: false }];
+      const ai = this.#online.aiUsers.find(user => user.id === settings.aiUserIds?.[index]);
+      const displayName = type === SEAT_TYPE.AI ? `${ai?.name ?? label} (AI)`
+        : index === 0 ? "1 号座 (房主)" : type === SEAT_TYPE.Bot ? `${label} (Bot)` : label;
+      return [id, { id, index, label, type, occupied: false, name: ai?.name, avatarPath: ai?.avatarPath, displayName, isSelf: false }];
     }));
   }
 
@@ -260,7 +283,8 @@ export class InteractionPageOutput {
       const title = element("strong", "", `${entry.hostName}的房间`);
       const modeTitle = MODES[entry.mode]?.title ?? entry.mode;
       const roomStatus = entry.finished ? "已结束" : entry.playing ? "对局中" : "等待加入";
-      const detail = element("span", "", `${modeTitle} · ${entry.playerCount}人局 · ${entry.onlinePlayers}/${entry.players} 在线 · ${entry.players}/${entry.humanSeats} 席 · ${roomStatus}`);
+      const aiNote = entry.aiPlayers ? ` · 含 ${entry.aiPlayers} 名 AI 用户` : "";
+      const detail = element("span", "", `${modeTitle} · ${entry.playerCount}人局${aiNote} · ${entry.onlinePlayers}/${entry.players} 在线 · ${entry.players}/${entry.humanSeats} 真人席 · ${roomStatus}`);
       item.append(title, detail);
       if (entry.canResume) {
         item.append(button("重新进入", () => this.#inputController.joinRoom(entry.id), "button"));
@@ -287,6 +311,13 @@ export class InteractionPageOutput {
     const mode = settings.mode;
     const config = MODES[mode];
     const editable = !room || (room.host && !room.matchId);
+    const topics = byId("choose-topics");
+    topics.disabled = !editable;
+    topics.textContent = settings.topics?.length === 1 ? settings.topics[0]
+      : settings.topics ? `已选 ${settings.topics.length} 项` : "全部题材";
+    topics.title = settings.topics?.join("、") ?? "选择题材";
+    byId("difficulty").value = settings.difficulty ?? "hard";
+    byId("difficulty").disabled = !editable;
 
     for (const radio of form.querySelectorAll('input[name="interaction-mode"]')) {
       radio.checked = radio.value === mode;
@@ -295,8 +326,10 @@ export class InteractionPageOutput {
 
     const countInput = byId("player-count");
     countInput.min = String(config.minPlayers);
+    countInput.max = String(maxPlayers(mode, settings.difficulty));
     countInput.value = String(settings.playerCount);
     countInput.disabled = !editable;
+    this.#inputController.validatePlayerCount();
 
     const undercoverRow = byId("undercover-count-row");
     const undercoverSelect = byId("undercover-count");
@@ -321,6 +354,31 @@ export class InteractionPageOutput {
     botDelaySelect.disabled = !editable;
     byId("rule-note").textContent = config.note;
 
+    const aiUsers = this.#online.aiUsers;
+    const hasAI = settings.types.includes(SEAT_TYPE.AI);
+    byId("ai-user-options").hidden = !hasAI && (!editable || !this.#online.lobby?.aiEnabled);
+    byId("refresh-ai-users").hidden = !editable;
+    byId("ai-user-note").textContent = hasAI
+      ? "AI 会收到座位可见的记录和参赛者的昵称、性别、权限、签名。模型和语音服务可能产生费用。"
+      : aiUsers.some(user => user.modes.includes(mode))
+        ? "可在下方座位选择 AI 用户。普通 Bot 不调用模型。"
+        : "此玩法暂无可用的 AI 用户。请管理员为 AI 账号配置兼容的模型连接。";
+    const asr = byId("asr-connection");
+    const entries = this.#online.asrEntries;
+    byId("asr-row").hidden = !hasAI;
+    asr.disabled = !editable || !entries.length;
+    asr.replaceChildren(new Option("真人仅文字发言", ""),
+      ...entries.map(entry => new Option(`${entry.name} #${entry.id} · ${entry.model}`, String(entry.id))));
+    if (settings.asrId && !entries.some(entry => entry.id === settings.asrId)) {
+      asr.append(new Option(`连接 #${settings.asrId} 不可用`, String(settings.asrId)));
+      asr.disabled = !editable;
+    }
+    asr.value = String(settings.asrId ?? "");
+    byId("asr-note").textContent = settings.asrId
+      ? "真人录音将发送至百炼转写，文字进入对局记录。"
+      : entries.length ? "选择连接后可用语音与 AI 交流。" : "请管理员先在「语音识别」中添加连接。";
+    const names = new Map();
+    for (const user of aiUsers) names.set(user.name, (names.get(user.name) ?? 0) + 1);
     const seatContainer = byId("seat-settings");
     seatContainer.replaceChildren(...Array.from({ length: settings.playerCount }, (_, index) => {
       const seatId = `player-${index + 1}`;
@@ -333,15 +391,35 @@ export class InteractionPageOutput {
         const select = document.createElement("select");
         select.dataset.seatIndex = String(index);
         select.setAttribute("aria-label", `${index + 1} 号座玩家类型`);
-        select.append(new Option("开放给玩家", SEAT_TYPE.Human), new Option("AI Bot", SEAT_TYPE.Bot));
-        select.value = settings.types[index];
+        select.append(new Option("开放给玩家", SEAT_TYPE.Human), new Option("普通 Bot", SEAT_TYPE.Bot));
+        const selectedId = settings.aiUserIds?.[index];
+        const group = document.createElement("optgroup");
+        group.label = "AI 用户";
+        const choices = [...aiUsers];
+        if (selectedId && !choices.some(user => user.id === selectedId)) {
+          choices.push({ id: selectedId, name: roomSeat?.name ?? `账号 #${selectedId}`, modes: [] });
+        }
+        for (const user of choices) {
+          const unavailable = !user.modes.includes(mode);
+          const taken = user.id !== selectedId && settings.aiUserIds?.includes(user.id);
+          const suffix = unavailable ? "（无可用模型）" : taken ? "（已入座）" : "";
+          const name = names.get(user.name) > 1 ? `${user.name} #${user.id}` : user.name;
+          const option = new Option(`AI · ${name}${suffix}`, String(user.id));
+          option.dataset.aiUserId = String(user.id);
+          option.disabled = unavailable || taken;
+          group.append(option);
+        }
+        if (choices.length) select.append(group);
+        select.value = selectedId ? String(selectedId) : settings.types[index];
         row.append(select);
       } else {
         let label;
         if (roomSeat?.occupied) {
           label = roomSeat.name || seatId;
         } else if (settings.types[index] === SEAT_TYPE.Bot) {
-          label = "AI Bot";
+          label = "普通 Bot";
+        } else if (settings.types[index] === SEAT_TYPE.AI) {
+          label = `${roomSeat.name} (AI)`;
         } else if (index === 0) {
           label = room ? room.hostName : "房主 (创建者)";
         } else {
@@ -349,7 +427,19 @@ export class InteractionPageOutput {
         }
         row.append(element("span", "fixed-player-type", label));
       }
-      return row;
+      const selected = aiUsers.find(user => user.id === settings.aiUserIds?.[index]);
+      if (!selected?.hasVoice) return row;
+      const group = element("div", "voice-seat");
+      const toggle = element("label", "voice-toggle");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.dataset.voiceIndex = String(index);
+      check.checked = settings.aiVoices?.[index] ?? true;
+      check.disabled = !editable;
+      check.setAttribute("aria-label", `${index + 1} 号座 AI 语音发言`);
+      toggle.append(check, "AI 语音发言");
+      group.append(row, toggle);
+      return group;
     }));
 
     const loginNote = byId("seat-login-note");
@@ -379,7 +469,7 @@ export class InteractionPageOutput {
     if (mode === MODE.Undercover) {
       info.append(element("strong", "", self.word ? `词语：${self.word}` : "词条待分配"));
       headline.append(info);
-      if (state.phase === UndercoverPhase.Finished && self.role) {
+      if (self.role) {
         facts.append(element("li", "", `身份：${UNDERCOVER_ROLE_LABEL[self.role]} · ${self.won ? "获胜" : "未获胜"}（+${self.score ?? 0} 分）`));
         facts.append(element("li", "", `平民词：${state.civilianWord} · 卧底词：${state.undercoverWord}`));
       } else {
@@ -407,6 +497,12 @@ export class InteractionPageOutput {
     byId("mode-mark").textContent = config.mark;
     byId("table-title").textContent = config.title;
     byId("table-emblem").textContent = config.mark;
+    // 卧底只展示本座位的私有词条，额头猜词仍展示公共题材。
+    const centerText = byId("table-category");
+    const word = mode === MODE.Undercover ? state?.self?.word : state?.category;
+    centerText.textContent = word ?? "";
+    centerText.hidden = !word;
+    byId("table-emblem").hidden = Boolean(word);
     byId("table-status").textContent = room
       ? `${settings.playerCount} 人联机房间 · 第 ${(room.matchCount ?? 0) + (room.matchId && !room.finished ? 1 : 0) || 1} 局`
       : "未加入联机房间";
@@ -422,7 +518,7 @@ export class InteractionPageOutput {
       byId("table-actor").hidden = true;
       pending.hidden = true;
       byId("table-round").textContent = room
-        ? `已入座 ${room.seats.filter((seat) => seat.occupied || seat.type === SEAT_TYPE.Bot).length} / ${settings.playerCount} 席`
+        ? `已入座 ${room.seats.filter((seat) => seat.occupied || seat.type !== SEAT_TYPE.Human).length} / ${settings.playerCount} 席`
         : "";
       this.#renderWaitingSeats(seats, room);
       return;
@@ -461,7 +557,7 @@ export class InteractionPageOutput {
     if (mode === MODE.Undercover) {
       byId("table-round").textContent = state.round > 0 ? `第 ${state.round} 轮 · 卧底 ${state.undercoverCount} 人` : "";
     } else {
-      byId("table-round").textContent = state.round > 0 ? `第 ${state.round} 轮 · 第 ${state.turn} 回合 · ${state.category ?? ""}` : "";
+      byId("table-round").textContent = state.round > 0 ? `第 ${state.round} 轮 · 第 ${state.turn} 回合` : "";
     }
 
     const seatScroll = byId("table-seats").scrollTop;
@@ -491,7 +587,7 @@ export class InteractionPageOutput {
         const wordTag = element("span", `table-seat-word${player.word === null ? " is-hidden-word" : ""}`, wordLabel);
         wordTag.title = wordLabel;
         item.append(wordTag);
-      } else if (finished && player.word) {
+      } else if (player.role && player.word) {
         item.append(element("span", "table-seat-word", `${UNDERCOVER_ROLE_LABEL[player.role]} · ${player.word}`));
       }
 
@@ -547,7 +643,8 @@ export class InteractionPageOutput {
       item.append(element("span", "table-seat-name", seat.isSelf ? `${seat.displayName} (我)` : seat.displayName));
       const notes = element("div", "table-seat-notes");
       item.dataset.notes = Math.sin(angle) <= 0.45 ? "below" : "above";
-    const statusText = !room ? "待建房" : seat.occupied ? (seat.online ? "已入座" : "已离线") : seat.type === SEAT_TYPE.Bot ? "AI Bot" : "等待加入";
+      const statusText = seat.type === SEAT_TYPE.AI ? "AI 用户" : seat.type === SEAT_TYPE.Bot ? "普通 Bot"
+        : !room ? "待建房" : seat.occupied ? (seat.online ? "已入座" : "已离线") : "等待加入";
       notes.append(element("span", "table-seat-marker", statusText));
       item.dataset.noteCount = "1";
       item.append(notes);
@@ -569,6 +666,8 @@ export class InteractionPageOutput {
     const request = state?.self?.request;
     const decision = request ? JSON.stringify([this.#matchView.matchId, request]) : null;
     if (decision && decision === this.#renderedDecision) return;
+    this.#recorder?.dispose();
+    this.#recorder = null;
     this.#renderedDecision = decision;
 
     if (!room) {
@@ -586,13 +685,20 @@ export class InteractionPageOutput {
     }
 
     if (request) {
-      container.replaceChildren(this.#inputController.renderDecisionControls(request, seatLabel));
+      container.replaceChildren(this.#inputController.renderDecisionControls(request, seatLabel, state.phase));
+      if ([INTERACTION_SPEAK, HedbanzDecisionType.AskQuestion, HedbanzDecisionType.AnswerQuestion].includes(request.type)) {
+        if (room.settings.types.includes(SEAT_TYPE.AI) && !room.settings.asrId) {
+          container.append(element("p", "setting-note", "本局未选择语音识别连接，请使用文字发言。"));
+        } else {
+          this.#recorder = mountRecorder(container, this.#online, request.id, error => this.showActionError(error));
+        }
+      }
       return;
     }
 
     const finished = state.phase === UndercoverPhase.Finished || state.phase === HedbanzPhase.Finished;
     if (finished) {
-      container.replaceChildren(this.#emptyAction("本局已结束，可查看右侧积分记录或「对局记录」，房主可点击下方「再来一局」。"));
+      container.replaceChildren(this.#emptyAction("本局已结束，可在游戏状态栏查看积分和对局记录，或展开对局控制导出回放。"));
       return;
     }
 
@@ -620,7 +726,7 @@ export class InteractionPageOutput {
         turnNote = "可在下方查看排名、积分或导出回放。";
       } else if (state.self?.request) {
         turnTitle = "轮到你行动";
-        turnNote = REQUEST_LABEL[state.self.request.type] ?? config.phases[state.phase];
+        turnNote = state.socialSpeakerId ? config.phases[state.phase] : REQUEST_LABEL[state.self.request.type];
       } else {
         turnTitle = config.phases[state.phase];
         turnNote = acting.length > 0 ? `等待 ${acting.map(seatLabel).join("、")}` : "";
@@ -667,7 +773,8 @@ export class InteractionPageOutput {
       details.append(element("strong", "", seat.isSelf ? `${seat.displayName} (我)` : seat.displayName));
 
       const player = state?.players.find((item) => item.playerId === seat.id);
-    let subText = seat.occupied ? (seat.online ? "已入座" : "已离线") : seat.type === SEAT_TYPE.Bot ? "AI Bot" : "空位";
+    let subText = seat.type === SEAT_TYPE.AI ? "AI 用户" : seat.type === SEAT_TYPE.Bot ? "普通 Bot"
+      : seat.occupied ? (seat.online ? "已入座" : "已离线") : "空位";
       if (player) {
         if (mode === MODE.Undercover) {
           subText = player.role ? `${UNDERCOVER_ROLE_LABEL[player.role]} · ${player.alive ? "存活" : "出局"}` : (player.alive ? "存活" : "出局");
@@ -691,7 +798,7 @@ export class InteractionPageOutput {
     }));
 
     const resultEl = byId("match-result");
-    if (state && (state.phase === UndercoverPhase.Finished || state.phase === HedbanzPhase.Finished)) {
+    if (state && (state.phase === UndercoverPhase.Finished || state.phase === UndercoverPhase.Reflection)) {
       resultEl.hidden = false;
       if (mode === MODE.Undercover) {
         resultEl.textContent = `${UNDERCOVER_ROLE_LABEL[state.winner]}胜利！平民词「${state.civilianWord}」· 卧底词「${state.undercoverWord}」。`;
@@ -711,7 +818,6 @@ export class InteractionPageOutput {
     const restartBtn = byId("restart-game");
     const returnBtn = byId("return-setup");
     const exportBtn = byId("export-game");
-    const historyBtn = byId("open-history");
     const badge = byId("room-match-badge");
 
     const isWaitingRoom = Boolean(room && !room.matchId);
@@ -725,13 +831,14 @@ export class InteractionPageOutput {
     restartBtn.disabled = offlineHumans;
     returnBtn.hidden = !(room?.host && isFinished);
     exportBtn.disabled = !(this.#matchView?.canExport && room?.matchId) && !this.#lastDataset;
-    historyBtn.disabled = !state;
+    byId("import-game").disabled = Boolean(room?.matchId && !isFinished);
+    if (byId("import-game").disabled) byId("replay-dialog").close();
 
     if (!room) {
       badge.textContent = "仅联机模式 · 请先创建或加入房间";
     } else if (!room.matchId) {
       badge.textContent = openHumans > 0
-        ? `还差 ${openHumans} 名真人玩家入座（房主也可将空位改为 AI Bot）`
+        ? `还差 ${openHumans} 名真人玩家入座，房主也可调整空位类型`
         : offlineHumans ? "等待已占座的玩家重新连接"
           : room.host ? "全员已就绪，点击「开始游戏」" : "全员已就绪，等待房主开始游戏";
     } else if (isFinished) {
@@ -741,115 +848,10 @@ export class InteractionPageOutput {
     }
   }
 
-  /** 渲染对局记录弹窗（发言与问答 / 行动历史 / 公开结算）。 */
-  #renderHistoryDialog() {
-    const state = this.#matchView?.input?.getState();
-    const room = this.#online.room;
-    if (!state || !room) return;
-    const mode = room.settings.mode;
-    const seats = this.#buildSeatMap(room.settings, room, state);
-    const seatLabel = (id) => seats.get(id)?.displayName ?? id;
-
-    byId("history-view").textContent = `${seatLabel(room.seat)}视角`;
-    for (const tab of Object.values(HISTORY_TAB)) {
-      byId(`${tab}-tab`).setAttribute("aria-pressed", String(tab === this.#historyTab));
-    }
-
-    const list = element("ol", "history-list");
-    if (this.#historyTab === HISTORY_TAB.Speech) {
-      if (mode === MODE.Undercover) {
-        for (const speech of state.speechHistory) {
-          const item = element("li", "history-item");
-          item.append(
-            element("strong", "", `${seatLabel(speech.playerId)} · 第 ${speech.round} 轮描述`),
-            element("p", "", speech.text),
-          );
-          list.append(item);
-        }
-      } else {
-        for (const qa of state.qaHistory) {
-          const item = element("li", "history-item");
-          const target = qa.targetId ? ` → ${seatLabel(qa.targetId)}` : " → 全体其他玩家";
-          const answerText = qa.answers.map(({ playerId, answer }) => `${seatLabel(playerId)}：${answer}`).join("；");
-          item.append(
-            element("strong", "", `第 ${qa.round} 轮 #${qa.turn} · ${seatLabel(qa.questionerId)}${target}`),
-            element("p", "", `问：${qa.question}\n答：${answerText}`),
-          );
-          list.append(item);
-        }
-      }
-    } else if (this.#historyTab === HISTORY_TAB.Actions) {
-      for (const action of state.self?.actionHistory ?? []) {
-        const item = element("li", "history-item");
-        if (mode === MODE.Undercover) {
-          item.append(
-            element("strong", "", `第 ${action.round} 轮 · ${action.runoff ? "第二轮加投" : "投票"}`),
-            element("p", "", `投给了 ${seatLabel(action.targetId)}`),
-          );
-        } else {
-          item.append(
-            element("strong", "", `第 ${action.round} 轮 #${action.turn} · ${REQUEST_LABEL[action.type] ?? "问答结果"}`),
-            element("p", "", this.#describeHedbanzAction(action, seatLabel)),
-          );
-        }
-        list.append(item);
-      }
-    } else {
-      if (mode === MODE.Undercover) {
-        for (const vote of state.votes) {
-          const item = element("li", "history-item");
-          const outText = vote.eliminatedIds.length > 0
-            ? `${vote.eliminatedIds.map(seatLabel).join("、")}出局`
-            : vote.runoff ? "加投仍平票，无人出局" : "平票达半数，进入加投";
-          const details = vote.votes.map(({ playerId, targetId }) => `${seatLabel(playerId)}→${seatLabel(targetId)}`).join("，");
-          const tally = Object.entries(vote.totals).map(([id, count]) => `${seatLabel(id)} ${count}票`).join(" · ");
-          item.append(
-            element("strong", "", `第 ${vote.round} 轮${vote.runoff ? "加投" : "投票"} · ${outText}`),
-            element("p", "", `票型：${details}\n累计：${tally}`),
-          );
-          list.append(item);
-        }
-      } else {
-        for (const guess of state.guessHistory) {
-          const item = element("li", "history-item");
-          const text = guess.guess === null
-            ? "选择跳过本轮猜词"
-            : `猜测「${guess.guess}」· ${guess.correct ? "猜对了！" : `猜错（剩余 ${guess.remainingGuesses} 次）`}`;
-          item.append(
-            element("strong", "", `第 ${guess.round} 轮 #${guess.turn} · ${seatLabel(guess.playerId)}`),
-            element("p", "", text),
-          );
-          list.append(item);
-        }
-      }
-    }
-
-    const emptyLabels = {
-      [HISTORY_TAB.Speech]: "暂无发言或问答记录。",
-      [HISTORY_TAB.Actions]: "当前视角暂无行动记录。",
-      [HISTORY_TAB.Results]: "暂无公开结算记录。",
-    };
-    byId("history-content").replaceChildren(list.childElementCount ? list : element("p", "muted", emptyLabels[this.#historyTab]));
-  }
-
-  /** 将额头猜词行动记录转成人类可读描述。 */
-  #describeHedbanzAction(action, seatLabel) {
-    switch (action.type) {
-      case HedbanzDecisionType.AskQuestion:
-        return `${seatLabel(action.playerId)}提问：${action.question}`;
-      case HedbanzDecisionType.AnswerQuestion:
-        return `${seatLabel(action.playerId)}回答：${action.answer}`;
-      case HedbanzDecisionType.GuessWord:
-        return action.guess === null
-          ? `${seatLabel(action.playerId)}跳过猜词`
-          : `${seatLabel(action.playerId)}猜「${action.guess}」(${action.correct ? "正确" : "错误"})`;
-      default:
-        return `${seatLabel(action.questionerId)}的问答已完成（${action.answers.map((a) => `${seatLabel(a.playerId)}:${a.answer}`).join("、")}）`;
-    }
-  }
 
   /** 计算当前回合仍在等待提交决策的玩家。 */
   #getActingPlayerIds(mode, state) {
+    if (state?.socialSpeakerId) return [state.socialSpeakerId];
     if (!state || state.phase === UndercoverPhase.Finished || state.phase === HedbanzPhase.Finished) {
       return [];
     }
@@ -873,6 +875,10 @@ export class InteractionPageOutput {
 
   /** 在圆桌座位上显示最近一条公开描述、问题或猜词动态气泡。 */
   #latestBubble(mode, state) {
+    const social = state.socialHistory?.at(-1);
+    if (social && (social.topic === "reflection" || (social.turn === state.turn && state.phase === HedbanzPhase.Comment))) {
+      return social;
+    }
     if (mode === MODE.Undercover) {
       const speech = state.speechHistory.at(-1);
       return speech ? { playerId: speech.playerId, text: speech.text } : null;
@@ -917,8 +923,7 @@ export class InteractionPageOutput {
   }
 
   /** 打开规则说明弹窗并展示对应玩法的规则。 */
-  async #openRulesDialog() {
-    const mode = this.#online.room?.settings?.mode ?? this.#inputController.draftSettings.mode;
+  async #openRulesDialog(mode) {
     const dialog = byId("rules-dialog");
     byId("rules-title").textContent = `${MODES[mode].title}规则说明`;
     const content = byId("rules-content");

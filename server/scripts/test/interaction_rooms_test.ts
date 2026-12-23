@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import authConfig from '../../config/auth.json';
+import undercoverBank from '../../resources/config/undercover_words.json';
 import { INTERACTION_SPEAK } from '../../resources/scripts/common/games/interaction/index.js';
 import {
   INTERACTION_EVENT,
@@ -161,7 +162,7 @@ test('互动房间校验身份与视角隔离，驱动谁是卧底和额头猜�
     let seat1State = seat1Init;
     let seat2State = seat2Init;
     let safetySteps = 0;
-    while (seat1State.state.phase !== UndercoverPhase.Finished && safetySteps < 20) {
+    while (seat1State.state.phase !== UndercoverPhase.Finished && safetySteps < 60) {
       safetySteps += 1;
       const req1 = seat1State.state.self?.request;
       const req2 = seat2State.state.self?.request;
@@ -199,6 +200,15 @@ test('互动房间校验身份与视角隔离，驱动谁是卧底和额头猜�
     const replayedUndercover = UndercoverGame.createReplay(replayPayload.dataset);
     while (replayedUndercover.advanceReplay()) { /* 回放至终局。 */ }
     assert.equal(replayedUndercover.getState().phase, UndercoverPhase.Finished);
+    assert.equal(replayedUndercover.getState().socialHistory.length, 4);
+    const result = replayedUndercover.getState();
+    const group = undercoverBank.find(entry => entry.words.includes(result.civilianWord!)
+      && entry.words.includes(result.undercoverWord!) && entry.category === result.category);
+    assert.ok(group);
+    if (group.clues?.length) {
+      const botSpeech = result.speechHistory.find(entry => entry.playerId === 'player-3');
+      assert.ok(botSpeech?.text && group.clues.includes(botSpeech.text));
+    }
 
     // 2. 房主返回设置并切换为额头猜词（2 名真人玩家）
     owner.send({ type: INTERACTION_REQUEST.ReturnSetup, roomId });
@@ -254,6 +264,12 @@ test('互动房间校验身份与视角隔离，驱动谁是卧底和额头猜�
       requestId: h1GuessState.state.self.request.id,
       decision: { type: HedbanzDecisionType.GuessWord, value: wordOfP1 },
     });
+    for (const peer of [owner, player]) {
+      const speaking = await peer.next(INTERACTION_EVENT.State, msg =>
+        msg.state.phase === HedbanzPhase.Reflection && msg.state.self?.request?.type === INTERACTION_SPEAK);
+      peer.send({ type: INTERACTION_REQUEST.Move, roomId, matchId: speaking.matchId,
+        requestId: speaking.state.self.request.id, decision: { type: INTERACTION_SPEAK, value: '我的感言' } });
+    }
     const h1Finished = await owner.next(INTERACTION_EVENT.State, (msg) => msg.state.phase === HedbanzPhase.Finished);
     assert.deepEqual(h1Finished.state.winnerIds, ['player-1']);
 
@@ -267,6 +283,7 @@ test('互动房间校验身份与视角隔离，驱动谁是卧底和额头猜�
     const replayedHedbanz = HedbanzGame.createReplay(hReplay.dataset);
     while (replayedHedbanz.advanceReplay()) { /* 回放额头猜词。 */ }
     assert.equal(replayedHedbanz.getState().phase, HedbanzPhase.Finished);
+    assert.equal(replayedHedbanz.getState().socialHistory.length, 2);
 
     // 房主点再来一局，随后 player-2 断线但仍保留原座位。
     owner.send({ type: INTERACTION_REQUEST.Restart, roomId });

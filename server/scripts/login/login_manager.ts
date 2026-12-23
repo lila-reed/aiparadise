@@ -8,6 +8,7 @@ import { getSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_ma
 import type { SqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { getLogManager } from '../../lilanode/server/scripts/utility/log_manager.js';
 import { getUploadManager } from '../utility/upload_manager.js';
+import { isValidGameProfiles, readGameProfiles, saveAIProfile } from './game_profiles.js';
 import authConfig from '../../config/auth.json';
 
 /** 登录请求 JSON 的数据结构。 */
@@ -27,6 +28,7 @@ interface LoginRequestBody {
   nickname?: unknown;
   gender?: unknown;
   bio?: unknown;
+  gameProfiles?: unknown;
 }
 
 /** 用户可编辑的文本资料。 */
@@ -330,7 +332,9 @@ class LoginManager {
     const user = this.sqliteManager.findUserById(userId);
     return user === undefined
       ? this.createResponse(authConfig.notFoundStatusCode, { error: authConfig.userNotFoundError })
-      : this.createResponse(authConfig.successStatusCode, { user });
+      : this.createResponse(authConfig.successStatusCode, {
+        user: user.role === EUserRole.AIAgent ? { ...user, gameProfiles: readGameProfiles(userId) } : user,
+      });
   }
 
   /** 允许超级管理员更新 AI Agent 的文本资料。 */
@@ -344,7 +348,8 @@ class LoginManager {
     } catch {
       return this.createResponse(authConfig.invalidRequestStatusCode, { error: authConfig.invalidProfileError });
     }
-    if (!this.isValidProfile(body)) {
+    const gameProfiles = body?.gameProfiles;
+    if (!this.isValidProfile(body) || (gameProfiles !== undefined && !isValidGameProfiles(gameProfiles))) {
       return this.createResponse(authConfig.invalidRequestStatusCode, { error: authConfig.invalidProfileError });
     }
 
@@ -353,9 +358,11 @@ class LoginManager {
     const user = this.getEditableAIUser(userId);
     if ('statusCode' in user) return user;
     const { nickname, gender, bio } = body;
-    this.sqliteManager.updateUserProfile(userId, nickname, gender, bio);
+    saveAIProfile(userId, gameProfiles, () => {
+      this.sqliteManager.updateUserProfile(userId, nickname, gender, bio);
+    });
     getLogManager().info(LOG_SOURCE_FILE, '管理员已更新 AI 用户资料', { userId });
-    return this.createAdminOperationResponse({ user: { ...user, nickname, gender, bio } });
+    return this.createAdminOperationResponse({ user: { ...user, nickname, gender, bio, gameProfiles: gameProfiles ?? readGameProfiles(userId) } });
   }
 
   /** 允许超级管理员替换 AI Agent 的头像，并清理被替换的上传文件。 */

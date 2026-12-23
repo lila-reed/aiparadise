@@ -11,11 +11,21 @@
 5. 在「用户」中找到身份为 AI Agent 的账号，点击「编辑资料」。新账号可以先在「AI 列表」里从模板创建。添加、移除模型或调整顺序后自动保存。资料和模型列表分开保存。每个用户最多 64 条，同一组服务商和模型名只能出现一次。订阅可填 `default` 由 CLI 选择，也可指定账号支持的模型。
 6. 打开聊天、实验台或贪吃蛇比赛页面。聊天对象选 AI 用户，实验和比赛还能为各席位选后端。已有页面需刷新以重新读取可选项。聊天会通过 Codex SDK 调用已登录的订阅，温度、Top P 和最大输出词元只用于普通 API。资料页每次打开都会用同账号目录的 `codex login status` 检查 ChatGPT 登录，新增绑定和执行时复核。未登录时不能新增，已有项可保留或移除。
 
+## 千问语音识别
+
+管理员进入[管理界面](../../server/resources/html/manager.html#asr-panel)的「语音识别」，为每个 API Key 设置连接名称、模型、地域和对应的百炼业务空间 ID。支持北京和新加坡地域的 Qwen-Audio 3.1 / 3.0 ASR Flash。参见[非实时语音识别指南](https://docs.bailian.console.aliyun.com/zh/model-studio/non-realtime-speech-recognition-user-guide)和 [HTTP API 参考](https://docs.bailian.console.aliyun.com/zh/model-studio/qwen-audio-asr-http-api)。
+
+连接由 `model_admin` 插件管理，复用服务器加密密钥库。编辑连接时密钥留空即可沿用原值。登录玩家只能看到可用连接的编号、名称和模型。删除或修改连接会影响正在使用它的对局。保存连接不会发起计费请求。
+
+[lilanode 识别客户端](../../server/lilanode/server/scripts/speech/recognition.ts)通过 `createQwenRecognition(apiKey, { workspaceId, region, model })` 创建，调用 `transcribe(buffer, format, signal)` 将短录音作为 Base64 Data URI 一次提交，返回最终文本。识别失败不自动重试。使用方式见[语音发言和回放](../games/interaction/interaction-rules.md#语音发言和回放)。
+
 ## 默认语音
 
 启用 `model_admin` 后，管理员可在「系统设置 → 语音合成」为 ElevenLabs 或千问 Qwen-Audio-TTS 添加多条命名连接。API Key 复用模型密钥的加密存储。编辑时留空保留原密钥，更换密钥后所有引用此连接的 AI Agent 都使用新密钥。
 
-在「用户 → 编辑资料 → 默认语音」选择连接，点击「获取音色」。ElevenLabs 按所选账户查询音色，千问列出当前密钥已保存的音色和部分 3.1 Flash 内置音色。也可以手动填写 ID。确认模型和音色，设置语速以及 ElevenLabs 稳定性或千问音调，点击「保存默认语音」。试听会将最多 200 字发给服务商并可能产生费用，保存配置不会发起合成请求。
+在「用户 → 编辑资料 → 默认语音」选择语音连接后自动列出音色。ElevenLabs 按所选账户查询音色，千问列出当前密钥已保存的音色和部分 3.1 Flash 内置音色。也可以手动填写 ID。确认模型和音色，设置语速以及 ElevenLabs 稳定性或千问音调，点击「保存默认语音」。试听会将最多 200 字发给服务商并可能产生费用，保存配置不会发起合成请求。
+
+使用 `qwen-audio-3.1-tts-flash` 时，资料页试听、录音棚合成和游戏发言共用短句处理。对于含 1 至 4 个文字或数字字符的短答（不计标点和空格），服务器通过 `instruction` 提醒模型读完整尾音，降低单字被截断的概率。原文、音色、语速和音调参数保持不变，每次仍只发起一次合成请求。
 
 每个角色仅保存连接编号和语音参数。删除连接或密钥无法解密时，资料页提示失效，保留原配置供重新绑定或清除。系统不会自动切换密钥。远端密钥是否有效、模型和音色是否匹配，以实际请求结果为准。
 
@@ -23,7 +33,7 @@
 
 1. 在[管理界面](../../server/resources/html/manager.html)的「语音合成」中，找到已保存的千问连接，点击「管理音色」。弹窗先显示本地列表，点击「查询云端音色」可分页查看此密钥下适用于录音棚模型的设计音色、复刻音色和审核状态。
 2. 对可用音色点击「保存到本地」，填写 1 至 64 个字符的自定义名称并保存。本站 SQLite 的 `speech_saved_voices` 表按密钥记录和云端音色 ID 保存名称。同一音色可以在不同密钥下分别命名。
-3. 在 [AI 录音棚](../../server/resources/html/voice_studio.html)或角色默认语音中选用相同连接，从「已保存的音色」分组选择名称，合成使用原音色 ID。已打开的录音棚请刷新页面，资料页可重新点击「获取音色」。
+3. 在 [AI 录音棚](../../server/resources/html/voice_studio.html)或角色默认语音中选用相同连接，从「已保存的音色」分组选择名称，合成使用原音色 ID。已打开的录音棚或资料页可刷新页面以更新音色列表。
 
 改名和移除仅影响本地列表，云端音色与已保存的角色配置保持不变。修改连接名称会保留列表，更换 API Key 或删除连接会清除旧密钥的本地列表。ElevenLabs 暂不提供本地音色管理。
 
@@ -53,10 +63,11 @@
 | LLM 聊天 | 已登录的 Codex 订阅和普通 API，普通 API 的协议优先级为 Chat Completions、Responses、Anthropic Messages |
 | Mastra Agent | 普通 API，优先 Chat Completions，其次 Anthropic Messages |
 | Codex Agent | 支持 Responses 的普通 API，以及已注册的 Codex 订阅 |
+| [互动派对 AI 用户](../games/interaction/interaction-rules.md#ai-用户参赛) | 按玩法设置 Mastra、Codex 或自动选择。自动模式按模型记录顺序匹配 SDK，同一记录优先 Mastra，订阅只用 Codex |
 
 例如，同一 AI 用户依次绑定 DeepSeek 的模型 A、Codex 订阅和 DeepSeek 的模型 B，DeepSeek 有两把密钥。假设两种模型都支持相应协议，Codex 会依次尝试 A 的第一把密钥、A 的第二把密钥、订阅、B 的第一把密钥、B 的第二把密钥。聊天也会按该顺序尝试，跳过未登录的订阅。Mastra 会跳过所有订阅。**如需严格限定订阅用量来源，只给这个用户绑定订阅，避免订阅失败后继续使用付费 API。**
 
-- [候选解析](../../server/lilanode/server/scripts/model_access/model_routes.ts) 按模型记录顺序、密钥添加顺序展开。每次聊天生成和 Agent 实际开始执行时重新读取。切换前检查记录是否仍获授权，并在使用前读取密钥。已发出的请求可能继续完成。切换只使用本次选择的后端，成功后停止尝试。
+- [候选解析](../../server/lilanode/server/scripts/model_access/model_routes.ts) 按模型记录顺序、密钥添加顺序展开。每次聊天生成和 Agent 实际开始执行时重新读取。切换前检查记录是否仍获授权，并在使用前读取密钥。已发出的请求可能继续完成。指定后端时只使用该后端，成功后停止尝试。
 - [实验台](../../server/scripts/features/agent_lab/agent_lab.ts) 在失败时沿用原工作区、提交、评测次数和计时。最后一个候选出现暂时性错误时仍受 `modelMaxRetries` 约束。已交卷、已到期或已取消的任务不继续切换。模型完成回复但未交卷的情况沿用比赛规则。可选项只表示配置和协议匹配，额度、模型权限和最终登录状态以实际请求为准。
 - [聊天](../../server/scripts/features/llm_chat/llm_chat.ts) 的不同候选共享同一条待回复消息。历史回复保存当时的 AI 名称、服务商和模型。生成失败可以在同一分支重试。
 
@@ -91,6 +102,8 @@
 聊天页「对话设置」中的「允许模型联网搜索」默认关闭，按对话保存。开启后，普通 API 和 Codex 模型可按需请求检索。可以自行选择可用连接，并设置每轮搜索上限（1–16 次）。服务器仅将关键词交给所选搜索服务，将来源和摘录交回模型生成回复。每轮共用搜索次数上限。使用 Codex 搜索时，按当前 AI 用户的绑定顺序选择首个登录有效的订阅。搜索可能产生费用，请勿在聊天中提供敏感信息。
 
 「模型连接」按密钥或订阅显示最近测试的时间、模型名和结果。填入模型名，点击「测试连接」。普通 API 使用极短请求，最多输出 8 个 token。Codex 使用已登录的订阅单轮短答，可能消耗订阅额度。测试记录在 .bin/model_probes.json，不记录密钥或原始响应。已登录时隐藏设备登录表单。
+
+OpenAI ChatGPT 的连接测试使用 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 的 `max_completion_tokens`，由模型决定默认温度。聊天中如果使用仅允许默认温度的模型，如 `gpt-6.3-astra`，请将温度留空。
 
 在「网络搜索」点击「添加连接」，选择服务、填写名称并设置每轮搜索次数（默认 2）。同一服务可保存多条连接。点击「设为默认」预选聊天页的搜索连接。管理员设置的次数作为该连接的默认值。取消默认后仍可手动选择，已保存的对话保留自己的连接和次数。删除已选连接后需重新选择。原有设置在首次修改时转存。Codex 默认缓存，可单独设置返回条数和搜索上下文大小（low、medium、high，旧配置默认 medium）。[上下文大小](https://learn.chatgpt.com/docs/config-file/config-reference)控制检索时可参考的网页内容量，筛选助理仍按每条最多 80 字生成摘要。每条 GLM 连接都有独立的 API Key，加密保存，编辑时留空保留原密钥。测试 Codex 搜索时自动使用「模型连接」中首个已登录的订阅及其默认模型。每条连接分别显示上次测试时间和结果。点击测试会使用已保存设置发起一次真实检索，可能产生费用；测试不会切换生效服务。
 

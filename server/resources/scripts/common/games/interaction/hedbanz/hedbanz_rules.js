@@ -18,6 +18,8 @@ export const HedbanzPhase = Object.freeze({
   AskQuestion: "ask_question",
   AnswerQuestion: "answer_question",
   GuessWord: "guess_word",
+  Comment: "comment",
+  Reflection: "reflection",
   Finished: "finished",
 });
 

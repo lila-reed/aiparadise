@@ -20,14 +20,14 @@
 | `poker` | 扑克牌室与 `/api/poker/rooms` | [房间](../../server/scripts/game/poker/) |
 | `mahjong` | 麻将牌室与 `/api/mahjong/rooms` | [房间](../../server/scripts/game/mahjong/) |
 | `deduction` | 推理圆桌与 `/api/deduction/rooms` | [房间](../../server/scripts/game/deduction/) |
-| `interaction` | 互动派对与 `/api/interaction/rooms` | [房间](../../server/scripts/game/interaction/) |
+| `interaction` | 互动派对与 `/api/interaction/rooms`，启用 `ai_user` 时可添加 AI 账号 | [房间](../../server/scripts/game/interaction/) · [AI 参赛](../games/interaction/interaction-rules.md#ai-用户参赛) |
 | `bill` | 浏览器本地账单分析 | [浏览器](../../server/resources/scripts/browser/apps/bill/) |
 | `ai_user` | [AI 列表](../../server/resources/html/ai_users.html)与 `/api/manager/ai-users`，公开浏览资料，仅管理员可创建角色 | [角色管理](../../server/scripts/ai_user/) |
 | `model_admin` | 模型、订阅、网络搜索设置与 `/api/manager/models` | [管理服务](../../server/scripts/features/model_admin/) |
 | `llm_chat` | 分支聊天与 `/api/llm-chat` | [聊天服务](../../server/scripts/features/llm_chat/) |
 | `agent_lab` | 编程实验台、贪吃蛇 AI 比赛与 `/api/agent-lab` | [比赛与沙箱](../../server/scripts/features/agent_lab/) |
 
-单独关闭 `snake01` 只关闭普通游戏页。AI 比赛由 `agent_lab` 提供，两者都可以复用贪吃蛇引擎。关闭角色或模型管理只禁用管理入口，已有的 AI 用户和连接仍可被其他已启用服务使用。若要禁止模型调用，应同时关闭所有模型调用方。
+单独关闭 `snake01` 只关闭普通游戏页。AI 比赛由 `agent_lab` 提供，两者都可以复用贪吃蛇引擎。互动派对与 `ai_user` 同时启用时声明 `agents` 依赖，无需启用编程实验台。关闭 `ai_user` 会关闭互动派对的 AI 座位，保留真人和普通 Bot。关闭角色或模型管理后，聊天、实验台等其他已启用服务仍可使用已有账号和连接。若要禁止模型调用，应同时关闭所有模型调用方。
 
 插件分发在启动时确定。停用后，门户移除相应入口和空分组，登记的页面、HTTP 子树、房间升级请求和受插件策略保护的资源返回 404。共享脚本、样式、游戏引擎仍是静态文件。页面权限按真实文件路径检查，业务 API 和房间仍要各自校验身份与同源要求。
 

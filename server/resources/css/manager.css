@@ -14,13 +14,34 @@
 .user-role-editor select { min-height: 34px; padding: 4px 8px; border: 1px solid #cbd8ca; border-radius: 7px; color: inherit; background: #fff; font: inherit; }
 .user-role-editor .user-action-button { margin-right: 0; white-space: nowrap; }
 .user-role-editor .user-action-button:disabled,.manager-login-card button:disabled,.profile-card button:disabled { opacity: .65; cursor: default; }
-.readonly-profile-card { display: grid; gap: 14px; }
-.view-profile-avatar { width: 112px; height: 112px; }
+.profile-page { place-items: start center; padding: clamp(12px, 5vw, 48px) 12px; grid-template-columns: minmax(0, 1fr); }
+.readonly-profile-card { width: min(100%, 680px); display: grid; gap: 20px; }
+.profile-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.profile-heading h1 { font-size: 1.4rem; overflow-wrap: anywhere; }
+.profile-heading .manager-eyebrow { margin-bottom: 3px; }
+.profile-heading span, .profile-back { font-size: .88rem; }
+.view-profile-avatar { width: clamp(52px, 10vw, 76px); height: clamp(52px, 10vw, 76px); }
+.profile-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 4px; border-radius: 11px; }
+.profile-page .profile-tabs button { margin: 0; background: transparent; font-size: clamp(.75rem, 3.4vw, .95rem); padding-inline: 2px; }
+.profile-tabs button:hover, .profile-tabs button[aria-selected="true"] { color: white; }
+.profile-page [hidden], .profile-page #view-message:empty, #asr-panel [hidden] { display: none; }
+.profile-page #basic:not([hidden]) { display: grid; gap: 10px; }
+.profile-page #model-routes, .profile-page #speech-profile { border: 0; margin: 0; padding: 0; }
+.profile-page :is(form, input, select, textarea, [role="tabpanel"]) { min-width: 0; max-width: 100%; }
+.profile-page #view-message { margin: 0; }
+#asr-settings :is(input, select) { width: 100%; border-color: #e5c7d2; }
+@media (max-width:700px) { .manager-sidebar { flex-wrap: wrap; } }
 .readonly-profile { display: grid; grid-template-columns: 120px 1fr; gap: 12px; margin: 8px 0; }
 .readonly-profile dt { color: #68776d; font-weight: 700; }
 .readonly-profile dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .readonly-profile[hidden],.manager-login-card .user-profile-editor[hidden],.edit-avatar[hidden] { display: none; }
 .manager-login-card .user-profile-editor { margin: 0; }
+.game-profiles h2 { font-size: 1.1rem; margin: 0; }
+.game-profiles fieldset { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #efd8e1; border-radius: 10px; }
+.game-profiles legend { color: #a84469; padding-inline: 6px; font-weight: 700; }
+.game-profiles label { display: block; margin-bottom: 5px; font-size: .9rem; }
+.game-profiles textarea { margin-bottom: 8px; resize: vertical; }
+#view-message:empty { margin: 0; }
 .user-profile-editor select,.user-profile-editor textarea { width: 100%; padding: 10px 12px; border: 1px solid #cbd8ca; border-radius: 8px; background: white; color: inherit; font: inherit; }
 .edit-avatar { display: grid; gap: 8px; min-width: 0; }
 .edit-avatar input { min-width: 0; padding-block: 8px; }
@@ -47,7 +68,7 @@ th,.readonly-profile dt { color: #806d78; }
 .profile-back { color: #a84469; }
 .profile-back:hover,.profile-tabs { background: #fff0f5; }
 .profile-tabs button { color: #a84469; }
-.profile-tabs button[aria-selected="true"] { background: #a84469; }
+.profile-tabs button[aria-selected="true"], .profile-page .profile-tabs button:hover { background: #a84469; }
 .profile-avatar-row img,.user-list-avatar,.view-profile-avatar { background: #fff0f5; }
 
 .manager-main, .manager-panel, .readonly-profile-card > *, .connection-fields > * { min-width: 0; }
@@ -99,7 +120,7 @@ th,.readonly-profile dt { color: #806d78; }
 #speech-profile a, #voice-fields summary { color: #a84469; cursor: pointer; }
 #voice-form, #voice-fields { grid-template-columns: minmax(0, 1fr); }
 #voice-fields { display: grid; gap: 10px; }
-#voice-fields .search-heading button { margin: 0; padding: 4px 10px; min-height: 32px; font-size: .9rem; }
+#voice-custom { display: grid; gap: 6px; }
 #voice-fields :is(audio, input, select) { min-width: 0; width: 100%; }
 #voice-fields audio { margin-top: 8px; }
 .voice-parameters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

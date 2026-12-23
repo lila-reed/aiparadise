@@ -7,13 +7,15 @@ import {
   getAllowedUndercoverCounts,
   UndercoverDecisionType,
 } from "../../../common/games/interaction/undercover/index.js";
-import { HedbanzDecisionType } from "../../../common/games/interaction/hedbanz/index.js";
+import { HedbanzDecisionType, HedbanzPhase } from "../../../common/games/interaction/hedbanz/index.js";
+import { getTopics, filterWordBank } from "../../../common/games/interaction/interaction_topics.js";
 import { byId, button, element } from "./interaction_dom.js";
 import {
   BINARY_ANSWER_PRESETS,
   HEDBANZ_DEFAULT_MAX_GUESSES,
   MODE,
   MODES,
+  maxPlayers,
   REQUEST_LABEL,
   SEAT_TYPE,
 } from "./interaction_page_config.js";
@@ -65,14 +67,19 @@ export class InteractionPageInput {
   /** 绑定左上角建房/离房、左侧设置表单及下方控制按钮的输入事件。 */
   bindControls() {
     const settingsForm = byId("interaction-settings");
+    byId("player-count").addEventListener("input", () => this.validatePlayerCount());
 
     byId("create-interaction-room").addEventListener("click", () => {
       this.#runControl(() => this.createRoom());
+    });
+    byId("refresh-ai-users").addEventListener("click", () => {
+      this.#runControl(() => this.#online.send(INTERACTION_REQUEST.AIUsers));
     });
     byId("leave-interaction-room").addEventListener("click", () => {
       this.#runControl(() => this.#online.send(INTERACTION_REQUEST.Leave));
     });
     byId("start-game").addEventListener("click", () => {
+      if (!settingsForm.reportValidity()) return;
       this.#runControl(() => this.#online.send(INTERACTION_REQUEST.Start));
     });
     byId("restart-game").addEventListener("click", () => {
@@ -97,9 +104,80 @@ export class InteractionPageInput {
       }
     });
 
-    settingsForm.addEventListener("change", () => {
+    byId("choose-topics").addEventListener("click", () => this.#chooseTopics());
+    settingsForm.addEventListener("change", (event) => {
+      // 切换玩法先解除旧玩法的人数与猜测次数约束，再按新玩法读表单。
+      if (event.target.name === "interaction-mode" || event.target.id === "difficulty") {
+        const mode = settingsForm.elements.namedItem("interaction-mode").value;
+        const count = byId("player-count");
+        count.min = String(MODES[mode].minPlayers);
+        count.max = String(maxPlayers(mode, byId("difficulty").value));
+        if (event.target.name === "interaction-mode" && count.validity.rangeUnderflow) count.value = count.min;
+        byId("max-guesses").disabled = mode !== MODE.Hedbanz;
+      }
       this.#handleSettingsChange();
     });
+  }
+
+  /** 从本玩法词库读取题材，确认前不改动房间。 */
+  async #chooseTopics() {
+    if (!byId("interaction-settings").reportValidity()) return;
+    const settings = this.#online.room?.settings ?? this.draftSettings;
+    const { mode } = settings;
+    const dialog = byId("topics-dialog");
+    const list = byId("topics-list");
+    const all = byId("topics-all");
+    const error = byId("topics-error");
+    const confirm = byId("topics-confirm");
+    let bank;
+    try {
+      bank = await MODES[mode].Game.loadWordBank();
+    } catch {
+      this.#onControlError("读取题材失败，请重试。");
+      return;
+    }
+    if (dialog.open || byId("choose-topics").disabled || this.readSettingsFromForm().mode !== mode) return;
+    const topics = getTopics(bank);
+    const boxes = topics.map(topic => {
+      const input = element("input");
+      input.type = "checkbox";
+      input.value = topic;
+      input.checked = settings.topics?.includes(topic) ?? true;
+      return input;
+    });
+    list.replaceChildren(...boxes.map(box => {
+      const label = element("label", "topic-option");
+      label.append(box, box.value);
+      return label;
+    }));
+    const sync = () => {
+      all.checked = boxes.every(box => box.checked);
+      all.indeterminate = !all.checked && boxes.some(box => box.checked);
+      error.hidden = true;
+    };
+    list.onchange = sync;
+    all.onchange = () => {
+      boxes.forEach(box => { box.checked = all.checked; });
+      sync();
+    };
+    sync();
+    confirm.onclick = () => {
+      const next = this.readSettingsFromForm();
+      const selected = boxes.filter(box => box.checked).map(box => box.value);
+      if (next.mode !== mode || byId("choose-topics").disabled) return dialog.close();
+      try {
+        filterWordBank(bank, selected, next.difficulty, mode === MODE.Hedbanz ? next.playerCount : 2);
+      } catch (reason) {
+        error.textContent = selected.length ? reason.message : "请至少选择一个题材。";
+        error.hidden = false;
+        return;
+      }
+      if (all.checked) delete next.topics;
+      else next.topics = selected;
+      dialog.close();
+      this.#applySettings(next);
+    };
+    dialog.showModal();
   }
 
   /** 读取当前设置并向后端请求创建联机房间。 */
@@ -158,32 +236,46 @@ export class InteractionPageInput {
       playerCount = maxAllowed;
     }
 
-    const existingTypes = this.#online.room?.settings?.types ?? this.draftSettings.types;
+    const previous = this.#online.room?.settings ?? this.draftSettings;
+    const aiUserIds = Array(playerCount).fill(null);
     const seatSelects = [...byId("seat-settings").querySelectorAll("select[data-seat-index]")];
     const types = Array.from({ length: playerCount }, (_, index) => {
       if (index === 0) return SEAT_TYPE.Human;
       const select = seatSelects.find((item) => Number(item.dataset.seatIndex) === index);
-      if (select) return select.value;
-      return existingTypes[index] ?? SEAT_TYPE.Human;
+      const aiId = select ? Number(select.selectedOptions[0]?.dataset.aiUserId) : previous.aiUserIds?.[index];
+      if (aiId) {
+        aiUserIds[index] = aiId;
+        return SEAT_TYPE.AI;
+      }
+      return select?.value ?? previous.types[index] ?? SEAT_TYPE.Human;
     });
     const botDelay = Number(byId("bot-delay").value);
+    const aiVoices = aiUserIds.map((id, index) => {
+      if (!id) return false;
+      if (previous.aiUserIds?.[index] !== id) return true;
+      return settingsForm.querySelector(`[data-voice-index="${index}"]`)?.checked ?? previous.aiVoices?.[index] ?? true;
+    });
+    const asrId = Number(byId("asr-connection").value);
+    const seats = { mode, playerCount, types, aiUserIds, aiVoices, botDelay, difficulty: byId("difficulty").value };
+    if (mode === previous.mode && previous.topics) seats.topics = previous.topics;
+    if (asrId && types.includes(SEAT_TYPE.AI)) seats.asrId = asrId;
 
     if (mode === MODE.Undercover) {
       const allowed = getAllowedUndercoverCounts(playerCount);
       const selected = Number(byId("undercover-count").value);
       const undercoverCount = allowed.includes(selected) ? selected : allowed[0];
-      return { mode, playerCount, types, botDelay, undercoverCount };
+      return { ...seats, undercoverCount };
     }
 
     const guessesInput = byId("max-guesses");
     const maxGuesses = Number.isInteger(guessesInput.valueAsNumber) && guessesInput.valueAsNumber >= 1
       ? guessesInput.valueAsNumber
       : HEDBANZ_DEFAULT_MAX_GUESSES;
-    return { mode, playerCount, types, botDelay, maxGuesses };
+    return { ...seats, maxGuesses };
   }
 
   /** 根据服务端下发的待处理请求渲染对应玩家输入控件，提交后发送到后端。 */
-  renderDecisionControls(request, seatLabel) {
+  renderDecisionControls(request, seatLabel, phase) {
     const submitDecision = (value) => {
       if (!this.#decisionBinding) return;
       try {
@@ -195,7 +287,7 @@ export class InteractionPageInput {
     };
 
     if (request.type === INTERACTION_SPEAK) {
-      return this.#renderUndercoverSpeechForm(submitDecision);
+      return this.#renderSpeechForm(submitDecision, phase, request, seatLabel);
     }
     if (request.type === UndercoverDecisionType.Vote) {
       return this.#renderUndercoverVoteButtons(request, seatLabel, submitDecision);
@@ -212,17 +304,21 @@ export class InteractionPageInput {
     return element("p", "muted", "等待操作…");
   }
 
-  /** 谁是卧底描述词条输入框。 */
-  #renderUndercoverSpeechForm(submit) {
+  /** 描述、猜错点评和感言共用发言端口。 */
+  #renderSpeechForm(submit, phase, request, seatLabel) {
     const form = element("form", "decision-form");
-    const label = element("label", "decision-prompt", `${REQUEST_LABEL[INTERACTION_SPEAK]}（请勿直接说出词语本身）`);
+    const comment = phase === HedbanzPhase.Comment;
+    const reflection = phase === HedbanzPhase.Reflection;
+    const title = comment ? `${seatLabel(request.targetId)} 猜了「${request.guess}」，请给一句评价或提示，别透露答案。`
+      : reflection ? "本局已揭晓，分享一句游戏感言吧。" : `${REQUEST_LABEL[INTERACTION_SPEAK]}（请勿直接说出词语本身）`;
+    const label = element("label", "decision-prompt", title);
     const input = element("textarea", "speech-input");
     input.id = "undercover-speech-input";
     input.rows = 2;
     input.required = true;
-    input.placeholder = "输入对当前词语特征的描述…";
+    input.placeholder = comment ? "输入点评或提示…" : reflection ? "输入赛后感言…" : "输入对当前词语特征的描述…";
     label.htmlFor = input.id;
-    const send = element("button", "button button-primary", "发送描述");
+    const send = element("button", "button button-primary", comment ? "发送点评" : reflection ? "发表感言" : "发送描述");
     send.type = "submit";
     form.append(label, input, element("div", "action-buttons"));
     form.lastChild.append(send);
@@ -339,11 +435,27 @@ export class InteractionPageInput {
     return form;
   }
 
+  /** 在人数框旁即时反馈当前玩法的限制，避免失焦校验抢回焦点。 */
+  validatePlayerCount() {
+    const count = byId("player-count");
+    const error = byId("player-count-error");
+    const valid = count.validity.valid;
+    count.setAttribute("aria-invalid", String(!valid));
+    error.hidden = valid;
+    error.textContent = valid ? "" : `玩家人数应为 ${count.min} 至 ${count.max} 的整数。`;
+    return valid;
+  }
+
   /** 响应左侧游戏设置与座位类型改动，未入房时更新本地草稿，房主等待中实时同步给后端。 */
   #handleSettingsChange() {
     const settingsForm = byId("interaction-settings");
+    if (!this.validatePlayerCount()) return;
     if (!settingsForm.reportValidity()) return;
-    const settings = this.readSettingsFromForm();
+    this.#applySettings(this.readSettingsFromForm());
+  }
+
+  #applySettings(settings) {
+    this.#onControlError(null);
     const room = this.#online.room;
     if (!room) {
       this.draftSettings = settings;

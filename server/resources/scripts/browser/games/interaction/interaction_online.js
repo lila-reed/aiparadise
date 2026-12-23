@@ -12,6 +12,10 @@ export class InteractionOnline {
   room = null;
   /** 最新收到的大厅状态及公开房间列表。 */
   lobby = null;
+  /** 当前连接可选的 AI 账号公开资料。 */
+  aiUsers = [];
+  /** 仅含名称、模型和编号的语音识别连接。 */
+  asrEntries = [];
   /** 当前连接和重连计时器。 */
   #socket = null;
   #retry = null;
@@ -83,6 +87,8 @@ export class InteractionOnline {
   /** 触发断线后的房间清理通知。 */
   #handleDisconnect(code) {
     this.lobby = null;
+    this.aiUsers = [];
+    this.asrEntries = [];
     const previousRoom = this.room;
     this.room = null;
     this.#emit({
@@ -96,8 +102,17 @@ export class InteractionOnline {
   #receive(message) {
     switch (message.type) {
       case INTERACTION_EVENT.Lobby:
+        if (message.aiEnabled && !this.lobby?.aiEnabled) this.send(INTERACTION_REQUEST.AIUsers);
+        if (!message.aiEnabled) {
+          this.aiUsers = [];
+          this.asrEntries = [];
+        }
         this.lobby = message;
         this.#invite.receiveLobby(message.authenticated);
+        break;
+      case INTERACTION_EVENT.AIUsers:
+        this.aiUsers = message.users;
+        this.asrEntries = message.asrEntries ?? [];
         break;
       case INTERACTION_EVENT.Room:
         this.room = message;
@@ -110,6 +125,7 @@ export class InteractionOnline {
         this.#invite.leaveRoom();
         break;
       case INTERACTION_EVENT.State:
+      case INTERACTION_EVENT.Voice:
         if (message.roomId !== this.room?.id || message.matchId !== this.room.matchId) return;
         break;
       case INTERACTION_EVENT.Error:

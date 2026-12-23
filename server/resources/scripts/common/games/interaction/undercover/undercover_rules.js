@@ -30,6 +30,7 @@ export const UndercoverPhase = Object.freeze({
   Vote: "vote",
   RunoffVote: "runoff_vote",
   Finished: "finished",
+  Reflection: "reflection",
 });
 
 /** 谁是卧底玩法特定决策类型（发言复用 INTERACTION_SPEAK）。 */
@@ -48,6 +49,7 @@ export const UndercoverSpeechTopic = Object.freeze({
  * @typedef {object} UndercoverWordEntry
  * @property {string|null} category 词条分类，未配置时为 null。
  * @property {string[]} words 同类相近词组（至少两个互不相同的词）。
+ * @property {string[]} [clues] 本组词共用的 Bot 备用线索。
  */
 
 /**
@@ -63,7 +65,7 @@ export function validateUndercoverWordBank(raw) {
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
       throw new TypeError(`谁是卧底词库第 ${index + 1} 项必须是对象。`);
     }
-    const rawEntry = /** @type {{ category?: unknown, words?: unknown }} */ (entry);
+    const rawEntry = /** @type {{ category?: unknown, words?: unknown, clues?: unknown }} */ (entry);
     const category = rawEntry.category === undefined || rawEntry.category === null
       ? null
       : requireNonEmptyText(rawEntry.category, `谁是卧底词库第 ${index + 1} 项的分类无效。`);
@@ -75,7 +77,10 @@ export function validateUndercoverWordBank(raw) {
     if (uniqueWords.length < 2) {
       throw new RangeError(`谁是卧底词库第 ${index + 1} 项至少需要 2 个不同的词。`);
     }
-    return { category, words: uniqueWords };
+    if (rawEntry.clues === undefined) return { category, words: uniqueWords };
+    if (!Array.isArray(rawEntry.clues)) throw new TypeError(`谁是卧底词库第 ${index + 1} 项的 clues 必须是数组。`);
+    const clues = rawEntry.clues.map(value => requireNonEmptyText(value, `谁是卧底词库第 ${index + 1} 项包含空线索。`));
+    return { category, words: uniqueWords, clues: [...new Set(clues)] };
   });
 }
 

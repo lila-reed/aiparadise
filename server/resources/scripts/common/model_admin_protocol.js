@@ -1,9 +1,13 @@
 /** 后台连接管理资源。 */
 export const MODEL_ADMIN = Object.freeze({
   root: '/api/manager/models', keys: 'keys', users: 'users', devices: 'devices', subscriptions: 'subscriptions',
-  speech: 'speech', speechUsers: 'speech-users', speechVoices: 'speech-voices', speechPreview: 'speech-preview',
+  speech: 'speech', speechUsers: 'speech-users', speechVoices: 'speech-voices', speechPreview: 'speech-preview', asr: 'asr',
   voiceDesign: 'voice-design', voiceClone: 'voice-clone',
 });
+
+/** Qwen ASR 服务端允许的模型与地域。 */
+export const ASR_MODELS = Object.freeze(['qwen-audio-3.1-asr-flash', 'qwen-audio-3.0-asr-flash']);
+export const ASR_REGIONS = Object.freeze(['cn-beijing', 'ap-southeast-1']);
 
 /** 参考音频的原文件上限和浏览器编码为 Data URI 时使用的媒体类型。 */
 export const VOICE_CLONE = Object.freeze({

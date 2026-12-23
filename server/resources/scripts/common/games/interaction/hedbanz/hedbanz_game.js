@@ -3,6 +3,8 @@ import {
   createInteractionPlayerIds,
   InteractionActionHistory,
   InteractionBallot,
+  INTERACTION_SPEAK,
+  InteractionDiscussion,
   randomInteractionIndex,
   requireInteractionChoice,
   requireNonEmptyText,
@@ -45,9 +47,10 @@ const INITIAL_RANK = 1;
  */
 
 /**
- * @typedef {{ id: string, type: typeof HedbanzDecisionType.AskQuestion, targetIds: string[], canTargetAll: true }
+ * @typedef {import("../interaction_rules.js").InteractionSpeechRequest
+ *   | { id: string, type: typeof HedbanzDecisionType.AskQuestion, targetIds: string[], canTargetAll: true }
  *   | { id: string, type: typeof HedbanzDecisionType.AnswerQuestion, questionerId: string, targetWord: string, question: string }
- *   | { id: string, type: typeof HedbanzDecisionType.GuessWord, remainingGuesses: number, canPass: true }} HedbanzRequest 提问、解答或猜词请求。
+ *   | { id: string, type: typeof HedbanzDecisionType.GuessWord, remainingGuesses: number, canPass: true }} HedbanzRequest 提问、解答、猜词或发言请求。
  */
 
 /**
@@ -123,6 +126,8 @@ const INITIAL_RANK = 1;
  * @property {HedbanzGuessRecord[]} guessHistory 公开猜测记录。
  * @property {HedbanzRankingEntry[]} rankings 终局排名列表（按名次升序，未结束为空）。
  * @property {string[]} winnerIds 第一名玩家列表（未结束为空）。
+ * @property {import("../interaction_rules.js").InteractionSpeech[]} socialHistory 公开点评与感言。
+ * @property {string|null} socialSpeakerId 当前社交发言者。
  */
 
 /**
@@ -134,12 +139,14 @@ export class HedbanzGame extends InteractionGame {
    * @param {object} [options] 开局配置。
    * @param {readonly string[]} [options.playerIds] 按座位顺序排列的玩家标识。
    * @param {number} [options.maxGuesses=HEDBANZ_DEFAULT_MAX_GUESSES] 每名玩家允许猜错的最大次数。
+   * @param {boolean} [options.socialRounds=false] 是否启用猜错点评和终局感言。
    * @param {readonly HedbanzWordGroup[]} [options.wordBank] 词库数据，可通过 loadWordBank() 从 JSON 载入。
    * @param {() => number} [options.random] 抽取词组和分词的随机源。
    */
   constructor({
     playerIds = createInteractionPlayerIds(HEDBANZ_DEFAULT_PLAYERS),
     maxGuesses = HEDBANZ_DEFAULT_MAX_GUESSES,
+    socialRounds = false,
     wordBank,
     random = Math.random,
   } = {}) {
@@ -153,8 +160,8 @@ export class HedbanzGame extends InteractionGame {
       playerIds,
       minPlayers: HEDBANZ_MIN_PLAYERS,
       random,
-      createRules: (ids) => new HedbanzRules(ids, resolvedMaxGuesses, validatedWordBank),
-      options: { maxGuesses: resolvedMaxGuesses },
+      createRules: (ids) => new HedbanzRules(ids, resolvedMaxGuesses, validatedWordBank, socialRounds),
+      options: { maxGuesses: resolvedMaxGuesses, socialRounds },
     });
   }
 
@@ -216,6 +223,10 @@ class HedbanzRules {
   #currentIndex = 0;
   /** @type {{ questionerId: string, targetId: string|null, responderIds: string[], question: string, ballot: InteractionBallot<string>, answers: { playerId: string, answer: string }[] }|null} 当前进行中的提问。 */
   #pendingTurn = null;
+  /** @type {boolean} */
+  #socialRounds;
+  /** 社交发言也按座次排队，所有座位都能参与。 */
+  #social = new InteractionDiscussion();
   /** @type {HedbanzQuestionRecord[]} 已完成的问答历史。 */
   #qaHistory = [];
   /** @type {HedbanzGuessRecord[]} 猜测历史记录。 */
@@ -227,11 +238,13 @@ class HedbanzRules {
    * @param {readonly string[]} ids 已验证的座位。
    * @param {number} maxGuesses 猜测次数上限。
    * @param {HedbanzWordGroup[]|null} wordBank 校验过的词库。
+   * @param {boolean} socialRounds 是否安排点评和感言，旧回放默认跳过。
    */
-  constructor(ids, maxGuesses, wordBank) {
+  constructor(ids, maxGuesses, wordBank, socialRounds = false) {
     this.#ids = ids;
     this.#maxGuesses = maxGuesses;
     this.#wordBank = wordBank;
+    this.#socialRounds = socialRounds === true;
     this.#nextBottomRank = ids.length;
     for (const id of ids) {
       this.#statuses.set(id, HedbanzPlayerStatus.Active);
@@ -281,7 +294,7 @@ class HedbanzRules {
    * @returns {HedbanzState} 状态快照。
    */
   getState(playerId) {
-    const finished = this.#phase === HedbanzPhase.Finished;
+    const finished = this.#phase === HedbanzPhase.Finished || this.#phase === HedbanzPhase.Reflection;
     return {
       phase: this.#phase,
       turn: this.#turn,
@@ -304,6 +317,8 @@ class HedbanzRules {
       guessHistory: this.#guessHistory,
       rankings: finished ? this.#buildRankings() : [],
       winnerIds: finished ? this.#ids.filter((id) => this.#ranks.get(id) === INITIAL_RANK) : [],
+      socialHistory: this.#social.getHistory(playerId),
+      socialSpeakerId: this.#social.publicSpeakerId,
     };
   }
 
@@ -316,9 +331,9 @@ class HedbanzRules {
     };
   }
 
-  /** @returns {import("../interaction_rules.js").InteractionSpeech[]} 额头猜词使用结构化问答记录，无自由发言队列。 */
-  getSpeechHistory() {
-    return [];
+  /** 问答由结构化记录提供，自由发言包含猜错点评和赛后感言。 */
+  getSpeechHistory(playerId) {
+    return this.#social.getHistory(playerId);
   }
 
   /**
@@ -334,6 +349,7 @@ class HedbanzRules {
    * @returns {HedbanzRequest|null} 该座位待处理的决策请求。
    */
   getRequest(playerId) {
+    if (this.#social.speakerId !== null) return this.#social.getRequest(playerId);
     if (this.#statuses.get(playerId) !== HedbanzPlayerStatus.Active) {
       return null;
     }
@@ -374,6 +390,14 @@ class HedbanzRules {
     const request = this.getRequest(playerId);
     if (request === null) {
       throw new Error("当前没有有效的额头猜词决策请求。");
+    }
+    if (request.type === INTERACTION_SPEAK) {
+      this.#social.speak(playerId, value);
+      if (this.#social.speakerId === null) {
+        if (this.#phase === HedbanzPhase.Comment) this.#advanceTurn();
+        else this.#phase = HedbanzPhase.Finished;
+      }
+      return { type, value };
     }
     switch (request.type) {
       case HedbanzDecisionType.AskQuestion:
@@ -573,7 +597,13 @@ class HedbanzRules {
       remainingGuesses,
     }, null);
     this.#pendingTurn = null;
-    this.#advanceTurn();
+    if (this.#socialRounds && guess !== null && correct === false) {
+      this.#phase = HedbanzPhase.Comment;
+      this.#social.begin(`${this.#turn}:comment`, this.#round, this.#phase,
+        this.#ids.filter(id => id !== playerId), null, false, { turn: this.#turn, targetId: playerId, guess });
+    } else {
+      this.#advanceTurn();
+    }
     return guess;
   }
 
@@ -586,7 +616,10 @@ class HedbanzRules {
         this.#statuses.set(lastPlayerId, HedbanzPlayerStatus.Remaining);
         this.#ranks.set(lastPlayerId, this.#nextTopRank);
       }
-      this.#phase = HedbanzPhase.Finished;
+      this.#phase = this.#socialRounds ? HedbanzPhase.Reflection : HedbanzPhase.Finished;
+      if (this.#socialRounds) {
+        this.#social.begin("reflection", this.#round, this.#phase, this.#ids, null, false, { turn: this.#turn });
+      }
       return;
     }
 

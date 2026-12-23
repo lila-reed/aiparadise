@@ -23,7 +23,7 @@ function createCatalog(): LLMConfig {
   return new LLMConfig([provider]);
 }
 
-test('ModelProbe checks provider key ownership, hides raw failures, and persists one recent result per key', async () => {
+test('ModelProbe checks provider key ownership, hides raw failures, and persists one recent result per key', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'aiparadise-model-probe-'));
   const filePath = join(directory, 'model_probes.json');
   initializeSqliteManager(':memory:');
@@ -40,6 +40,27 @@ test('ModelProbe checks provider key ownership, hides raw failures, and persists
   });
 
   try {
+    await t.test('按服务商发送相应的输出上限，OpenAI 探测不附加采样温度', async t => {
+      const openai = 'openai-chatgpt';
+      const model = 'gpt-6.3-astra';
+      const openaiKey = models.addKey(openai, 'offline-openai', admin.id);
+      const requests: object[] = [];
+      t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+        requests.push(JSON.parse(String(init.body)));
+        return Response.json({ choices: [{ message: { content: 'OK' } }] });
+      });
+      const catalog = await LLMConfig.load();
+      const openaiProbe = new ModelProbe(catalog, { filePath });
+      const legacyProbe = new ModelProbe(createCatalog(), { filePath });
+      assert.equal((await openaiProbe.probe({ provider: openai, keyId: openaiKey, model })).ok, true);
+      assert.equal((await legacyProbe.probe({ provider: PROVIDER, keyId, model })).ok, true);
+      const messages = [{ role: 'user', content: 'Reply with OK.' }];
+      assert.deepEqual(requests, [
+        { model, messages, max_completion_tokens: 8 },
+        { model, messages, max_tokens: 8 },
+      ]);
+    });
+
     const success = await probe.probe({ provider: PROVIDER, keyId, model: 'requested-model' });
     assert.deepEqual(success, {
       provider: PROVIDER, keyId, model: 'requested-model', ok: true, at: 100, message: '连接成功',

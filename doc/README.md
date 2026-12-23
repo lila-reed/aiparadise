@@ -8,7 +8,7 @@
 
 ## AI 与 Agent
 
-- [模型连接、账号与密钥管理](ai/model_access.md) · [AI 用户默认语音](ai/model_access.md#默认语音)
+- [模型连接、账号与密钥管理](ai/model_access.md) · [AI 用户默认语音](ai/model_access.md#默认语音) · [千问语音识别](ai/model_access.md#千问语音识别)
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
 - [Agent 运行时计划](ai/agent_runtime_plan.md) · [Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
 - [编程实验台与比赛](ai/agent-draft/README.md) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)
@@ -21,7 +21,7 @@
 | 扑克 | [攉龙规则](games/poker/poker-huolong-rules.md) · [攉龙 Bot](games/poker/poker-huolong-bot.md) · [红心大战和斗地主等玩法源码](../server/resources/scripts/common/games/poker/) |
 | 麻将 | [基础麻将与大同麻将](games/mahjong/mahjong-rules.md) |
 | 推理圆桌 | [狼人杀和阿瓦隆配置](../server/resources/config/deduction_rules.json) · [规则引擎](../server/resources/scripts/common/games/deduction/) |
-| 互动派对 | [谁是卧底与猜词规则](games/interaction/interaction-rules.md) |
+| 互动派对 | [谁是卧底与猜词规则](games/interaction/interaction-rules.md) · [开局设置和对局记录](games/interaction/interaction-rules.md#开局设置和对局记录) · [AI 用户入座与人格设置](games/interaction/interaction-rules.md#ai-用户参赛) · [语音发言和回放](games/interaction/interaction-rules.md#语音发言和回放) |
 
 ## 公共库与独立工程
 

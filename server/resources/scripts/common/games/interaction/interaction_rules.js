@@ -74,6 +74,8 @@ export class InteractionActionHistory {
  * @property {"public"|"private"} channel 发言范围。
  * @property {string} topic 发言场景，由各游戏定义。
  * @property {boolean} allowSkip 是否允许提交 null 跳过发言。
+ * @property {string} [targetId] 本次发言面向的玩家。
+ * @property {string} [guess] 被点评的猜测。
  */
 
 /**
@@ -83,10 +85,15 @@ export class InteractionActionHistory {
  * @property {"public"|"private"} channel 发言范围。
  * @property {string} topic 发言场景。
  * @property {string|null} text 发言内容，null 表示跳过。
+ * @property {string} [requestId] 用于关联语音的发言请求编号。
+ * @property {number} [turn] 发言所在的回合。
+ * @property {string} [targetId] 被点评玩家。
  */
 
 /** 管理按座位轮流发言的队列及各视角可读的历史。 */
 export class InteractionDiscussion {
+  /** @type {{ turn?: number, targetId?: string, guess?: string }|undefined} 公开点评和感言的关联信息。 */
+  #context;
   /** @type {{ id: string, round: number, topic: string, speakers: readonly string[], audience: readonly string[]|null, allowSkip: boolean }|null} 当前发言安排。 */
   #current = null;
   /** 当前发言者在安排中的索引。 */
@@ -111,8 +118,10 @@ export class InteractionDiscussion {
    * @param {readonly string[]} speakers 有序发言者。
    * @param {readonly string[]|null} [audience] 固定听众，null 表示公开。
    * @param {boolean} [allowSkip=true] 是否允许提交 null 跳过发言。
+   * @param {{ turn?: number, targetId?: string, guess?: string }} [context] 需要关联语音或点评对象的发言信息。
    */
-  begin(id, round, topic, speakers, audience = null, allowSkip = true) {
+  begin(id, round, topic, speakers, audience = null, allowSkip = true, context) {
+    this.#context = context;
     this.#current = {
       id,
       round,
@@ -139,6 +148,7 @@ export class InteractionDiscussion {
       channel: current.audience === null ? InteractionSpeechChannel.Public : InteractionSpeechChannel.Private,
       topic: current.topic,
       allowSkip: current.allowSkip,
+      ...this.#context,
     };
   }
 
@@ -160,7 +170,8 @@ export class InteractionDiscussion {
       throw new TypeError(current.allowSkip ? "发言必须提供非空文本，跳过时请提交 null。" : "发言必须提供非空文本。");
     }
     const { audience, round, topic } = current;
-    this.#history.push({ speech: { playerId, round, topic, channel: request.channel, text }, audience });
+    const details = this.#context && { requestId: request.id, turn: this.#context.turn, targetId: request.targetId };
+    this.#history.push({ speech: { playerId, round, topic, channel: request.channel, text, ...details }, audience });
     this.#index += 1;
     if (this.speakerId === null) {
       this.#current = null;

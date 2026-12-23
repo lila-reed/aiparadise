@@ -79,7 +79,7 @@ export class InteractionGameInput {
 
 /** 将决策绑定到一个座位，并读取该座位可见的历史记录。 */
 export class InteractionGameOutput {
-  /** @type {{ submit: (decision: InteractionDecision, requestId?: string) => void, readSpeech: () => InteractionSpeech[], readActions: () => unknown[] }|null} 已绑定的座位接口。 */
+  /** @type {{ submit: (decision: InteractionDecision, requestId?: string, audio?: {mimeType: 'audio/wav'|'audio/mpeg', data: string}) => void, readSpeech: () => InteractionSpeech[], readActions: () => unknown[] }|null} 已绑定的座位接口。 */
   #source = null;
 
   /** @returns {boolean} 是否已注册。 */
@@ -90,12 +90,22 @@ export class InteractionGameOutput {
   /**
    * @param {InteractionDecision} decision 当前玩法请求的决策。
    * @param {string} [requestId] 读取决策请求时的标识，异步调用时应提供。
+   * @param {{mimeType: 'audio/wav'|'audio/mpeg', data: string}} [audio] 可选的发言音频。
    */
-  submitDecision(decision, requestId) {
+  submitDecision(decision, requestId, audio) {
     if (this.#source === null) {
       throw new Error("决策提交对象尚未注册到游戏。");
     }
-    this.#source.submit(decision, requestId);
+    this.#source.submit(decision, requestId, audio);
+  }
+
+  /**
+   * @param {string} text 本次发言内容。
+   * @param {string} [requestId] 当前座位发言请求标识。
+   * @param {{mimeType: 'audio/wav'|'audio/mpeg', data: string}} [audio] 随动作写入回放的音频。
+   */
+  submitSpeech(text, requestId, audio) {
+    this.submitDecision({ type: INTERACTION_SPEAK, value: text }, requestId, audio);
   }
 
   /** @returns {InteractionSpeech[]} 当前座位可见的发言历史。 */
@@ -115,7 +125,7 @@ export class InteractionGameOutput {
   }
 
   /**
-   * @param {(decision: InteractionDecision, requestId?: string) => void} submit 提交已绑定座位的决策。
+   * @param {(decision: InteractionDecision, requestId?: string, audio?: {mimeType: 'audio/wav'|'audio/mpeg', data: string}) => void} submit 提交已绑定座位的决策。
    * @param {() => InteractionSpeech[]} readSpeech 读取已绑定座位的发言历史。
    * @param {() => unknown[]} readActions 读取已绑定座位的行动记录。
    * @returns {Subscription} 解除绑定的句柄。

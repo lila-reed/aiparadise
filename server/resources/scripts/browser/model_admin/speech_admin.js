@@ -87,6 +87,8 @@ export async function bindSpeechProfile(userId) {
   const model = get('voice-model');
   const voice = get('voice-id');
   const list = get('voice-list');
+  const listStatus = get('voice-list-status');
+  let voiceRequest = 0;
   const speed = get('voice-speed');
   const param = get('voice-param');
   const audio = get('voice-audio');
@@ -94,7 +96,7 @@ export async function bindSpeechProfile(userId) {
   let entries, saved, provider;
   get('speech-profile').hidden = false;
 
-  /** 保存、查询和试听串行执行，避免旧连接的响应覆盖当前输入。 */
+  /** 读取配置、保存和试听串行执行。 */
   async function run(status, task) {
     if (form.inert) return;
     form.inert = true;
@@ -110,24 +112,47 @@ export async function bindSpeechProfile(userId) {
     audio.hidden = true;
   }
 
-  /** 同类连接可沿用语速等参数，切换千问密钥时不沿用另一密钥的音色 ID。 */
+  /** 复用录音棚的分组。列表缺少当前音色时保留原 ID，允许手动调整。 */
+  async function loadVoices(entryId, requestId) {
+    listStatus.hidden = false;
+    listStatus.textContent = '正在读取音色…';
+    try {
+      const { voices } = await request('/' + MODEL_ADMIN.speechVoices + '/' + entryId);
+      if (requestId !== voiceRequest) return;
+      list.prepend(...voiceOptions(voices));
+      if (!voice.value && voices.length) voice.value = voices[0].id;
+      list.value = voices.some(item => item.id === voice.value) ? voice.value : '';
+      get('voice-custom').hidden = !!list.value;
+      listStatus.hidden = !!voices.length;
+      listStatus.textContent = voices.length ? '' : '暂无可选音色，请手动填写音色 ID。';
+    } catch (error) {
+      if (requestId === voiceRequest) listStatus.textContent = error.message + ' 可手动填写音色 ID。';
+    } finally {
+      if (requestId === voiceRequest) list.disabled = false;
+    }
+  }
+
+  /** 同类连接可沿用语速等参数，音色 ID 只回填到原连接。 */
   function selectEntry() {
+    const requestId = ++voiceRequest;
     const selected = entries.find(item => item.available && item.id === Number(entry.value));
     get('voice-fields').hidden = !selected;
-    list.hidden = true;
-    list.replaceChildren();
+    list.disabled = true;
+    list.replaceChildren(new Option('手动输入音色 ID', ''));
+    get('voice-custom').hidden = false;
     resetAudio();
     if (!selected) return;
     provider = PROVIDERS[selected.provider];
     const previous = saved?.entryId === selected.id || saved?.[provider.param] !== undefined ? saved : null;
     model.value = previous?.model ?? provider.model;
-    voice.value = selected.provider === 'qwen' && previous?.entryId !== selected.id ? '' : previous?.voice ?? '';
+    voice.value = saved?.entryId === selected.id ? saved.voice : '';
     [speed.min, speed.max] = provider.speed;
     speed.value = previous?.speed ?? 1;
     get('voice-param-label').textContent = provider.label;
     [param.min, param.max] = provider.range;
     param.value = previous?.[provider.param] ?? provider.initial;
     message.textContent = '';
+    void loadVoices(selected.id, requestId);
   }
 
   function render(data) {
@@ -172,19 +197,11 @@ export async function bindSpeechProfile(userId) {
     if (window.confirm('清除此用户的默认语音？')) void save(null);
   });
   list.addEventListener('change', () => {
-    if (!list.value) return;
+    get('voice-custom').hidden = !!list.value;
     voice.value = list.value;
     const targetModel = list.selectedOptions[0].dataset.model;
     if (targetModel) model.value = targetModel;
   });
-  voice.addEventListener('input', () => { list.value = voice.value; });
-  get('voice-load').addEventListener('click', () => run('正在获取音色…', async () => {
-    const { voices } = await request('/' + MODEL_ADMIN.speechVoices + '/' + entry.value);
-    list.replaceChildren(new Option('选择音色', ''), ...voiceOptions(voices));
-    list.hidden = !voices.length;
-    if (voices.some(item => item.id === voice.value)) list.value = voice.value;
-    return voices.length ? '可从列表选择，也可手动输入其他音色 ID。' : '暂无音色，请手动填写 ID。';
-  }));
   get('voice-preview').addEventListener('click', () => {
     if (!form.reportValidity()) return;
     const text = get('voice-text').value.trim();
