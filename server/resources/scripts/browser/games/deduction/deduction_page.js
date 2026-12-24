@@ -58,12 +58,62 @@ let historyTab = HISTORY_TAB.Speech;
 let ruleGuides = null;
 /** 供界面初次加载及规则按钮共用的请求。 */
 let ruleGuideRequest = null;
+/** 房主尚未提交的 AI 选座，首座和真人座始终为空。 */
+let aiUserIds = [];
 
 /** 提示设置、回放或玩家操作的错误。 */
 function showError(id, error = null) {
   const target = byId(id);
   target.hidden = error === null;
   target.textContent = error === null ? "" : error instanceof Error ? error.message : String(error);
+}
+
+/** 根据人数、真人占座及角色的 SDK 可用性刷新房主选项。 */
+function renderAISeats(current, fill = false) {
+  const field = byId("ai-settings");
+  field.hidden = !online.aiEnabled || byId("match-settings").disabled;
+  if (field.hidden) {
+    aiUserIds = [];
+    return;
+  }
+  const users = online.aiUsers.filter(user => user.modes.includes(modePicker.value));
+  const draft = current ? current.aiUserIds ?? [] : aiUserIds;
+  const reserved = index => {
+    const member = online.room?.seats[index];
+    return (!online.room && index === 0) || (member?.name && !member.ai);
+  };
+  aiUserIds = Array.from({ length: Number(countPicker.value) }, (_, i) => reserved(i) ? null : draft[i] ?? null);
+  const available = users.filter(user => !aiUserIds.includes(user.id));
+  if (fill) {
+    for (let i = 0; i < aiUserIds.length && available.length; i++) {
+      if (!reserved(i) && !aiUserIds[i]) aiUserIds[i] = available.shift().id;
+    }
+  }
+  const rows = [];
+  aiUserIds.forEach((selected, i) => {
+    if (reserved(i)) return;
+    const row = element("label", "setting-row");
+    const picker = element("select");
+    picker.dataset.aiSeat = String(i);
+    picker.add(new Option("等待真人", ""));
+    for (const user of online.aiUsers) {
+      const usable = users.includes(user);
+      const option = new Option(usable ? user.name : `${user.name}（无可用连接）`, String(user.id));
+      option.disabled = !usable || (user.id !== selected && aiUserIds.includes(user.id));
+      picker.add(option);
+    }
+    if (selected && !online.aiUsers.some(user => user.id === selected)) {
+      picker.add(new Option("角色已失效，请重选", String(selected)));
+    }
+    picker.value = String(selected ?? "");
+    row.append(element("span", "", `${i + 1} 号座`), picker);
+    rows.push(row);
+  });
+  byId("ai-help").textContent = users.length
+    ? "房主可在观战席开局。AI 发言和行动将使用各自的模型额度。"
+    : "暂无可用 AI，请先为 AI 用户配置本玩法支持的模型连接。";
+  byId("ai-seats").replaceChildren(...rows);
+  byId("fill-ai-seats").disabled = !available.length || !aiUserIds.some((id, i) => !id && !reserved(i));
 }
 
 /** 更新人数选项，并保持阿瓦隆附加恶方角色在人数允许的范围内。 */
@@ -87,7 +137,8 @@ function renderSettings(current = null) {
   }
   if (current) countPicker.value = String(current.playerCount);
 
-  byId("match-settings").disabled = !online.room?.host || Boolean(online.room.matchId);
+  byId("match-settings").disabled = Boolean(session || (online.room && (!online.room.host || online.room.matchId)));
+  renderAISeats(current);
   optionalRolesField.hidden = optionalRolesField.disabled = mode !== MODE.Avalon;
   if (mode === MODE.Avalon) {
     const limit = getOptionalEvilLimit(Number(countPicker.value));
@@ -165,12 +216,14 @@ function readSettings() {
 /** 将当前表单转换成房主可提交的设置。 */
 function roomSettings() {
   const { mode, playerIds, optionalRoles } = readSettings();
-  return { mode, playerCount: playerIds.length, optionalRoles };
+  return { mode, playerCount: playerIds.length, optionalRoles, ...(aiUserIds.some(Boolean) ? { aiUserIds } : {}) };
 }
 
 /** 判断表单配置与服务端确认的配置是否一致。 */
 function sameSettings(left, right) {
   return left?.mode === right.mode && left.playerCount === right.playerCount
+    && Array.from({ length: right.playerCount }, (_, i) => left.aiUserIds?.[i] ?? null)
+      .every((id, i) => id === (right.aiUserIds?.[i] ?? null))
     && left.optionalRoles.length === right.optionalRoles.length && left.optionalRoles.every((role) => right.optionalRoles.includes(role));
 }
 
@@ -190,7 +243,7 @@ function bindView(match, viewerId) {
 /** 安装本地回放，初次导入时从旁观视角开始。 */
 function installSession(game, configuration, replay, viewerId) {
   session?.binding?.inputHandle.cancel();
-  session = { game, configuration, seats: createSeats(configuration.playerIds), replay, binding: null, viewerId, lastSpeech: null, announcedNight: 0 };
+  session = { game, configuration, seats: createSeats(configuration.playerIds, [], replay.dataset.aiNames), replay, binding: null, viewerId, lastSpeech: null, announcedNight: 0 };
   bindView(session, viewerId);
   renderSettings({ ...configuration, playerCount: configuration.playerIds.length });
   showError("action-error");
@@ -212,7 +265,8 @@ function readView() {
   if (room && onlineMatch) {
     const { game, frame } = onlineMatch;
     return {
-      mode: room.settings.mode, state: game.getState(room.seat), seats: createSeats(room.seats.map(({ id }) => id)), viewerId: room.seat,
+      mode: room.settings.mode, state: room.spectator ? frame.state : game.getState(room.seat),
+      seats: createSeats(room.seats.map(({ id }) => id), room.seats), viewerId: room.seat,
       activeActor: frame.state.self?.request ? room.seat : frame.turn?.playerId ?? null,
       ...turnView(frame.turn), privateAction: frame.privateAction, lastSpeech: frame.lastSpeech,
       replaying: false, sessionActive: true, onlineRoom: room,
@@ -223,7 +277,7 @@ function readView() {
       ? { ...room.settings, playerIds: room.seats.map(({ id }) => id) } : readSettings();
     const game = new MODES[mode].Game({ playerIds, optionalRoles });
     return {
-      mode, seats: createSeats(playerIds), viewerId: room?.seat ?? null, state: game.getState(room?.seat ?? null),
+      mode, seats: createSeats(playerIds, room?.seats), viewerId: room?.seat ?? null, state: game.getState(room?.seat ?? null),
       activeActor: null, visibleActor: null, visibleSpeaker: null, actionPrompt: "", privateAction: false,
       lastSpeech: null, replaying: false, sessionActive: false, onlineRoom: room,
     };
@@ -249,6 +303,9 @@ function refresh() {
   const room = online.room;
   const editable = Boolean(room?.host && !room.matchId);
   const saved = !room || sameSettings(roomSettings(), room.settings);
+  const count = onlineMatch?.frame.aiFallbackCount;
+  byId("ai-status").hidden = !count;
+  byId("ai-status").textContent = count ? `AI 未返回有效操作，已由系统代行 ${count} 次。` : "";
   byId("save-room-settings").hidden = !editable;
   byId("save-room-settings").disabled = saved;
   byId("start-game").disabled = !editable || !saved || room.seats.some(({ online }) => !online);
@@ -361,6 +418,9 @@ function returnToSettings() {
 
 /** 应用服务端确认的设置与座位，首次入房时退出本地回放。 */
 function receiveRoom(room, previous) {
+  // 观众进出只更新大厅数量，保留玩家正在编辑的发言和队伍选择。
+  if (room.matchId && room.matchId === previous?.matchId && room.finished === previous.finished
+    && room.spectators !== previous.spectators) return;
   importRevision += 1;
   session?.binding?.inputHandle.cancel();
   session = null;
@@ -376,8 +436,9 @@ function receiveRoom(room, previous) {
 function receiveState(frame) {
   const { settings, seats, seat } = online.room;
   const starting = onlineMatch === null;
-  const game = onlineMatch?.game ?? new MODES[settings.mode].Game({ playerIds: seats.map(({ id }) => id), optionalRoles: settings.optionalRoles });
-  game.applyNetworkState(seat, frame.state);
+  const game = online.room.spectator ? null : onlineMatch?.game
+    ?? new MODES[settings.mode].Game({ playerIds: seats.map(({ id }) => id), optionalRoles: settings.optionalRoles });
+  game?.applyNetworkState(seat, frame.state);
   onlineMatch = { game, frame, announcedNight: onlineMatch?.announcedNight ?? 0 };
   if (starting) collapseGameControls();
   showError("control-error");
@@ -388,6 +449,7 @@ function receiveState(frame) {
 function leaveRoom(event) {
   if (event.dataset) endedReplay = event.dataset;
   onlineMatch = null;
+  aiUserIds = [];
   if (nightDialog.open) nightDialog.close();
   renderSettings();
   showError("control-error", event.message ?? null);
@@ -395,14 +457,28 @@ function leaveRoom(event) {
 }
 
 const online = new DeductionOnline({ room: receiveRoom, state: receiveState, left: leaveRoom, replay: downloadReplay,
+  settings: roomSettings,
+  aiUsers: () => {
+    if (session || onlineMatch) return;
+    renderAISeats();
+    refresh();
+  },
   error: (error) => showError("control-error", error) });
 
 settings.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!byId("start-game").disabled) online.send(DEDUCTION_REQUEST.Start);
 });
-settings.addEventListener("change", () => {
+settings.addEventListener("change", ({ target }) => {
+  if (target.dataset.aiSeat) aiUserIds[Number(target.dataset.aiSeat)] = Number(target.value) || null;
+  if (target.name === "deduction-mode") {
+    aiUserIds = aiUserIds.map(id => online.aiUsers.some(user => user.id === id && user.modes.includes(target.value)) ? id : null);
+  }
   renderSettings();
+  refresh();
+});
+byId("fill-ai-seats").addEventListener("click", () => {
+  renderAISeats(null, true);
   refresh();
 });
 byId("save-room-settings").addEventListener("click", () => online.send(DEDUCTION_REQUEST.Configure, { settings: roomSettings() }));

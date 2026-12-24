@@ -72,6 +72,12 @@ export class InteractionPageInput {
     byId("create-interaction-room").addEventListener("click", () => {
       this.#runControl(() => this.createRoom());
     });
+    byId("create-watching").addEventListener("click", () => this.#runControl(() => this.createRoom(true)));
+    byId("switch-seat").addEventListener("click", () => {
+      const room = this.#online.room;
+      if (room.spectator) this.joinRoom(room.id);
+      else this.watchRoom(room.id);
+    });
     byId("refresh-ai-users").addEventListener("click", () => {
       this.#runControl(() => this.#online.send(INTERACTION_REQUEST.AIUsers));
     });
@@ -181,12 +187,17 @@ export class InteractionPageInput {
   }
 
   /** 读取当前设置并向后端请求创建联机房间。 */
-  createRoom() {
+  createRoom(spectator = false) {
     const settingsForm = byId("interaction-settings");
     if (!settingsForm.reportValidity()) return;
     const settings = this.readSettingsFromForm();
     this.draftSettings = settings;
-    this.#online.send(INTERACTION_REQUEST.Create, { settings });
+    this.#online.send(INTERACTION_REQUEST.Create, { settings, spectator });
+  }
+
+  /** 观战不领取游戏座位，不绑定发言和操作接口。 */
+  watchRoom(roomId) {
+    this.#runControl(() => this.#online.send(INTERACTION_REQUEST.Watch, { roomId }));
   }
 
   /** 向后端发送加入指定房间和座位的请求。 */
@@ -240,7 +251,7 @@ export class InteractionPageInput {
     const aiUserIds = Array(playerCount).fill(null);
     const seatSelects = [...byId("seat-settings").querySelectorAll("select[data-seat-index]")];
     const types = Array.from({ length: playerCount }, (_, index) => {
-      if (index === 0) return SEAT_TYPE.Human;
+      if (index === 0 && !this.#online.room) return SEAT_TYPE.Human;
       const select = seatSelects.find((item) => Number(item.dataset.seatIndex) === index);
       const aiId = select ? Number(select.selectedOptions[0]?.dataset.aiUserId) : previous.aiUserIds?.[index];
       if (aiId) {

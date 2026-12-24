@@ -19,8 +19,15 @@ export function button(text, action, className = "button") {
   return node;
 }
 
-/** 从共用头像图集选择当前座位的照片。 */
-export function avatar(index, className = "seat-avatar") {
+/** 联机 AI 使用账号头像，其他座位及回放使用共用图集。 */
+export function avatar(index, className = "seat-avatar", avatarPath) {
+  if (avatarPath) {
+    const image = element("img", className);
+    image.alt = "";
+    image.src = avatarPath;
+    image.addEventListener("error", () => image.replaceWith(avatar(index, className)), { once: true });
+    return image;
+  }
   const PORTRAIT_COLUMNS = 4;
   const PORTRAIT_ROWS = 3;
   const portrait = element("span", className);

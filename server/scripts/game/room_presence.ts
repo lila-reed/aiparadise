@@ -171,4 +171,80 @@ export class RoomPresence<Seat, Room extends OnlineRoom<Seat, Client>, Client ex
     clearTimeout(this.reservations.get(room)?.expiration);
     this.reservations.delete(room);
   }
+
+  /** 转换座位或普通观众离开时，撤销无需保留的绑定。 */
+  protected release(room: Room, seat: Seat): void {
+    room.members.delete(seat);
+    this.reservations.get(room)?.seats.delete(seat);
+  }
+}
+
+/** 观战连接使用独立的内部键，协议只发送空座位标识。 */
+const WATCH_PREFIX = 'watch:';
+export function isSpectator(key: string): boolean {
+  return key.startsWith(WATCH_PREFIX);
+}
+
+/** 房主身份独立于参赛座位，观战房主离线也保留回房资格。 */
+export class SpectatorPresence<
+  Room extends OnlineRoom<string, Client> & { hostId: number },
+  Client extends RoomClient<string, Room>,
+> extends RoomPresence<string, Room, Client> {
+  /** 仅返回真实参赛座位，供开局校验和座位配置使用。 */
+  players(room: Room) {
+    return new Map([...this.seats(room)].filter(([key]) => !isSpectator(key)));
+  }
+
+  /** 房主可坐任意玩家席或观战席。 */
+  isHost(room: Room, client: Client): boolean {
+    return room.hostId === client.account?.user_id;
+  }
+
+  /** 以账号识别房主，避免首座换人后错误转移权限。 */
+  hostName(room: Room): string {
+    return roomPlayerName([...this.seats(room).values()].find(account => account.user_id === room.hostId));
+  }
+
+  /** 仅统计当前在线的观众。 */
+  spectators(room: Room): number {
+    return [...room.members.keys()].filter(isSpectator).length;
+  }
+
+  override lobbyDetails(room: Room, client: Client) {
+    const spectators = this.spectators(room);
+    const seat = this.seatOf(room, client);
+    return { canResume: seat !== undefined, resumeSpectator: seat !== undefined && isSpectator(seat),
+      onlinePlayers: room.members.size - spectators, spectators };
+  }
+
+  /** 同一连接开局前可以切换席位，重新连接优先恢复原身份。 */
+  enter(room: Room, client: Client, clients: Iterable<Client>, watch: boolean, locked: boolean, pick: () => string): void {
+    const previous = this.seatOf(room, client);
+    const switching = previous !== undefined && (watch ? !isSpectator(previous)
+      : isSpectator(previous) && client.membership?.room === room);
+    if (locked && switching) throw new Error('开局后不能更换席位。');
+    if (locked && previous === undefined && !watch) throw new Error('房间已满。');
+    const next = previous !== undefined && !switching ? previous : watch ? this.watchKey(client) : pick();
+    if (previous === undefined) this.requireAvailable(room);
+    if (switching) {
+      // 先通过原席位的会话接管校验，再释放旧席位，避免一个账号同时占据两种身份。
+      this.attach(room, previous, client, clients);
+      this.release(room, previous);
+    }
+    this.attach(room, next, client, clients);
+  }
+
+  /** 只使用服务端验证过的登录账号构造观战键。 */
+  watchKey(client: Client): string {
+    if (!client.account) throw new Error('请先登录。');
+    return WATCH_PREFIX + client.account.user_id;
+  }
+
+  /** 普通观众不占用离线席位，离场不会剥夺房主权限。 */
+  override detach(client: Client): Room | undefined {
+    const key = client.membership?.seat;
+    const room = super.detach(client);
+    if (room && key && isSpectator(key) && !this.isHost(room, client)) this.release(room, key);
+    return room;
+  }
 }

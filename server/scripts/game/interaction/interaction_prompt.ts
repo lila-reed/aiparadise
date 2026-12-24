@@ -1,3 +1,5 @@
+import type { GameIdentity, PlayerProfile } from '../game_players.js';
+export type { PlayerProfile } from '../game_players.js';
 import config from '../../../config/interaction_agents.json';
 import { INTERACTION_SPEAK } from '../../../resources/scripts/common/games/interaction/interaction_rules.js';
 import { UndercoverDecisionType, type UndercoverGame } from '../../../resources/scripts/common/games/interaction/undercover/index.js';
@@ -8,30 +10,6 @@ import {
 /** 只接收游戏引擎为当前座位生成的快照。 */
 export type InteractionView = ReturnType<UndercoverGame['getState']> | ReturnType<HedbanzGame['getState']>;
 
-/** 开局时为每个座位摘取的社交资料，不向模型提供用户编号、账号或其他 AI 的人格。 */
-export interface PlayerProfile {
-  /** 本局玩家标识。 */
-  playerId: string;
-  /** 显示昵称。 */
-  nickname: string;
-  /** 个人资料性别。 */
-  gender: string;
-  /** 站点角色。 */
-  role: string;
-  /** 个性签名。 */
-  bio: string;
-}
-
-/** 本次请求使用的基础资料与当前玩法的人格。 */
-interface Identity {
-  /** AI 用户昵称。 */
-  name: string;
-  /** 个性签名。 */
-  bio: string;
-  /** 该玩法的人格和决策习惯。 */
-  persona: string;
-}
-
 const MAX_SPEECH_LENGTH = 500;
 const MAX_QUESTION_LENGTH = 240;
 const MAX_ANSWER_LENGTH = 120;
@@ -41,7 +19,7 @@ const MAX_QUESTIONS = 12;
 const INVALID_DECISION = new Error('AI 操作与当前请求不符。');
 
 /** 每次只给出当前玩法的规则和一个动作格式。局内文本始终留在用户消息中。 */
-export function buildInteractionPrompt(view: InteractionView, identity: Identity, profiles: readonly PlayerProfile[] = []) {
+export function buildInteractionPrompt(view: InteractionView, identity: GameIdentity, profiles: readonly PlayerProfile[] = []) {
   if (!view.self?.request) throw INVALID_DECISION;
   const request = view.self.request;
   const undercover = 'speechHistory' in view;

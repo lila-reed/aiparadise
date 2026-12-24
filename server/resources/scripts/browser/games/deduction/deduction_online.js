@@ -10,6 +10,11 @@ const RECONNECT_DELAY_MS = 2000;
 export class DeductionOnline {
   /** 服务端确认的当前房间。 */
   room = null;
+  /** 登录后按需取得的公开 AI 用户列表。 */
+  aiUsers = [];
+
+  /** 未启用 AI 插件的宿主保留纯真人房间。 */
+  get aiEnabled() { return Boolean(this.#lobby?.aiEnabled); }
   /** 当前页面使用的连接。 */
   #socket = null;
   /** 长连接失败后的重连计时器。 */
@@ -19,12 +24,19 @@ export class DeductionOnline {
   /** 页面交互回调。 */
   #callbacks;
   /** 在页面完成登录后处理推理圆桌邀请。 */
-  #invite = new GameRoomInvite(roomId => this.send(DEDUCTION_REQUEST.Join, { roomId }));
+  #invite = new GameRoomInvite((roomId, watching) => {
+    const room = this.#lobby.rooms.find(item => item.id === roomId);
+    const watch = watching || (room && !room.canResume && (room.playing || room.players >= room.capacity));
+    this.send(watch ? DEDUCTION_REQUEST.Watch : DEDUCTION_REQUEST.Join, { roomId });
+  });
 
   /** @param {object} callbacks 页面接收房间、对局和错误的回调。 */
   constructor(callbacks) {
     this.#callbacks = callbacks;
-    byId("create-deduction-room").addEventListener("click", () => this.send(DEDUCTION_REQUEST.Create));
+    byId("create-deduction-room").addEventListener("click", () => this.send(DEDUCTION_REQUEST.Create, { settings: callbacks.settings() }));
+    byId("create-watching").addEventListener("click", () => this.send(DEDUCTION_REQUEST.Create, { settings: callbacks.settings(), spectator: true }));
+    byId("switch-seat").addEventListener("click", () => this.send(this.room.spectator ? DEDUCTION_REQUEST.Join : DEDUCTION_REQUEST.Watch));
+    byId("refresh-ai-users").addEventListener("click", () => this.send(DEDUCTION_REQUEST.AIUsers));
     byId("leave-deduction-room").addEventListener("click", () => this.send(DEDUCTION_REQUEST.Leave));
     window.addEventListener("pagehide", () => {
       clearTimeout(this.#retry);
@@ -82,11 +94,13 @@ export class DeductionOnline {
   /** 断线时暂时清空视图，重连后恢复当前房间。 */
   #disconnect(code) {
     this.#lobby = null;
+    this.aiUsers = [];
     const previous = this.room;
     this.room = null;
     const message = this.#invite.disconnect(code);
     if (previous) this.#callbacks.left({ message });
     else if (message) this.#callbacks.error(message);
+    this.#callbacks.aiUsers();
     this.#render();
   }
 
@@ -94,14 +108,19 @@ export class DeductionOnline {
   #receive(message) {
     switch (message.type) {
       case DEDUCTION_EVENT.Lobby:
+        if (message.aiEnabled && !this.aiEnabled) this.send(DEDUCTION_REQUEST.AIUsers);
         this.#lobby = message;
         this.#render();
         this.#invite.receiveLobby(message.authenticated);
         break;
+      case DEDUCTION_EVENT.AIUsers:
+        this.aiUsers = message.users;
+        this.#callbacks.aiUsers();
+        break;
       case DEDUCTION_EVENT.Room: {
         const previous = this.room;
         this.room = message;
-        this.#invite.enterRoom(message.id, message.hostName);
+        this.#invite.enterRoom(message.id, message.hostName, message.spectator);
         this.#callbacks.room(message, previous);
         this.#render();
         break;
@@ -131,13 +150,22 @@ export class DeductionOnline {
   #render() {
     const lobby = this.#lobby;
     const status = byId("deduction-lobby-status");
-    byId("create-deduction-room").disabled = !lobby?.authenticated || this.room !== null;
+    for (const id of ["create-deduction-room", "create-watching"]) {
+      byId(id).disabled = !lobby?.authenticated || this.room !== null;
+      byId(id).hidden = Boolean(this.room);
+    }
+    const toggle = byId("switch-seat");
+    toggle.hidden = !this.room || Boolean(this.room.matchId);
+    toggle.textContent = this.room?.spectator ? "加入玩家席" : "转为观战";
+    toggle.disabled = Boolean(this.room?.spectator && this.room.seats.every(seat => seat.name));
     byId("leave-deduction-room").hidden = this.room === null;
     status.replaceChildren();
     if (this.room) {
       const { seats, host, matchId, finished } = this.room;
-      const occupancy = `${seats.filter(({ online }) => online).length} / ${seats.length} 人在线`;
-      status.textContent = `${host ? "你是房主" : `房主 ${this.room.hostName}`} · ${occupancy} · ${finished ? "已结束" : matchId ? "进行中" : "等待开局"}`;
+      const aiCount = seats.filter(seat => seat.ai).length;
+      const occupancy = `${seats.filter(({ online }) => online).length} / ${seats.length} 席就绪${aiCount ? `（含 ${aiCount} 位 AI）` : ""}`;
+      const role = this.room.spectator ? "观战席" : `${seats.findIndex(seat => seat.id === this.room.seat) + 1} 号座`;
+      status.textContent = `${host ? "你是房主" : `房主 ${this.room.hostName}`} · ${role} · ${occupancy} · ${this.room.spectators} 人观战 · ${finished ? "已结束" : matchId ? "进行中" : "等待开局"}`;
     } else if (!lobby) status.textContent = "正在连接大厅…";
     else if (!lobby.authenticated) {
       const login = element("a", "", "登录");
@@ -153,13 +181,16 @@ export class DeductionOnline {
       const row = element("li", "deduction-room-row");
       const details = element("div", "deduction-room-details");
       const state = room.finished ? "已结束" : room.playing ? "进行中" : "等待开局";
-      const detail = `${room.hostName} · ${state} · ${room.onlinePlayers}/${room.players} 在线 · ${room.players}/${room.capacity} 席`;
-      details.append(element("strong", "", MODES[room.mode].title), element("span", "muted", detail));
+      const detail = `${room.hostName} · ${state} · ${room.onlinePlayers} 人在线${room.aiCount ? ` + ${room.aiCount} AI` : ""} · ${room.players}/${room.capacity} 席`;
+      details.append(element("strong", "", MODES[room.mode].title), element("span", "muted", detail + ` · ${room.spectators} 人观战`));
       const current = this.room?.id === room.id;
-      const join = button(current ? "已加入" : room.canResume ? "重新进入" : "加入",
+      const join = button(current ? "已加入" : room.resumeSpectator ? "返回观战席" : room.canResume ? "重新进入" : "加入",
         () => this.send(DEDUCTION_REQUEST.Join, { roomId: room.id }), "button button-small");
       join.disabled = !lobby.authenticated || this.room !== null || (!room.canResume && (room.playing || room.players >= room.capacity));
       row.append(details, join);
+      if (lobby.authenticated && !this.room && (!room.canResume || (!room.playing && !room.resumeSpectator))) {
+        row.append(button("观战", () => this.send(DEDUCTION_REQUEST.Watch, { roomId: room.id }), "button button-small"));
+      }
       return row;
     });
     byId("deduction-room-list").replaceChildren(...entries);

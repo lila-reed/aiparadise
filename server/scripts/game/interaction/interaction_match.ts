@@ -108,7 +108,7 @@ export function readObject(value: unknown): Record<string, unknown> {
 }
 
 /** 校验并标准化房主设置。 */
-export function parseRoomSettings(value: unknown): InteractionRoomSettings {
+export function parseRoomSettings(value: unknown, spectatorHost = false): InteractionRoomSettings {
   const { mode, playerCount, types, aiUserIds, aiVoices, asrId, botDelay, undercoverCount, maxGuesses, topics, difficulty } = readObject(value);
   if (topics !== undefined && (!Array.isArray(topics) || !topics.length || new Set(topics).size !== topics.length
     || topics.some(topic => typeof topic !== 'string' || !topic.trim()))) throw new Error('请至少选择一个有效题材。');
@@ -121,7 +121,8 @@ export function parseRoomSettings(value: unknown): InteractionRoomSettings {
     || playerCount < minPlayers || playerCount > INTERACTION_MAX_ROOM_PLAYERS) {
     throw new Error(`该玩法人数需在 ${minPlayers}–${INTERACTION_MAX_ROOM_PLAYERS} 人之间。`);
   }
-  if (!Array.isArray(types) || types.length !== playerCount || types[0] !== INTERACTION_SEAT_TYPE.Human
+  if (!Array.isArray(types) || types.length !== playerCount
+    || (!spectatorHost && types[0] !== INTERACTION_SEAT_TYPE.Human)
     || types.some((type) => !Object.values(INTERACTION_SEAT_TYPE).includes(type))) {
     throw new Error('玩家座位设置无效，1 号座需留给房主。');
   }
@@ -373,6 +374,17 @@ export class InteractionMatch {
       state: this.game.getState(seat),
       canExport: this.canExport,
       aiFallback: this.aiFallback,
+      voiceClips: this.voice.list(),
+      voiceWarning: this.voice.warning,
+    };
+  }
+
+  /** 仅使用裁判的公共视角。额头词在本人出局或终局公开之前不可见。 */
+  spectatorSnapshot() {
+    return {
+      state: this.game.getState(null),
+      canExport: false,
+      aiFallback: undefined,
       voiceClips: this.voice.list(),
       voiceWarning: this.voice.warning,
     };

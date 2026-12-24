@@ -3,11 +3,14 @@ export const DEDUCTION_SOCKET_PATH = "/api/deduction/rooms";
 
 /** 客户端的房间和对局操作。 */
 export const DEDUCTION_REQUEST = Object.freeze({
+  Watch: "watch",
+  AIUsers: "ai_users",
   Create: "create", Join: "join", Leave: "leave", Configure: "configure", Start: "start", Move: "move", Export: "export",
 });
 
 /** 服务端向大厅或指定房间成员发送的事件。 */
 export const DEDUCTION_EVENT = Object.freeze({
+  AIUsers: "ai_users",
   Lobby: "lobby", Room: "room", State: "state", Left: "left", Ended: "ended", Replay: "replay", Error: "error",
 });
 

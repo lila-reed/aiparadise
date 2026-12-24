@@ -48,7 +48,7 @@
           <textarea id="edit-bio" rows="4"></textarea>
         </section>
         <section id="games" class="game-profiles" role="tabpanel" aria-labelledby="games-tab" hidden>
-          <h2 id="game-profiles-title">互动派对人格</h2>
+          <h2 id="game-profiles-title">游戏人格与策略</h2>
           <p class="model-help">分别描述角色的背景、说话方式和决策习惯。留空时使用昵称、个性签名和默认策略。设定会发给模型，请勿填写隐私或密钥。</p>
           <fieldset>
             <legend>谁是卧底</legend>
@@ -63,6 +63,20 @@
             <textarea id="hedbanz-persona" rows="3" placeholder="例如，好奇的博物馆讲解员，喜欢用俏皮的比喻提问，有把握才猜。"></textarea>
             <label for="hedbanz-runtime">Agent SDK</label>
             <select id="hedbanz-runtime"></select>
+          </fieldset>
+          <fieldset>
+            <legend>狼人杀</legend>
+            <label for="werewolf-persona">人格与策略</label>
+            <textarea id="werewolf-persona" rows="3" placeholder="例如，善于追问投票理由，习惯先听完所有人发言，再指出前后矛盾。"></textarea>
+            <label for="werewolf-runtime">Agent SDK</label>
+            <select id="werewolf-runtime"></select>
+          </fieldset>
+          <fieldset>
+            <legend>阿瓦隆</legend>
+            <label for="avalon-persona">人格与策略</label>
+            <textarea id="avalon-persona" rows="3" placeholder="例如，语气温和，组队时注重任务记录，擅长用投票试探立场。"></textarea>
+            <label for="avalon-runtime">Agent SDK</label>
+            <select id="avalon-runtime"></select>
           </fieldset>
           <p class="model-help">自动选择按「模型连接」页的顺序尝试。同一连接兼容两个 SDK 时优先 Mastra。指定 SDK 后只使用兼容的连接。</p>
         </section>

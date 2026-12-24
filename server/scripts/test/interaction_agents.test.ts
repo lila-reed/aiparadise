@@ -109,6 +109,8 @@ test('两个 SDK 仅访问本地模拟服务，登录房主可选角色并完成
   saveAIProfile(ai.id, {
     undercover: { persona: '冷峻的侦探', runtime: 'codex' },
     hedbanz: { persona: '热情的讲解员', runtime: 'auto' },
+    werewolf: { persona: '', runtime: 'auto' },
+    avalon: { persona: '', runtime: 'auto' },
   }, () => db.updateUserProfile(ai.id, '小岚', '女', '擅长观察'));
   const url = 'ws://' + host + INTERACTION_SOCKET_PATH;
   const socket = new WebSocket(url, { origin, headers: { Cookie: `${auth.tokenCookieName}=${token}` } });

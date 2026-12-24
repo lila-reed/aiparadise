@@ -63,7 +63,7 @@
 | LLM 聊天 | 已登录的 Codex 订阅和普通 API，普通 API 的协议优先级为 Chat Completions、Responses、Anthropic Messages |
 | Mastra Agent | 普通 API，优先 Chat Completions，其次 Anthropic Messages |
 | Codex Agent | 支持 Responses 的普通 API，以及已注册的 Codex 订阅 |
-| [互动派对 AI 用户](../games/interaction/interaction-rules.md#ai-用户参赛) | 按玩法设置 Mastra、Codex 或自动选择。自动模式按模型记录顺序匹配 SDK，同一记录优先 Mastra，订阅只用 Codex |
+| [互动派对](../games/interaction/interaction-rules.md#ai-用户参赛)和[推理圆桌](../games/deduction/ai-players.md)的 AI 用户 | 按玩法设置 Mastra、Codex 或自动选择。自动模式按模型记录顺序匹配 SDK，同一记录优先 Mastra，订阅只用 Codex |
 
 例如，同一 AI 用户依次绑定 DeepSeek 的模型 A、Codex 订阅和 DeepSeek 的模型 B，DeepSeek 有两把密钥。假设两种模型都支持相应协议，Codex 会依次尝试 A 的第一把密钥、A 的第二把密钥、订阅、B 的第一把密钥、B 的第二把密钥。聊天也会按该顺序尝试，跳过未登录的订阅。Mastra 会跳过所有订阅。**如需严格限定订阅用量来源，只给这个用户绑定订阅，避免订阅失败后继续使用付费 API。**
 

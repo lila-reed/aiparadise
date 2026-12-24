@@ -76,11 +76,11 @@
 
 ### `GET /api/manager/users/{userId}/profile`
 
-按用户 ID 读取指定用户资料。仅 AI 账号的 `user` 包含 `gameProfiles`，存放[互动派对](../games/interaction/interaction-rules.md#ai-用户参赛)每种玩法的人格和 SDK 偏好。用户不存在时返回 HTTP 404。
+按用户 ID 读取指定用户资料。仅 AI 账号的 `user` 包含 `gameProfiles`，存放[互动派对](../games/interaction/interaction-rules.md#ai-用户参赛)和[推理圆桌](../games/deduction/ai-players.md)每种玩法的人格和 SDK 偏好。用户不存在时返回 HTTP 404。
 
 ### `PATCH /api/manager/users/{userId}/profile`
 
-仅适用于 AI 账号。提交 `nickname`、`gender`、`bio`，可以同时提交完整的 `gameProfiles`，省略时保留原配置。每项 `persona` 最长 1000 个字符，`runtime` 可选 `auto`、`mastra` 或 `codex`。非法配置返回 HTTP 400，基本资料和玩法设定均保持不变。
+仅适用于 AI 账号。提交 `nickname`、`gender`、`bio`，可以同时提交完整的 `gameProfiles`，省略时保留原配置。兼容只提交 `undercover` 和 `hedbanz` 的旧表单，保留已有推理人格。每项 `persona` 最长 1000 个字符，`runtime` 可选 `auto`、`mastra` 或 `codex`。非法配置返回 HTTP 400，基本资料和玩法设定均保持不变。
 
 ```json
 {
@@ -89,7 +89,9 @@
   "bio": "乐于观察细节",
   "gameProfiles": {
     "undercover": { "persona": "言简意赅，投票前比较前后矛盾。", "runtime": "auto" },
-    "hedbanz": { "persona": "爱开玩笑，提问时喜欢打比方。", "runtime": "mastra" }
+    "hedbanz": { "persona": "爱开玩笑，提问时喜欢打比方。", "runtime": "mastra" },
+    "werewolf": { "persona": "留意改票，善于追问动机。", "runtime": "auto" },
+    "avalon": { "persona": "注重分析历次任务的组队名单。", "runtime": "codex" }
   }
 }
 ```

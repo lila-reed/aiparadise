@@ -17,10 +17,11 @@
 
 | 玩法 | 规则与实现 |
 |---|---|
+| 联机观战 | [推理圆桌与互动派对的观战、房主权限和回房](games/spectating.md) |
 | 贪吃蛇 | [规则](games/snake01/snake01-rules.md) · [代码](games/snake01/snake01-code.md) · [资源](games/snake01/snake01-resources.md) |
 | 扑克 | [攉龙规则](games/poker/poker-huolong-rules.md) · [攉龙 Bot](games/poker/poker-huolong-bot.md) · [红心大战和斗地主等玩法源码](../server/resources/scripts/common/games/poker/) |
 | 麻将 | [基础麻将与大同麻将](games/mahjong/mahjong-rules.md) |
-| 推理圆桌 | [狼人杀和阿瓦隆配置](../server/resources/config/deduction_rules.json) · [规则引擎](../server/resources/scripts/common/games/deduction/) |
+| 推理圆桌 | [狼人杀和阿瓦隆配置](../server/resources/config/deduction_rules.json) · [AI 玩家入座、人格与行动](games/deduction/ai-players.md) · [规则引擎](../server/resources/scripts/common/games/deduction/) |
 | 互动派对 | [谁是卧底与猜词规则](games/interaction/interaction-rules.md) · [开局设置和对局记录](games/interaction/interaction-rules.md#开局设置和对局记录) · [AI 用户入座与人格设置](games/interaction/interaction-rules.md#ai-用户参赛) · [语音发言和回放](games/interaction/interaction-rules.md#语音发言和回放) |
 
 ## 公共库与独立工程

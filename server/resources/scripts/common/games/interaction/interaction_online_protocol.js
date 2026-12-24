@@ -24,6 +24,7 @@ export const INTERACTION_REQUEST = Object.freeze({
   AIUsers: "ai_users",
   Create: "create",
   Join: "join",
+  Watch: "watch",
   Leave: "leave",
   Configure: "configure",
   Start: "start",

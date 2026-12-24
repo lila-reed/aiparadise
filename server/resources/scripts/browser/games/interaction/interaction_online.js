@@ -22,7 +22,11 @@ export class InteractionOnline {
   /** @type {Set<(event: object) => void>} 订阅服务端事件的输出监听者。 */
   #listeners = new Set();
   /** 在页面完成登录后处理互动派对邀请。 */
-  #invite = new GameRoomInvite(roomId => this.send(INTERACTION_REQUEST.Join, { roomId }));
+  #invite = new GameRoomInvite((roomId, watching) => {
+    const room = this.lobby.rooms.find(item => item.id === roomId);
+    const watch = watching || (room && !room.canResume && !room.openSeats.length);
+    this.send(watch ? INTERACTION_REQUEST.Watch : INTERACTION_REQUEST.Join, { roomId });
+  });
 
   constructor() {
     window.addEventListener("pagehide", () => {
@@ -116,7 +120,7 @@ export class InteractionOnline {
         break;
       case INTERACTION_EVENT.Room:
         this.room = message;
-        this.#invite.enterRoom(message.id, message.hostName);
+        this.#invite.enterRoom(message.id, message.hostName, message.spectator);
         break;
       case INTERACTION_EVENT.Left:
       case INTERACTION_EVENT.Ended:

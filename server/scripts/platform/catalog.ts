@@ -5,14 +5,15 @@ import { LLM_CHAT } from '../features/llm_chat/plugin.js';
 import { AGENT_LAB } from '../features/agent_lab/plugin.js';
 import { POKER } from '../game/poker/plugin.js';
 import { MAHJONG } from '../game/mahjong/plugin.js';
-import { DEDUCTION } from '../game/deduction/plugin.js';
+import { deductionPlugin } from '../game/deduction/plugin.js';
 import { interactionPlugin } from '../game/interaction/plugin.js';
 
 /** 仅从仓库内显式导入可信插件。纯浏览器应用只需标识。 */
 export function pluginCatalog(disabled: readonly string[]): readonly Plugin[] {
+  const withAI = !disabled.includes(AI_USERS.id);
   return [
     { id: 'snake01' }, { id: 'bill' },
-    POKER, MAHJONG, DEDUCTION, interactionPlugin(!disabled.includes(AI_USERS.id),
+    POKER, MAHJONG, deductionPlugin(withAI), interactionPlugin(withAI,
       disabled.includes(MODEL_ADMIN_PLUGIN.id) ? undefined : gameSpeech),
     AI_USERS, MODEL_ADMIN_PLUGIN, LLM_CHAT, AGENT_LAB,
   ];

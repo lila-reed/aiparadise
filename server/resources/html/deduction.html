@@ -34,6 +34,8 @@
             <p id="deduction-lobby-status" class="muted" aria-live="polite">正在连接大厅…</p>
             <div class="control-buttons">
               <button id="create-deduction-room" class="button" type="button" disabled>创建房间</button>
+              <button id="create-watching" class="button" type="button" disabled>观战建房</button>
+              <button id="switch-seat" class="button" type="button" hidden>转为观战</button>
               <button id="leave-deduction-room" class="button" type="button" hidden>离开房间</button>
             </div>
             <ul id="deduction-room-list" aria-label="房间列表"></ul>
@@ -67,6 +69,15 @@
                 <dl id="rule-lineup" class="rule-lineup"></dl>
                 <div id="rule-factions"></div>
                 <p id="rule-note" class="muted"></p>
+              </fieldset>
+              <fieldset id="ai-settings" class="settings-group" hidden>
+                <legend>AI 玩家</legend>
+                <p id="ai-help" class="muted"></p>
+                <div id="ai-seats"></div>
+                <div class="control-buttons">
+                  <button id="fill-ai-seats" class="button button-small" type="button">填补空座</button>
+                  <button id="refresh-ai-users" class="button button-small" type="button">刷新列表</button>
+                </div>
               </fieldset>
             </fieldset>
             <button id="save-room-settings" class="button" type="button" hidden>保存房间设置</button>
@@ -110,6 +121,7 @@
             <h3 id="turn-title">当前行动</h3>
             <strong id="turn-player" aria-live="polite">等待开局</strong>
             <p id="turn-note" class="muted"></p>
+            <p id="ai-status" class="muted" role="status" hidden></p>
             <button id="switch-turn" class="button button-small" type="button" hidden>切换到行动座位</button>
           </section>
           <dl id="match-stats" class="match-stats"></dl>

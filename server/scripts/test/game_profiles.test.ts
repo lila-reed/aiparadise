@@ -33,11 +33,17 @@ test('AI 资料仅限管理员编辑，按玩法完整保存，校验失败和�
   db.createLoginSession(token, admin.id);
   db.createLoginSession(guest, ordinary.id);
   const fields = { nickname: '游戏助手', gender: '女', bio: '资料' };
-  const defaults = { undercover: { persona: '', runtime: 'auto' }, hedbanz: { persona: '', runtime: 'auto' } };
+  const defaults = {
+    undercover: { persona: '', runtime: 'auto' }, hedbanz: { persona: '', runtime: 'auto' },
+    werewolf: { persona: '', runtime: 'auto' }, avalon: { persona: '', runtime: 'auto' },
+  };
   const profiles = {
     undercover: { persona: '侦'.repeat(GAME_PERSONA_MAX_LENGTH), runtime: 'codex' },
     hedbanz: { persona: '问'.repeat(GAME_PERSONA_MAX_LENGTH), runtime: 'mastra' },
+    werewolf: { persona: '狼人', runtime: 'codex' },
+    avalon: { persona: '骑士', runtime: 'mastra' },
   };
+  const legacyProfiles = { undercover: profiles.undercover, hedbanz: profiles.hedbanz };
   const get = () => JSON.parse(login.handleGetUserProfileRequest(jsonRequest({}, token), ai.id).body).user;
   const patch = (gameProfiles: unknown, nickname = fields.nickname) =>
     login.handleUpdateUserProfileRequest(jsonRequest({ ...fields, nickname, gameProfiles }, token), ai.id);
@@ -47,10 +53,12 @@ test('AI 资料仅限管理员编辑，按玩法完整保存，校验失败和�
   assert.deepEqual(get().gameProfiles, defaults);
   assert.equal((await patch(profiles)).statusCode, 200);
   assert.deepEqual(get().gameProfiles, profiles);
+  assert.equal((await patch(legacyProfiles)).statusCode, 200);
+  assert.deepEqual(get().gameProfiles, profiles, '旧版两玩法提交保留已存的推理人格');
   assert.equal((await patch(undefined, '保留配置')).statusCode, 200);
   assert.deepEqual(readGameProfiles(ai.id), profiles);
   for (const invalid of [
-    null, { hedbanz: profiles.hedbanz }, { ...profiles, snake: profiles.hedbanz },
+    null, { hedbanz: profiles.hedbanz }, { undercover: profiles.undercover }, { ...profiles, snake: profiles.hedbanz },
     { ...profiles, hedbanz: { persona: '非法运行时', runtime: 'unknown' } },
     { ...profiles, undercover: { persona: '界'.repeat(GAME_PERSONA_MAX_LENGTH + 1), runtime: 'auto' } },
     { ...profiles, undercover: { persona: [], runtime: 'auto' } },

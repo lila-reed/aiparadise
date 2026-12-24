@@ -46,8 +46,14 @@ export function getSeatLabel(seats, id) {
 }
 
 /** 为任意来源的一局根据座次建立固定的头像与显示名称。 */
-export function createSeats(ids) {
-  return new Map(ids.map((id, index) => [id, { id, index, label: `${index + 1} 号座` }]));
+export function createSeats(ids, members = [], aiNames = {}) {
+  return new Map(ids.map((id, index) => {
+    const member = members[index];
+    const name = member?.ai ? member.name : aiNames?.[id];
+    const ai = typeof name === "string" && name.length > 0;
+    const label = ai ? `${index + 1} 号 · ${name} (AI)` : `${index + 1} 号座`;
+    return [id, { id, index, label, ai, avatarPath: member?.avatarPath }];
+  }));
 }
 
 /** 构建轮次或计数卡。 */
@@ -177,8 +183,12 @@ function renderTable(view, observedPlayers) {
     const leader = player.playerId === state.leaderId && !won;
     const teammate = (state.teamIds?.includes(player.playerId) ?? false) && !won;
     item.classList.toggle("is-on-team", teammate);
-    const portrait = avatar(seat.index);
+    const portrait = avatar(seat.index, "seat-avatar", seat.avatarPath);
     const name = element("span", "table-seat-name", seat.label);
+    if (seat.ai) {
+      name.classList.add("is-ai");
+      name.title = seat.label;
+    }
     item.append(portrait, name);
     const knownIdentity = knownSeatIdentity(state, player, observedPlayers);
     const identity = knownIdentity ?? (player.playerId === visibleSpeaker ? "未知" : null);
@@ -232,8 +242,12 @@ function identityFacts(self, seatLabel) {
 }
 
 /** 显示当前座位的私有身份，旁观及发牌之前显示空状态。 */
-function renderIdentity({ state, seats, viewerId }) {
+function renderIdentity({ state, seats, viewerId, onlineRoom }) {
   const card = byId("player-identity");
+  if (onlineRoom?.spectator) {
+    card.replaceChildren(element("span", "identity-seat", "观战席"), element("strong", "", "仅显示公共信息"));
+    return;
+  }
   if (state.observer) {
     card.replaceChildren(element("strong", "", "全知旁观"), element("span", "identity-seat", "查看所有身份、发言和行动记录"));
     return;
@@ -300,10 +314,10 @@ function renderSeats(view, onSwitch, observedPlayers) {
     item.classList.toggle("is-acting", seat.id === visibleActor);
     const details = element("div", "seat-details");
     const member = onlineRoom?.seats[seat.index];
-    const name = member?.name ? `${seat.label} · ${member.name}${selected ? "（你）" : ""}` : seat.label;
+    const name = member?.name && !seat.ai ? `${seat.label} · ${member.name}${selected ? "（你）" : ""}` : seat.label;
     const status = onlineRoom && !sessionActive ? (member?.name ? "已入座" : "空座") : seatStatus(mode, state, player, observedPlayers);
     details.append(element("strong", "", name), element("small", "", status));
-    item.append(avatar(seat.index, "mini-avatar"), details);
+    item.append(avatar(seat.index, "mini-avatar", seat.avatarPath), details);
     if (replaying) {
       const switcher = button(selected ? "当前" : "切换", () => onSwitch(seat.id), "button button-small seat-switch");
       switcher.setAttribute("aria-label", selected ? `${seat.label}当前视角` : `切换到 ${seat.label}`);
@@ -435,7 +449,8 @@ function actionRecords(view, seatLabel) {
 
 /** 渲染记录弹窗，发言和行动都来自已选视角。 */
 export function renderDeductionHistory(view, tab) {
-  byId("history-view").textContent = view.state.observer ? "全知旁观" : `${getSeatLabel(view.seats, view.viewerId)}视角`;
+  byId("history-view").textContent = view.onlineRoom?.spectator ? "观战席 · 公开记录"
+    : view.state.observer ? "全知旁观" : `${getSeatLabel(view.seats, view.viewerId)}视角`;
   for (const name of Object.values(HISTORY_TAB)) byId(`${name}-tab`).setAttribute("aria-pressed", String(name === tab));
   const list = element("ol", "history-list");
   const target = byId("history-content");
@@ -472,7 +487,7 @@ export function renderNightResult(result, seats) {
   const summary = element("p", "night-summary", describeNightResult(result, title));
   const portraits = element("div", "night-portraits");
   for (const id of result.deadIds) {
-    const portrait = avatar(seats.get(id).index, "mini-avatar");
+    const portrait = avatar(seats.get(id).index, "mini-avatar", seats.get(id).avatarPath);
     const seat = element("div", "night-seat");
     seat.append(portrait, element("span", "", title(id)));
     portraits.append(seat);

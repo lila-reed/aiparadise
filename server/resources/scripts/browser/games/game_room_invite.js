@@ -20,7 +20,7 @@ export class GameRoomInvite {
   /** 向当前游戏的房间服务发送加入请求。 */
   #join;
 
-  /** @param {(roomId: string) => void} join 提交邀请加入请求。 */
+  /** @param {(roomId: string, spectator: boolean) => void} join 提交邀请加入请求。 */
   constructor(join) {
     this.#join = join;
   }
@@ -34,7 +34,7 @@ export class GameRoomInvite {
     }
     this.#joining = true;
     try {
-      this.#join(this.#roomId);
+      this.#join(this.#roomId, history.state?.watchedRoom === this.#roomId);
     } catch (error) {
       this.receiveError(error instanceof Error ? error.message : String(error));
     }
@@ -49,12 +49,12 @@ export class GameRoomInvite {
   }
 
   /** 入房后为所有分享按钮提供房间号码，并将房主昵称加到标题。 */
-  enterRoom(roomId, hostName) {
+  enterRoom(roomId, hostName, spectator = false) {
     this.#roomId = null;
     this.#joining = false;
     if (this.#activeRoomId !== roomId) this.#leaveRequested = false;
     this.#activeRoomId = roomId;
-    if (!this.#leaveRequested) this.#updateAddress(roomId);
+    if (!this.#leaveRequested) this.#updateAddress(roomId, spectator);
     setPageShareRoom(roomId);
     document.title = `${hostName}的房间 · ${this.#pageTitle}`;
   }
@@ -102,12 +102,17 @@ export class GameRoomInvite {
   }
 
   /** 保留当前房间地址以支持刷新后恢复；离开后清除房间号码。 */
-  #updateAddress(roomId) {
+  #updateAddress(roomId, spectator = false) {
     const url = new URL(location.href);
-    if (url.searchParams.get(ROOM_QUERY_PARAMETER) === roomId) return;
+    // 浏览器刷新和重连恢复观战身份，分享地址仍只携带房间号。
+    const watchedRoom = spectator ? roomId : undefined;
+    if (url.searchParams.get(ROOM_QUERY_PARAMETER) === roomId && history.state?.watchedRoom === watchedRoom) return;
     if (roomId === null) url.searchParams.delete(ROOM_QUERY_PARAMETER);
     else url.searchParams.set(ROOM_QUERY_PARAMETER, roomId);
-    history.replaceState(history.state, '', url);
+    const state = { ...history.state };
+    if (spectator) state.watchedRoom = roomId;
+    else delete state.watchedRoom;
+    history.replaceState(state, '', url);
   }
 
   /** 同一次邀请或失效会话只打开一个现有登录框。 */
