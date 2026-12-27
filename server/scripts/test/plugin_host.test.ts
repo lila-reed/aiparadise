@@ -64,11 +64,11 @@ async function upgradeStatus(url: string) {
 }
 
 for (const minimal of [true, false]) {
-  test(minimal ? '关闭 AI 与扑克后无需 Mastra，保留账号和其余房间' : '默认配置保留全部入口、管理员权限和联机分发', async () => {
+  test(minimal ? '关闭 AI、扑克与棋馆后无需 Mastra，保留账号和其余房间' : '默认配置保留全部入口、管理员权限和联机分发', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'paradise-plugins-'));
     let server: Awaited<ReturnType<typeof startTestServer>> | undefined;
     try {
-      server = await startTestServer(directory, [ADMIN], minimal ? [...NO_AI, 'poker'] : undefined);
+      server = await startTestServer(directory, [ADMIN], minimal ? [...NO_AI, 'poker', 'board'] : undefined);
       const { base, child } = server;
       const portal = await (await fetch(base + '/config/portal.json')).json();
       const paths = portal.groups.flatMap((group: { entries: { path: string }[] }) => group.entries.map(entry => entry.path));
@@ -76,6 +76,7 @@ for (const minimal of [true, false]) {
       assert.ok(paths.includes('/html/manager.html'));
       assert.ok(paths.includes('/html/bill.html'));
       assert.equal(paths.includes('/html/poker.html'), !minimal);
+      assert.equal(paths.includes('/html/board.html'), !minimal);
       assert.equal(paths.includes('/html/agent_lab.html'), !minimal);
       assert.equal(paths.includes('/html/voice_studio.html'), !minimal);
       assert.equal((await fetch(base + '/html/voice_studio.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
@@ -97,7 +98,9 @@ for (const minimal of [true, false]) {
       }
       assert.equal(paths.includes('/html/oni_helper.html'), false);
       assert.equal((await fetch(base + '/html/llm%5fchat.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
-      for (const path of ['/html/%70oker.html', '/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html']) {
+      for (const path of ['/html/%70oker.html', '/html/%62oard.html', '/config/board_rules.json', '/css/board.css',
+        '/scripts/browser/games/board/board_page.js', '/scripts/common/games/board/board_game.js',
+        '/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html']) {
         assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
       }
       for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options']) {
@@ -145,9 +148,9 @@ for (const minimal of [true, false]) {
         })).status, 403, 'ordinary users cannot create an AI role');
       }
       if (minimal) assert.equal((await fetch(base + '/api/agent-lab/runs', { method: 'POST' })).status, 404);
-      for (const game of ['poker', 'mahjong', 'deduction', 'interaction', 'unknown']) {
+      for (const game of ['poker', 'mahjong', 'board', 'deduction', 'interaction', 'unknown']) {
         assert.equal(await upgradeStatus(base + '/api/' + game + '/rooms?v=1'),
-          game === 'unknown' || (minimal && game === 'poker') ? 404 : 403, game);
+          game === 'unknown' || (minimal && ['poker', 'board'].includes(game)) ? 404 : 403, game);
       }
       const login = await fetch(base + '/api/manager/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ADMIN),
@@ -163,6 +166,9 @@ for (const minimal of [true, false]) {
       const card = await fetch(base + '/image/poker/back.png?v=1', { method: 'HEAD' });
       assert.equal(card.status, minimal ? 404 : 200);
       const tile = await fetch(base + '/image/mahjong/back.png?v=1', { method: 'HEAD' });
+      const backdrop = await fetch(base + '/image/board/mountains.png?v=1', { method: 'HEAD' });
+      assert.equal(backdrop.status, minimal ? 404 : 200);
+      if (!minimal) assert.equal(backdrop.headers.get('cache-control'), tile.headers.get('cache-control'));
       assert.equal(tile.headers.get('cache-control'), 'public, max-age=31536000, immutable');
       if (!minimal) {
         assert.equal(card.headers.get('cache-control'), tile.headers.get('cache-control'));

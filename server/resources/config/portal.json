@@ -85,6 +85,15 @@
           "allowAdmin": true
         },
         {
+          "plugin": "board",
+          "path": "/html/board.html",
+          "icon": "♞",
+          "title": "弈林棋馆",
+          "description": "五子棋、黑白棋、斗兽棋、2 至 6 人跳棋、国际象棋、中国象棋和军棋，支持人机、联机与观战",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
           "plugin": "deduction",
           "path": "/html/deduction.html",
           "icon": "🌙",

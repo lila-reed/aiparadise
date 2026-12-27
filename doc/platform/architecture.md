@@ -19,6 +19,7 @@
 | `snake01` | 双人贪吃蛇和本地回放 | [浏览器](../../server/resources/scripts/browser/games/snake01/) |
 | `poker` | 扑克牌室与 `/api/poker/rooms` | [房间](../../server/scripts/game/poker/) |
 | `mahjong` | 麻将牌室与 `/api/mahjong/rooms` | [房间](../../server/scripts/game/mahjong/) |
+| `board` | 弈林棋馆的七种棋、多人跳棋与观战房间 `/api/board/rooms` | [房间和 Bot 工作线程](../../server/scripts/game/board/) · [棋规与回放](../games/board/board.md) |
 | `deduction` | 推理圆桌与 `/api/deduction/rooms`，启用 `ai_user` 时可添加 AI 账号 | [房间](../../server/scripts/game/deduction/) · [AI 参赛](../games/deduction/ai-players.md) |
 | `interaction` | 互动派对与 `/api/interaction/rooms`，启用 `ai_user` 时可添加 AI 账号 | [房间](../../server/scripts/game/interaction/) · [AI 参赛](../games/interaction/interaction-rules.md#ai-用户参赛) |
 | `bill` | 浏览器本地账单分析 | [浏览器](../../server/resources/scripts/browser/apps/bill/) |

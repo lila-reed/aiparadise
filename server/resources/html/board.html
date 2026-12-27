@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f8f3e7">
+    <title>弈林棋馆 · AI Paradise</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
+    <link rel="preload" href="../image/board/mountains.png?v=1" as="image">
+    <link rel="stylesheet" href="../css/site_topbar.css">
+    <link rel="stylesheet" href="../css/board.css">
+    <script type="module" src="../scripts/browser/games/board/board_page.js"></script>
+  </head>
+  <body>
+    <svg class="paint-box" width="0" height="0" aria-hidden="true"><defs id="paints"></defs></svg>
+    <header id="user-bar-host" class="site-topbar" data-page-name="棋类游戏" data-share-page="before-profile"></header>
+    <nav id="tools" aria-label="棋馆工具" hidden>
+      <button id="sound" type="button" aria-pressed="true" aria-label="音效" title="关闭音效" data-icon="sound"></button>
+      <button id="fullscreen" type="button" aria-label="全屏" title="全屏" data-icon="frame"></button>
+      <button id="scoresheet" data-icon="record" type="button" aria-label="棋谱" aria-haspopup="dialog"><span>棋谱</span></button>
+    </nav>
+
+    <main id="hall" class="hall">
+      <nav class="games paper" aria-label="选择棋种">
+        <h1>弈林棋馆<svg viewBox="0 0 30 36" aria-hidden="true" class="seal">
+          <rect x="1" y="1" width="28" height="34" rx="4" fill="#ad4023"/>
+          <path d="M4 4h22v28H4zM14 7h2m-9 3h16m-13 3-2 4m4 0 1-4m4 0 1 4m2-4 2 4M7 20h16M12 19v5l-4 5m10-10v10M6 24h18" stroke="#fff0c9" fill="none" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </h1>
+        <div class="divider" aria-hidden="true"><i></i></div>
+        <div id="game-list" class="game-list"></div>
+      </nav>
+
+      <section id="stage" class="stage" aria-label="对弈区">
+        <div class="board-frame" id="frame">
+          <svg id="surface" role="group" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </section>
+
+      <section class="match" aria-label="本局信息">
+        <div class="match-heading">
+          <h2 id="title">五子棋</h2>
+          <button id="rules" data-icon="rules" type="button" aria-haspopup="dialog">规则</button>
+        </div>
+        <div class="players">
+          <div class="player" id="player-0"><div class="avatar"></div><div class="name"></div><div class="meta"></div></div>
+          <div class="versus" aria-hidden="true">VS</div>
+          <div class="player" id="player-1"><div class="avatar"></div><div class="name"></div><div class="meta"></div></div>
+        </div>
+        <div class="roster" id="roster" hidden></div>
+        <div class="turn-line" role="status" aria-live="polite">
+          <strong id="turn"></strong><span id="counter"></span>
+          <span id="feedback" hidden></span>
+        </div>
+      </section>
+
+      <section class="settings paper" aria-label="对局设置">
+        <div id="local" class="options">
+          <div class="field mode">
+            <div class="mode-heading"><h3>对弈模式</h3>
+              <button id="table-settings" type="button" data-icon="settings" aria-haspopup="dialog" title="对局规则设置"><span></span></button>
+            </div>
+            <div id="mode" class="segmented" role="group" aria-label="对弈模式">
+              <button type="button" data-mode="bot" data-icon="robot">人机</button>
+              <button type="button" data-mode="local" data-icon="users">双人</button>
+              <button type="button" data-mode="watch" data-icon="eye" title="观看 Bot 对弈">观战</button>
+              <button type="button" data-mode="online" data-icon="globe" aria-haspopup="dialog">联机</button>
+            </div>
+          </div>
+          <div class="field" id="side-field">
+            <h3>我方执子</h3>
+            <select id="star-seat" aria-label="选择自己的跳棋座位" hidden></select>
+            <div id="side" class="segmented" role="group" aria-label="我方执子">
+              <button type="button" data-seat="0"></button><button type="button" data-seat="1"></button>
+            </div>
+          </div>
+          <div class="field" id="level-field">
+            <h3>对手棋力</h3>
+            <div id="level" class="segmented" role="group" aria-label="对手棋力"></div>
+          </div>
+          <p class="detail" id="local-note" hidden>两位玩家共用这台设备，按提示轮流走棋。可随时翻转棋盘。</p>
+          <button id="watch-pause" class="secondary" type="button" hidden>暂停观战</button>
+          <button class="primary" type="button" id="restart" data-icon="refresh">重新开局</button>
+        </div>
+
+        <div id="room" class="options" hidden>
+          <div class="match-heading"><h3>联机房间</h3><span class="live" id="room-info"></span></div>
+          <p class="detail" id="room-details"></p>
+          <div id="room-tools">
+            <button type="button" id="switch-seat" class="secondary"></button>
+            <button type="button" id="edit-room" class="secondary" aria-haspopup="dialog">房间设置</button>
+          </div>
+          <button type="button" id="start" class="primary"></button>
+          <div class="exit-row">
+            <button type="button" id="leave" class="secondary" data-icon="exit">离开房间</button>
+            <button type="button" id="dismiss" class="danger-text">解散房间</button>
+          </div>
+        </div>
+        <div id="playback" class="options" hidden>
+          <div class="match-heading"><h3>棋谱回放</h3><span id="step"></span></div>
+          <input id="timeline" type="range" aria-label="跳转棋步" min="0" max="1" value="0">
+          <div class="transport">
+            <button id="prev" type="button" aria-label="上一步" data-icon="prev"></button>
+            <button id="play" type="button" aria-label="播放" data-icon="play"></button>
+            <button id="next" type="button" aria-label="下一步" data-icon="next"></button>
+            <select id="speed" aria-label="播放速度"><option value="1600">慢速</option><option value="850" selected>正常</option><option value="350">快速</option></select>
+          </div>
+          <p class="detail" id="replay-text"></p>
+          <button type="button" id="exit-replay" class="primary" data-icon="exit">退出回放</button>
+        </div>
+
+        <div class="actions">
+          <button type="button" id="undo" data-icon="undo">悔棋</button>
+          <button type="button" id="hint" data-icon="hint">提示</button>
+          <button type="button" id="rotate" data-icon="rotate">翻转</button>
+          <button type="button" id="resign" data-icon="flag">认输</button>
+        </div>
+      </section>
+    </main>
+
+    <template id="table-fields">
+      <div class="renju-fields">
+        <label>五子棋规则<select name="forbidden"><option value="no">无禁手</option><option value="yes">有禁手 · 仅限制黑方</option></select></label>
+        <div class="warnings">
+          <label><input name="warnThree" type="checkbox">三连警告</label>
+          <label><input name="warnFour" type="checkbox">四连警告</label>
+        </div>
+      </div>
+      <label class="star-fields">跳棋人数<select name="playerCount"></select></label>
+    </template>
+    <dialog id="rule-dialog" aria-labelledby="rule-title">
+      <div class="dialog-head"><h2 id="rule-title"></h2><button data-close data-icon="close" aria-label="关闭"></button></div>
+      <form id="rule-settings">
+        <div class="table-fields"></div>
+        <button class="primary" type="submit" id="apply-options">应用设置</button>
+      </form>
+      <p id="goal"></p>
+      <ol id="rule-text"></ol>
+      <div class="bot-text"><h3 data-icon="robot">高手策略</h3><p id="strategy"></p></div>
+    </dialog>
+
+    <dialog id="lobby" aria-labelledby="lobby-title">
+      <div class="dialog-head"><h2 id="lobby-title">联机大厅</h2><button data-close data-icon="close" aria-label="关闭"></button></div>
+      <div id="connection" role="status"></div>
+      <form id="create-room">
+        <div class="form-row">
+          <label>棋种<select id="room-variant"></select></label>
+          <label id="room-level-field">Bot 棋力<select id="room-level"></select></label>
+        </div>
+        <div class="table-fields"></div>
+        <div class="form-row">
+          <label id="host-choice">房主席位<select id="room-seat"></select></label>
+          <label>其余空位<select id="opponent"><option value="2">在线玩家</option><option value="1">电脑 Bot</option><option value="custom">逐席设置</option></select></label>
+        </div>
+        <div id="seat-plan"></div>
+        <button class="primary" id="create" type="submit">创建房间</button>
+      </form>
+      <div id="lobby-list">
+        <h3>可用房间</h3>
+        <ul id="rooms"></ul>
+      </div>
+      <p class="dialog-error" role="alert"></p>
+    </dialog>
+
+    <dialog id="history" aria-labelledby="history-title">
+      <div class="dialog-head"><h2 id="history-title">对局棋谱</h2><button data-close data-icon="close" aria-label="关闭"></button></div>
+      <p class="detail" id="summary"></p>
+      <div id="moves"></div>
+      <div class="dialog-actions">
+        <button type="button" id="open" data-icon="upload" class="secondary">导入</button>
+        <button type="button" id="save" data-icon="download" class="secondary">导出</button>
+        <button type="button" id="review" data-icon="play" class="primary">回看</button>
+      </div>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <p class="dialog-error" role="alert"></p>
+    </dialog>
+
+    <dialog id="promotion" aria-labelledby="promotion-title">
+      <div class="dialog-head"><h2 id="promotion-title">选择升变棋子</h2><button data-close data-icon="close" aria-label="取消"></button></div>
+      <div id="promotions"></div>
+    </dialog>
+
+    <dialog id="confirm" aria-labelledby="prompt">
+      <h2 id="prompt"></h2><p class="detail" id="explain"></p>
+      <div class="dialog-actions"><button type="button" data-close class="secondary">取消</button><button type="button" id="agree" class="primary">确定</button></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <noscript>请开启 JavaScript 后进入棋馆。</noscript>
+  </body>
+</html>
