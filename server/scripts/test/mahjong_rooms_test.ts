@@ -7,7 +7,8 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import authConfig from '../../config/auth.json';
-import { createWall, MahjongAction, MahjongGame, MahjongPhase } from '../../resources/scripts/common/games/mahjong/index.js';
+import { createMahjongRules, createWall, MahjongAction, MahjongGame, MahjongPhase } from '../../resources/scripts/common/games/mahjong/index.js';
+import { arrange } from './fixtures/mahjong_game.js';
 import { MAHJONG_REPLAY_TESTING_TILE_SWAP } from '../../resources/scripts/common/games/mahjong/mahjong_game.js';
 import { MAHJONG_SOCKET_PATH } from '../../resources/scripts/common/games/mahjong/mahjong_online_protocol.js';
 import { getMahjongAutomaticDiscard } from '../../resources/scripts/common/games/mahjong/mahjong_turn.js';
@@ -201,6 +202,126 @@ test('麻将房间校验登录、裁判合法动作和断线清理', { timeout: 
     const firstRound = MahjongGame.createReplay((await hostPlayer.next('replay')).dataset);
     while (firstRound.advanceReplay()) { /* 第一局回放应在第一局结算停住。 */ }
     assert.equal(firstRound.getState().roundNumber, 1);
+
+    await t.test('四川麻将四个真人能并发暗选，跨阶段请求失效，完整回放只在结算后提供', async () => {
+      const clients = Array.from({ length: 4 }, (_, seat) => connect(`mahjong-exchange-${seat}`));
+      await Promise.all(clients.map(client => client.next('lobby')));
+      const [owner, ...others] = clients;
+      owner.send({ type: 'create', variant: 'sichuan', humanCount: 4 });
+      const { id, rules } = (await owner.next('room')).room;
+      assert.equal(rules.exchangeThree, true);
+      for (const client of others) {
+        client.send({ type: 'join', roomId: id });
+        await client.next('room');
+      }
+      owner.send({ type: 'start', roomId: id });
+      const states = (after = 0) => Promise.all(clients.map(client => client.next('state', f => f.revision > after)));
+      let frames = await states();
+      const { matchId, revision } = frames[0];
+      const move = (seat: number, decision: object, version = frames[seat].revision) => {
+        clients[seat].send({ type: 'move', roomId: id, matchId, revision: version, decision });
+      };
+      assert.ok(frames.every(f => f.state.phase === MahjongPhase.Exchange && f.state.exchangeOffset === null));
+      move(0, { type: MahjongAction.Exchange, tiles: [0, 9, 18] });
+      assert.match((await owner.next('error')).message, /合法选项/);
+      const choices = frames.map(f => f.state.self.legalActions[0]);
+      move(0, { ...choices[0], tiles: [...choices[0].tiles].reverse() });
+      frames = await states(revision);
+      assert.deepEqual(frames[0].state.self.openingChoice, choices[0]);
+      assert.ok(frames.slice(1).every(f => f.state.self.openingChoice === null && f.state.self.exchange === null));
+      move(0, choices[0], revision);
+      assert.match((await owner.next('error')).message, /合法选项/);
+      for (const seat of [1, 2, 3]) move(seat, choices[seat], revision);
+      frames = await states(revision + 3);
+      const selection = frames[0].revision;
+      const offset = frames[0].state.exchangeOffset;
+      for (const [seat, { state }] of frames.entries()) {
+        assert.equal(state.phase, MahjongPhase.ChooseSuit);
+        assert.deepEqual(state.self.exchange.received, choices[(seat + 4 - offset) % 4].tiles);
+        assert.ok(state.players.every((p: object) => !('hand' in p) && !('exchange' in p)));
+      }
+      move(0, frames[0].state.self.legalActions[0], revision);
+      assert.match((await owner.next('error')).message, /过期/);
+      move(0, { type: MahjongAction.ChooseSuit, suit: 'unknown' });
+      assert.match((await owner.next('error')).message, /合法选项/);
+      const suits = frames.map((f, seat) => f.state.self.legalActions[seat % 3]);
+      move(1, suits[1]);
+      frames = await states(selection);
+      assert.ok(frames.every(f => f.state.players.every((p: { missingSuit: string | null }) => p.missingSuit === null)));
+      assert.equal(frames[0].state.self.openingChoice, null);
+      assert.deepEqual(frames[1].state.self.openingChoice, suits[1]);
+      for (const seat of [0, 2, 3]) move(seat, suits[seat], selection);
+      frames = await states(selection + 3);
+      assert.deepEqual(frames[0].state.players.map((p: { missingSuit: string }) => p.missingSuit), suits.map(d => d.suit));
+      owner.send({ type: 'export', roomId: id, matchId });
+      assert.match((await owner.next('error')).message, /尚无/);
+      for (let step = 0; !frames[0].state.result; step++) {
+        assert.ok(step < 200);
+        const seat = frames.findIndex(frame => frame.state.self.legalActions.length);
+        assert.ok(seat >= 0 && !frames[seat].state.players[seat].won);
+        const legal = frames[seat].state.self.legalActions as Array<{ type: string }>;
+        const decision = legal.find(d => d.type === MahjongAction.Win)
+          ?? legal.find(d => d.type === MahjongAction.Pass) ?? legal.find(d => d.type === MahjongAction.Discard);
+        assert.ok(decision);
+        move(seat, decision);
+        frames = await states(frames[0].revision);
+      }
+      owner.send({ type: 'export', roomId: id, matchId });
+      const playback = MahjongGame.createReplay((await owner.next('replay')).dataset);
+      while (playback.advanceReplay()) { /* 重做四家换牌、定缺与全部行牌。 */ }
+      for (const [seat, frame] of frames.entries()) {
+        assert.deepEqual(playback.getState(seat), { ...frame.state, isReplay: true, isReplayFinished: true });
+      }
+    });
+
+    for (const sample of [
+      { variant: 'riichi', hands: [[0, 1, 2, 12, 13, 14, 23, 24, 25, 3, 5, 27, 27]],
+        draws: [8, 4], decision: { type: MahjongAction.DeclareReady, tile: 8 } },
+      { variant: 'wuhan', hands: [[31, 3]], draws: [12, 13], indicator: 2,
+        decision: { type: MahjongAction.SingleKong, tile: 31 } },
+      { variant: 'dongbei', hands: [[27, 28, 29, 30, 31, 32, 33]], draws: [18],
+        decision: { type: MahjongAction.WindKong } },
+    ]) {
+      await t.test(`${sample.variant} 房间采用配置预设，隔离手牌并校验专用动作`, async scope => {
+        const { variant, decision } = sample;
+        const rules = createMahjongRules(variant);
+        const start = MahjongGame.prototype.start;
+        scope.mock.method(MahjongGame.prototype, 'start', function (this: MahjongGame) {
+          return start.call(this, arrange(rules, sample));
+        });
+        const owner = connect(`mahjong-owner-${variant}`);
+        const guest = connect(`mahjong-guest-${variant}`);
+        await Promise.all([owner.next('lobby'), guest.next('lobby')]);
+        owner.send({ type: 'create', variant, humanCount: 2 });
+        const room = (await owner.next('room')).room;
+        assert.deepEqual(room.rules, rules);
+        guest.send({ type: 'join', roomId: room.id });
+        await guest.next('room');
+        owner.send({ type: 'start', roomId: room.id });
+        const initial = await owner.next('state');
+        const other = await guest.next('state');
+        assert.equal(other.state.self.seat, 1);
+        assert.equal(other.state.self.drawnTile, null);
+        assert.equal('hand' in other.state.players[0], false);
+        assert.doesNotMatch(JSON.stringify(other.state), /uraIndicators|uraDoraTiles/);
+        const frame = { type: 'move', roomId: room.id, matchId: initial.matchId, revision: initial.revision };
+        owner.send({ ...frame, decision: { type: MahjongAction.SingleKong, tile: 12 } });
+        assert.match((await owner.next('error')).message, /合法选项/);
+        owner.send({ ...frame, decision });
+        const next = (await guest.next('state', f => f.revision > initial.revision)).state;
+        assert.equal('hand' in next.players[0], false);
+        if (variant === 'riichi') {
+          assert.ok(next.players[0].declaredReady);
+          assert.equal(next.doraIndicators.length, 1);
+          assert.equal('furiten' in next.players[0], false);
+        } else {
+          assert.equal(next.players[0].melds[0].type, decision.type);
+          assert.equal(next.self.drawnTile, null);
+        }
+        owner.socket.terminate();
+        guest.socket.terminate();
+      });
+    }
 
     const initialStart = MahjongGame.prototype.start;
     t.mock.method(MahjongGame.prototype, 'start', function (this: MahjongGame) {

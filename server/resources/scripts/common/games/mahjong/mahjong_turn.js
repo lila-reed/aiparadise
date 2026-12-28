@@ -1,6 +1,6 @@
-import { MahjongAction, MahjongSpecialMeld } from "./mahjong_constants.js";
-import { findWaits, isWinningHand } from "./mahjong_hand.js";
-import { isHonor, isSuited } from "./mahjong_tiles.js";
+import { MahjongAction, MahjongScoreMode, MahjongSpecialMeld } from "./mahjong_constants.js";
+import { findWaits, isFixedTriplet, isOpenMeld, isWinningHand } from "./mahjong_hand.js";
+import { DRAGON_TILES, RED_CENTER, WIND_TILES, isCallBlocked, isHonor, isSuited, tileSuit } from "./mahjong_tiles.js";
 
 export { MahjongAction };
 
@@ -36,6 +36,16 @@ export function nextSeat(seat, distance = 1) {
   return (seat + distance) % SEAT_COUNT;
 }
 
+/** 客户端、联机服务和回放按同一规则匹配动作。换牌比较完整牌组，包括相同牌的张数。 */
+export function matchesMahjongDecision(option, value) {
+  if (!value || option.type !== value.type || option.tile !== value.tile
+    || option.start !== value.start || option.suit !== value.suit) return false;
+  if (option.type !== MahjongAction.Exchange) return true;
+  if (!Array.isArray(value.tiles) || value.tiles.length !== SET_SIZE || !value.tiles.every(Number.isInteger)) return false;
+  const sorted = [...value.tiles].sort((a, b) => a - b);
+  return option.tiles.every((tile, index) => tile === sorted[index]);
+}
+
 /** 去掉指定张数的相同牌，保留原手牌，供模拟和执行共用。 */
 export function withoutTile(hand, tile, count = 1) {
   const rest = [...hand];
@@ -58,19 +68,49 @@ export function repeatedMeld(type, tile, count, fromSeat) {
 }
 
 /** 报听后的明杠和暗杠要逐一比对杠前、杠后的全部胡口。 */
-function preservesWaits(player, tile, discardKong, rules, wildTile) {
+function preservesWaits(player, tile, discardKong, rules, wildTile, context) {
   if (player.waits === null) return true;
   const count = discardKong ? SET_SIZE : KONG_SIZE;
   const type = discardKong ? MahjongAction.ExposedKong : MahjongAction.ConcealedKong;
   const hand = withoutTile(player.hand, tile, count);
   const melds = [...player.melds, repeatedMeld(type, tile, KONG_SIZE, null)];
-  const waits = findWaits(hand, melds, rules, wildTile);
-  return waits.length === player.waits.length && waits.every((value, i) => value === player.waits[i]);
+  const waits = findWaits(hand, melds, rules, wildTile, player.missingSuit ?? null, context);
+  if (waits.length !== player.waits.length || waits.some((value, i) => value !== player.waits[i])) return false;
+  if (rules.scoreMode !== MahjongScoreMode.Riichi) return true;
+  // 立直后的暗杠不能消去原手牌的任一种拆法，包括原本分值较低的拆法。
+  return isFixedTriplet(withoutTile(player.hand, tile), player.melds, tile, rules);
+}
+
+/** 吃碰后禁食替。除同牌外，用两面搭子吃牌时也不能打另一端。 */
+export function forbiddenDiscards(claim, tile) {
+  const banned = [tile];
+  if (claim.type === MahjongAction.Chi) {
+    const other = tile === claim.start ? tile + SET_SIZE : tile === claim.start + 2 ? tile - SET_SIZE : null;
+    if (tileSuit(other) === tileSuit(tile)) banned.push(other);
+  }
+  return banned;
+}
+
+/** 副露后必须仍有一张可合法打出的牌，避免接受食替后无法继续。 */
+function canDiscardAfterCall(hand, choice, tile, used, riichi) {
+  if (!riichi) return true;
+  const banned = forbiddenDiscards(choice, tile);
+  const rest = used.reduce((tiles, face) => withoutTile(tiles, face), hand);
+  return rest.some(face => !banned.includes(face));
 }
 
 /** 生成打牌、报听、自摸与各类杠牌选项。首打前可以选择用字宝凑足一副亮字杠。 */
-export function turnChoices(player, turn, rules, wildTile, canReplace, beforeFirstDiscard = false) {
+export function turnChoices(player, turn, rules, wildTile, canReplace, beforeFirstDiscard = false, context = {}) {
   const actions = [];
+  const riichi = rules.scoreMode === MahjongScoreMode.Riichi;
+  const missingSuit = player.missingSuit ?? null;
+  const canWin = turn.drawnTile !== null && isWinningHand(player.hand, player.melds, rules, wildTile, missingSuit,
+    { ...context, selfDraw: true });
+  if (context.selfDrawOnly) {
+    if (canWin) actions.push({ type: MahjongAction.Win });
+    actions.push({ type: MahjongAction.Pass });
+    return actions;
+  }
   const distinct = [...new Set(player.hand)].sort((a, b) => a - b);
   const isBankHonor = tile => isHonor(tile) && tile !== wildTile;
   const unbanked = rules.datongHonors && !honorBank(player);
@@ -81,56 +121,79 @@ export function turnChoices(player, turn, rules, wildTile, canReplace, beforeFir
     actions.push({ type: MahjongAction.HonorBankKong, tiles: [...honors, ...Array(wildsNeeded).fill(wildTile)] });
   }
   const forcedHonors = honors.length > 0;
+  const isMissing = tile => rules.requireMissingSuit && missingSuit !== null && tileSuit(tile) === missingSuit;
+  const forcedMissingSuit = player.hand.some(isMissing);
   const locked = player.waits !== null;
+  const allowReady = rules.allowReady && !locked && (!riichi || !player.melds.some(isOpenMeld));
   for (const tile of distinct) {
-    if ((locked && tile !== turn.drawnTile) || (forcedHonors && !isBankHonor(tile))) continue;
+    if ((locked && tile !== turn.drawnTile) || (forcedHonors && !isBankHonor(tile))
+      || (forcedMissingSuit && !isMissing(tile)) || turn.forbidden?.includes(tile)) continue;
     actions.push({ type: MahjongAction.Discard, tile });
-    if (!locked && rules.allowReady) {
+    if (allowReady) {
       const rest = withoutTile(player.hand, tile);
       // 一旦报听，只能摸打。仍有必须先打的字时，不能锁死这张字牌。
       if (forcedHonors && rest.some(isBankHonor)) continue;
-      if (findWaits(rest, player.melds, rules, wildTile).length) {
+      if (findWaits(rest, player.melds, rules, wildTile, missingSuit, context).length) {
         actions.push({ type: MahjongAction.DeclareReady, tile });
       }
     }
   }
-  if (turn.drawnTile !== null && isWinningHand(player.hand, player.melds, rules, wildTile)) {
-    actions.push({ type: MahjongAction.Win });
-  }
-  if (canReplace) {
+  if (canWin) actions.push({ type: MahjongAction.Win });
+  if (canReplace && (!rules.kongAfterDrawOnly || turn.drawnTile !== null)) {
     for (const tile of distinct) {
+      if (isMissing(tile)) continue;
+      if (!locked && ((rules.redCenterKong && tile === RED_CENTER) || (rules.wildKong && tile === wildTile))) {
+        actions.push({ type: MahjongAction.SingleKong, tile });
+      }
+      if (isCallBlocked(tile, rules, wildTile)) continue;
       if (player.hand.filter(value => value === tile).length === KONG_SIZE
-        && preservesWaits(player, tile, false, rules, wildTile)) {
+        && (!riichi || !locked || tile === turn.drawnTile)
+        && preservesWaits(player, tile, false, rules, wildTile, context)) {
         actions.push({ type: MahjongAction.ConcealedKong, tile });
       }
+      if ((!locked || !riichi) && (tile === turn.drawnTile || rules.allowDelayedAddedKong)
+        && player.melds.some(meld => meld.type === MahjongAction.Peng && meld.tiles[0] === tile)) {
+        actions.push({ type: MahjongAction.AddedKong, tile });
+      }
     }
-    if (player.melds.some(meld => meld.type === MahjongAction.Peng && meld.tiles[0] === turn.drawnTile)) {
-      actions.push({ type: MahjongAction.AddedKong, tile: turn.drawnTile });
+    if (!locked && rules.windKong && WIND_TILES.every(tile => distinct.includes(tile))) {
+      actions.push({ type: MahjongAction.WindKong });
+    }
+    if (!locked && rules.dragonKong && DRAGON_TILES.every(tile => distinct.includes(tile))) {
+      actions.push({ type: MahjongAction.DragonKong });
     }
   }
   return actions;
 }
 
 /** 产生对某张打牌或补杠的应答。宝牌只按本身的牌面参与吃、碰、杠。 */
-export function responseChoices(player, offer, seat, rules, wildTile, canReplace) {
+export function responseChoices(player, offer, seat, rules, wildTile, canReplace, followingSeat = nextSeat(offer.seat), context = {}) {
   const { tile } = offer;
+  if (isCallBlocked(tile, rules, wildTile)) return [];
   const actions = [];
-  if (isWinningHand([...player.hand, tile], player.melds, rules, wildTile)) {
+  const riichi = rules.scoreMode === MahjongScoreMode.Riichi;
+  const missingSuit = player.missingSuit ?? null;
+  if (isWinningHand([...player.hand, tile], player.melds, rules, wildTile, missingSuit, { ...context, selfDraw: false })) {
     actions.push({ type: MahjongAction.Win });
   }
-  if (offer.type === MahjongAction.Discard) {
+  if (offer.type === MahjongAction.Discard && !context.winOnly) {
     const count = player.hand.filter(value => value === tile).length;
-    if (canReplace && count === SET_SIZE && preservesWaits(player, tile, true, rules, wildTile)) {
+    const isMissingSuitTile = rules.requireMissingSuit && missingSuit !== null && tileSuit(tile) === missingSuit;
+    if (!isMissingSuitTile && canReplace && count === SET_SIZE && (!riichi || player.waits === null)
+      && preservesWaits(player, tile, true, rules, wildTile, context)) {
       actions.push({ type: MahjongAction.ExposedKong });
     }
     if (player.waits === null) {
-      if (count >= 2) actions.push({ type: MahjongAction.Peng });
-      if (rules.allowChi && seat === nextSeat(offer.seat) && isSuited(tile)) {
+      const peng = { type: MahjongAction.Peng };
+      if (!isMissingSuitTile && count >= 2 && canDiscardAfterCall(player.hand, peng, tile, [tile, tile], riichi)) actions.push(peng);
+      if (!isMissingSuitTile && rules.allowChi && seat === followingSeat && isSuited(tile)) {
         const suitStart = tile - tile % SUIT_SIZE;
         const lastStart = Math.min(tile, suitStart + SUIT_SIZE - SET_SIZE);
         for (let start = Math.max(suitStart, tile - SET_SIZE + 1); start <= lastStart; start++) {
           const needed = [start, start + 1, start + 2].filter(value => value !== tile);
-          if (needed.every(value => player.hand.includes(value))) actions.push({ type: MahjongAction.Chi, start });
+          const chi = { type: MahjongAction.Chi, start };
+          if (needed.every(value => !isCallBlocked(value, rules, wildTile) && player.hand.includes(value))
+            && canDiscardAfterCall(player.hand, chi, tile, needed, riichi)) actions.push(chi);
         }
       }
     }

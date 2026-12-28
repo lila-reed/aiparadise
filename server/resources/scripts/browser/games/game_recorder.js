@@ -1,8 +1,7 @@
-import { INTERACTION_AUDIO, validateInteractionAudio } from "../../../common/games/interaction/interaction_audio.js";
-import { INTERACTION_REQUEST } from "../../../common/games/interaction/interaction_online_protocol.js";
-import { button, element } from "./interaction_dom.js";
+import { GAME_AUDIO, validateGameAudio } from "../../common/games/shared/game_audio.js";
+import { button, element } from "./game_dom.js";
 
-const { sampleRate, maxSeconds } = INTERACTION_AUDIO;
+const { sampleRate, maxSeconds } = GAME_AUDIO;
 const HEADER_BYTES = 44;
 const SAMPLE_BYTES = 2;
 
@@ -42,11 +41,11 @@ async function encodeRecording(chunks) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(new Blob([bytes]));
   });
-  return validateInteractionAudio({ mimeType: "audio/wav", data });
+  return validateGameAudio({ mimeType: "audio/wav", data });
 }
 
 /** 一个请求对应一套录音控件，过期、取消或离开房间时立即释放麦克风。 */
-export function mountRecorder(container, online, requestId, onError) {
+export function mountRecorder(container, online, voiceRequest, requestId, onError) {
   const controls = container.firstElementChild;
   const row = element("div", "action-buttons recording-controls");
   const record = button("语音发言", () => active ? stop(true) : start());
@@ -98,7 +97,7 @@ export function mountRecorder(container, online, requestId, onError) {
       const audio = await encodeRecording(chunks);
       if (active !== session || online.room?.matchId !== session.matchId) return;
       const targetId = controls.querySelector("select")?.value || null;
-      online.send(INTERACTION_REQUEST.Voice, { matchId: session.matchId, requestId, targetId, audio });
+      online.send(voiceRequest, { matchId: session.matchId, requestId, targetId, audio });
       status.textContent = online.room.settings.asrId ? "已上传，正在识别…" : "正在发送…";
     } catch {
       if (active === session) {

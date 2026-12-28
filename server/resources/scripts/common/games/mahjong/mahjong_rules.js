@@ -1,21 +1,33 @@
 import config from "../../../../config/mahjong_rules.json" with { type: "json" };
 import {
-  MAHJONG_DEFAULT_VARIANT, MAHJONG_KONG_PAYMENT_TYPES, MahjongKongPayer, MahjongWinPolicy,
+  MAHJONG_DEFAULT_VARIANT, MAHJONG_KONG_PAYMENT_TYPES, MahjongKongDiscardPolicy, MahjongKongPayer, MahjongWinPolicy,
+  MahjongScoreMode,
 } from "./mahjong_constants.js";
 
 const VALID_WIN_POLICIES = new Set(Object.values(MahjongWinPolicy));
 const VALID_PAYER_TYPES = new Set(Object.values(MahjongKongPayer));
+const VALID_KONG_POLICIES = new Set(Object.values(MahjongKongDiscardPolicy));
+const VALID_SCORE_MODES = new Set(Object.values(MahjongScoreMode));
 const BOOLEAN_FIELDS = [
   "includeHonors", "includeFlowers", "useWildTile", "allowChi", "allowReady",
   "showConcealedKong", "allowRobKong", "datongHonors",
+  "exchangeThree", "requireMissingSuit", "continueAfterWin", "firstWinnerDeals", "passWinRestriction",
+  "kongAfterDrawOnly", "allowDelayedAddedKong", "kongDrawFromFront", "checkReady", "refundUnreadyKongs",
+  "doublePerFan", "dealerBonus",
+  "requireOpen", "requireAllSuits", "requireTerminalOrHonor", "requirePung", "dragonPairAsPung",
+  "distinctSevenPairs", "strictOrphans", "require258Pair", "allowLooseJiang", "allowLooseHonors",
+  "wildFromNext", "redCenterKong", "wildKong", "blockWildCalls", "windKong", "dragonKong",
+  "openTanyao", "perMeldFan", "liability", "repeatBonus", "closedPayerDouble",
 ];
 const NUMBER_FIELDS = [
   "reserveTiles", "dealerRounds", "baseScoreMultiplier",
   "discardSourceLossMultiplier", "discardOtherLossMultiplier", "selfDrawLossMultiplier",
+  "selfDrawBonus", "flowerPigPenalty", "initialPoints", "paymentLimit",
 ];
 const OVERRIDE_NAME = "overrides";
-const MIN_RESERVE_TILES = 6;
+const MIN_RESERVE_TILES = 0;
 const MAX_RESERVE_TILES = 16;
+const MAX_FAN_LIMIT = 30;
 const DISPLAY_FIELDS = ["icon", "name", "description"];
 const FALLBACK_VARIANT_ICON = "牌";
 const RULE_ERRORS = {
@@ -32,6 +44,10 @@ const RULE_ERRORS = {
   reserveOutOfRange: `reserveTiles must be between ${MIN_RESERVE_TILES} and ${MAX_RESERVE_TILES}`,
   invalidDealerRounds: "dealerRounds must be a positive integer",
   invalidWinPolicy: "winPolicy is invalid",
+  invalidKongPolicy: "kongDiscardPolicy is invalid",
+  invalidFanLimit: `fanLimit must be an integer between 0 and ${MAX_FAN_LIMIT}`,
+  noIndicator: "启用宝牌时，预留牌数至少为 1 张。",
+  conflictingDiscards: "定缺与大同亮字的优先出牌规则冲突，请只启用其中一项。",
 };
 
 export { MAHJONG_FAN_NAMES } from "./mahjong_constants.js";
@@ -102,6 +118,32 @@ function validateRules(rules) {
   if (rules.reserveTiles < MIN_RESERVE_TILES || rules.reserveTiles > MAX_RESERVE_TILES) {
     throw new RangeError(RULE_ERRORS.reserveOutOfRange);
   }
+  if (rules.useWildTile && !rules.reserveTiles) throw new RangeError(RULE_ERRORS.noIndicator);
+  if (rules.requireMissingSuit && rules.datongHonors) throw new RangeError(RULE_ERRORS.conflictingDiscards);
+  for (const field of ["maxWildForSmallWin", "selfDrawEnd"]) {
+    if (!Number.isInteger(rules[field]) || rules[field] < 0 || rules[field] > 4) {
+      throw new RangeError(`${field} must be an integer between 0 and 4`);
+    }
+  }
+  if (!VALID_SCORE_MODES.has(rules.scoreMode)) throw new TypeError("scoreMode is invalid");
+  if (rules.requireMissingSuit && rules.requireAllSuits) throw new RangeError("定缺和三门齐不能同时启用。");
+  if ((rules.wildFromNext || rules.wildKong || rules.blockWildCalls) && !rules.useWildTile) {
+    throw new RangeError("翻赖子、赖子杠或限制赖子叫牌需要启用宝牌。");
+  }
+  if ((rules.redCenterKong || rules.windKong || rules.dragonKong) && (!rules.includeHonors || rules.datongHonors)
+    || rules.redCenterKong && rules.dragonKong) {
+    throw new RangeError("特殊字牌杠需要字牌，不能与亮字或其他占用红中的规则同时启用。");
+  }
+  if (rules.scoreMode === MahjongScoreMode.Riichi && (rules.reserveTiles !== 14 || !rules.includeHonors
+    || rules.useWildTile || rules.includeFlowers || rules.kongDrawFromFront || rules.continueAfterWin
+    || rules.selfDrawEnd || rules.datongHonors || rules.windKong || rules.dragonKong || rules.redCenterKong
+    || rules.requireMissingSuit || rules.firstWinnerDeals || rules.winPolicy !== MahjongWinPolicy.Nearest)) {
+    throw new RangeError("立直计分需要四人无花无万能牌、14 张王牌、牌尾补杠和一炮单响，不支持特殊杠与分张。");
+  }
+  if (!Number.isInteger(rules.fanLimit) || rules.fanLimit < 0 || rules.fanLimit > MAX_FAN_LIMIT) {
+    throw new RangeError(RULE_ERRORS.invalidFanLimit);
+  }
+  if (!VALID_KONG_POLICIES.has(rules.kongDiscardPolicy)) throw new TypeError(RULE_ERRORS.invalidKongPolicy);
   if (!Number.isSafeInteger(rules.dealerRounds) || rules.dealerRounds < 1) {
     throw new TypeError(RULE_ERRORS.invalidDealerRounds);
   }

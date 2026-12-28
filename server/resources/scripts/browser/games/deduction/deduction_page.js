@@ -1,4 +1,4 @@
-import { DEDUCTION_SPEAK } from "../../../common/games/deduction/index.js";
+import { DEDUCTION_SPEAK, DeductionSpeechChannel } from "../../../common/games/deduction/index.js";
 import { DEDUCTION_REQUEST } from "../../../common/games/deduction/deduction_online_protocol.js";
 import { describeDeductionTurn, findDeductionTurn, isPrivateDeductionPhase } from "../../../common/games/deduction/deduction_turn.js";
 import { requireUserBar } from "../../auth/user-bar.js";
@@ -10,6 +10,9 @@ import {
 } from "./deduction_page_config.js";
 import { createFactionLegend, createSeats, renderDeductionHistory, renderDeductionView, renderNightResult, renderRuleGuide } from "./deduction_view.js";
 import { DeductionOnline } from "./deduction_online.js";
+import { GameVoicePlayer, renderGameASR, withVoiceToggle } from "../game_voice.js";
+import { mountRecorder } from "../game_recorder.js";
+import { GAME_AUDIO, validateGameAudio } from "../../../common/games/shared/game_audio.js";
 
 /** 下载的回放格式及释放临时 URL 的等待时间。 */
 const JSON_MEDIA_TYPE = "application/json";
@@ -58,8 +61,14 @@ let historyTab = HISTORY_TAB.Speech;
 let ruleGuides = null;
 /** 供界面初次加载及规则按钮共用的请求。 */
 let ruleGuideRequest = null;
-/** 房主尚未提交的 AI 选座，首座和真人座始终为空。 */
+/** 房主尚未提交的 AI 选座，真人座为空。 */
 let aiUserIds = [];
+/** 已关闭语音的 AI 账号，避免调整座位时继承别人的开关。 */
+const mutedAI = new Set();
+let asrId;
+/** 录音与当次发言请求绑定。 */
+let recorder = null;
+let recordingKey = null;
 
 /** 提示设置、回放或玩家操作的错误。 */
 function showError(id, error = null) {
@@ -74,7 +83,16 @@ function renderAISeats(current, fill = false) {
   field.hidden = !online.aiEnabled || byId("match-settings").disabled;
   if (field.hidden) {
     aiUserIds = [];
+    mutedAI.clear();
+    asrId = undefined;
     return;
+  }
+  if (current) {
+    asrId = current.asrId;
+    mutedAI.clear();
+    current.aiUserIds?.forEach((id, i) => {
+      if (id && current.aiVoices?.[i] === false) mutedAI.add(id);
+    });
   }
   const users = online.aiUsers.filter(user => user.modes.includes(modePicker.value));
   const draft = current ? current.aiUserIds ?? [] : aiUserIds;
@@ -107,10 +125,12 @@ function renderAISeats(current, fill = false) {
     }
     picker.value = String(selected ?? "");
     row.append(element("span", "", `${i + 1} 号座`), picker);
-    rows.push(row);
+    const user = online.aiUsers.find(user => user.id === selected);
+    rows.push(withVoiceToggle(row, user, i, !mutedAI.has(selected), true));
   });
+  renderGameASR(online.asrEntries, asrId, aiUserIds.some(Boolean), true);
   byId("ai-help").textContent = users.length
-    ? "房主可在观战席开局。AI 发言和行动将使用各自的模型额度。"
+    ? "AI 行动、语音识别和合成会使用相应的模型额度。"
     : "暂无可用 AI，请先为 AI 用户配置本玩法支持的模型连接。";
   byId("ai-seats").replaceChildren(...rows);
   byId("fill-ai-seats").disabled = !available.length || !aiUserIds.some((id, i) => !id && !reserved(i));
@@ -216,14 +236,19 @@ function readSettings() {
 /** 将当前表单转换成房主可提交的设置。 */
 function roomSettings() {
   const { mode, playerIds, optionalRoles } = readSettings();
-  return { mode, playerCount: playerIds.length, optionalRoles, ...(aiUserIds.some(Boolean) ? { aiUserIds } : {}) };
+  const base = { mode, playerCount: playerIds.length, optionalRoles };
+  if (!aiUserIds.some(Boolean)) return base;
+  const aiVoices = aiUserIds.map(id => Boolean(id && !mutedAI.has(id)));
+  return { ...base, aiUserIds, aiVoices, asrId };
 }
 
 /** 判断表单配置与服务端确认的配置是否一致。 */
 function sameSettings(left, right) {
   return left?.mode === right.mode && left.playerCount === right.playerCount
+    && left.asrId === right.asrId
     && Array.from({ length: right.playerCount }, (_, i) => left.aiUserIds?.[i] ?? null)
-      .every((id, i) => id === (right.aiUserIds?.[i] ?? null))
+      .every((id, i) => id === (right.aiUserIds?.[i] ?? null)
+        && (!id || (left.aiVoices?.[i] ?? true) === (right.aiVoices?.[i] ?? true)))
     && left.optionalRoles.length === right.optionalRoles.length && left.optionalRoles.every((role) => right.optionalRoles.includes(role));
 }
 
@@ -242,6 +267,8 @@ function bindView(match, viewerId) {
 
 /** 安装本地回放，初次导入时从旁观视角开始。 */
 function installSession(game, configuration, replay, viewerId) {
+  voice.reset();
+  replay.clips = new Map();
   session?.binding?.inputHandle.cancel();
   session = { game, configuration, seats: createSeats(configuration.playerIds, [], replay.dataset.aiNames), replay, binding: null, viewerId, lastSpeech: null, announcedNight: 0 };
   bindView(session, viewerId);
@@ -270,6 +297,7 @@ function readView() {
       activeActor: frame.state.self?.request ? room.seat : frame.turn?.playerId ?? null,
       ...turnView(frame.turn), privateAction: frame.privateAction, lastSpeech: frame.lastSpeech,
       replaying: false, sessionActive: true, onlineRoom: room,
+      clips: onlineMatch.clips, replayVoice: clip => voice.replay(clip.id),
     };
   }
   if (!session) {
@@ -289,7 +317,30 @@ function readView() {
     mode, state, seats, viewerId, activeActor: pending?.playerId ?? null,
     ...turnView(pending && describeDeductionTurn(mode, state, pending)), privateAction: isPrivateDeductionPhase(mode, state.phase),
     lastSpeech, replaying: true, sessionActive: true, onlineRoom: null,
+    clips: session.replay.clips, replayVoice: clip => voice.receive({ clip, manual: true }),
   };
+}
+
+/** 仅在真人获得发言请求时开放录音，保留提交失败后的重录机会。 */
+function syncRecorder(view) {
+  const body = byId("player-actions");
+  const key = body.dataset.request ?? null;
+  if (recordingKey === key) return;
+  recorder?.dispose();
+  recorder = null;
+  recordingKey = key;
+  const request = view.state.self?.request;
+  if (!key || request?.type !== DEDUCTION_SPEAK) return;
+  const { aiUserIds, asrId } = view.onlineRoom.settings;
+  if (aiUserIds?.some(Boolean) && !asrId) {
+    body.append(element("p", "muted", "本局未选择语音识别连接，请使用文字发言。"));
+    return;
+  }
+  recorder = mountRecorder(body, online, DEDUCTION_REQUEST.Voice, request.id, error => showError("action-error", error));
+  const privateChat = request.channel === DeductionSpeechChannel.Private;
+  const audience = privateChat ? "仅本次私聊成员可收听。" : "所有玩家和观众均可收听。";
+  const recognition = aiUserIds?.some(Boolean) ? "录音将发送至百炼转写。" : "";
+  body.append(element("p", "muted", audience + recognition));
 }
 
 /** 同步页面及手动回放控制。 */
@@ -299,6 +350,8 @@ function refresh() {
     onSwitch: switchView,
     onDecision: (decision, requestId) => submitDecision(decision, requestId),
   });
+  syncRecorder(view);
+  showError("voice-warning", onlineMatch?.frame.voiceWarning ?? null);
   if (history.open) renderDeductionHistory(view, historyTab);
   const room = online.room;
   const editable = Boolean(room?.host && !room.matchId);
@@ -332,6 +385,7 @@ function refresh() {
 /** 视角切换只改已注册座位，裁判状态保持不变。 */
 function switchView(id) {
   if (!session || id === session.viewerId) return;
+  voice.reset();
   bindView(session, id);
   showError("action-error");
   refresh();
@@ -368,6 +422,13 @@ async function importReplay(file) {
     if (revision !== importRevision) return;
     const mode = dataset?.gameId;
     if (!Object.hasOwn(MODES, mode)) throw new TypeError("文件不是狼人杀或阿瓦隆的回放数据。");
+    let audioBytes = 0;
+    for (const action of dataset.actions) {
+      if (!action?.audio) continue;
+      if (action.decision?.type !== DEDUCTION_SPEAK) throw new Error("回放中的语音必须对应发言。");
+      audioBytes += validateGameAudio(action.audio).byteLength;
+      if (audioBytes > GAME_AUDIO.maxMatchBytes) throw new Error("回放语音超出本局容量上限。");
+    }
     const game = MODES[mode].Game.createReplay(dataset);
     const optionalRoles = mode === MODE.Avalon ? dataset.options.optionalRoles ?? [] : [];
     const configuration = { mode, playerIds: dataset.playerIds, optionalRoles };
@@ -386,6 +447,15 @@ function advanceReplay() {
     const action = replay.dataset.actions[replay.step];
     replay.step += 1;
     session.lastSpeech = rememberSpeech(game, action.playerId, action.decision);
+    if (action.audio && session.lastSpeech) {
+      const speech = session.lastSpeech;
+      const clip = { ...speech, audio: action.audio, label: session.seats.get(speech.playerId).label };
+      replay.clips.set(speech.requestId, clip);
+      // 全知回放也只持有导出者有权收到的音频，切换到玩家视角后再按该座位过滤。
+      if (session.viewerId === null || session.binding.input.getState().speechHistory.at(-1)?.requestId === speech.requestId) {
+        voice.receive({ clip });
+      }
+    }
     showError("control-error");
     refresh();
   } catch (error) {
@@ -407,6 +477,7 @@ function rewindReplay() {
 
 /** 退出实时或回放对局，保留当前设置供下一局调整。 */
 function returnToSettings() {
+  voice.reset();
   importRevision += 1;
   session.binding?.inputHandle.cancel();
   session = null;
@@ -424,7 +495,10 @@ function receiveRoom(room, previous) {
   importRevision += 1;
   session?.binding?.inputHandle.cancel();
   session = null;
-  if (previous?.id !== room.id) endedReplay = null;
+  if (previous?.id !== room.id) {
+    endedReplay = null;
+    voice.reset();
+  }
   if (previous?.matchId !== room.matchId) onlineMatch = null;
   if (!previous || !sameSettings(previous.settings, room.settings)) renderSettings(room.settings);
   else renderSettings();
@@ -439,14 +513,19 @@ function receiveState(frame) {
   const game = online.room.spectator ? null : onlineMatch?.game
     ?? new MODES[settings.mode].Game({ playerIds: seats.map(({ id }) => id), optionalRoles: settings.optionalRoles });
   game?.applyNetworkState(seat, frame.state);
-  onlineMatch = { game, frame, announcedNight: onlineMatch?.announcedNight ?? 0 };
+  const clips = new Map((frame.voiceClips ?? []).map(clip => [clip.requestId, clip]));
+  onlineMatch = { game, frame, clips, announcedNight: onlineMatch?.announcedNight ?? 0 };
   if (starting) collapseGameControls();
+  showError("action-error");
   showError("control-error");
   refresh();
 }
 
 /** 房间关闭或断线后清理对局视图，保留可导出的终局记录。 */
 function leaveRoom(event) {
+  voice.reset();
+  mutedAI.clear();
+  asrId = undefined;
   if (event.dataset) endedReplay = event.dataset;
   onlineMatch = null;
   aiUserIds = [];
@@ -457,19 +536,34 @@ function leaveRoom(event) {
 }
 
 const online = new DeductionOnline({ room: receiveRoom, state: receiveState, left: leaveRoom, replay: downloadReplay,
+  voice: message => voice.receive(message),
   settings: roomSettings,
   aiUsers: () => {
     if (session || onlineMatch) return;
     renderAISeats();
     refresh();
   },
-  error: (error) => showError("control-error", error) });
+  error: (error) => {
+    recorder?.retry();
+    showError(onlineMatch ? "action-error" : "control-error", error);
+  } });
+const voice = new GameVoicePlayer(online, DEDUCTION_REQUEST.ReplayVoice);
+window.addEventListener("pagehide", () => {
+  recorder?.dispose();
+  voice.reset();
+});
 
 settings.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!byId("start-game").disabled) online.send(DEDUCTION_REQUEST.Start);
 });
 settings.addEventListener("change", ({ target }) => {
+  if (target.id === "asr-connection") asrId = Number(target.value) || undefined;
+  if (target.dataset.voiceIndex !== undefined) {
+    const id = aiUserIds[Number(target.dataset.voiceIndex)];
+    if (target.checked) mutedAI.delete(id);
+    else mutedAI.add(id);
+  }
   if (target.dataset.aiSeat) aiUserIds[Number(target.dataset.aiSeat)] = Number(target.value) || null;
   if (target.name === "deduction-mode") {
     aiUserIds = aiUserIds.map(id => online.aiUsers.some(user => user.id === id && user.modes.includes(target.value)) ? id : null);

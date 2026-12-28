@@ -80,7 +80,7 @@
           "path": "/html/mahjong.html",
           "icon": "🀄",
           "title": "麻将牌室",
-          "description": "单机或联机体验不同麻将玩法",
+          "description": "基础、大同、四川、日本立直、武汉和东北麻将，支持联机与专属策略 Bot",
           "allowUser": true,
           "allowAdmin": true
         },

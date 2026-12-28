@@ -60,6 +60,7 @@ export class DeductionActionHistory {
 
 /**
  * @typedef {object} DeductionSpeech
+ * @property {string} requestId 裁判分配的发言编号，同轮多次组队时仍能准确关联语音。
  * @property {string} playerId 发言玩家。
  * @property {number} round 发言所在轮次，从 1 开始。
  * @property {"public"|"private"} channel 发言范围。
@@ -129,7 +130,7 @@ export class DeductionDiscussion {
       throw new TypeError("发言必须提供非空文本，跳过时请提交 null。");
     }
     const { audience, round, topic } = current;
-    this.#history.push({ speech: { playerId, round, topic, channel: request.channel, text }, audience });
+    this.#history.push({ speech: { requestId: request.id, playerId, round, topic, channel: request.channel, text }, audience });
     this.#index += 1;
     if (this.speakerId === null) {
       this.#current = null;

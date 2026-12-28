@@ -14,6 +14,27 @@ export const TILE_FLOWER_END = 41;
 export const TILE_KIND_COUNT = 34;
 export const TILE_HONOR_KIND_COUNT = 7;
 export const TILE_FLOWER_KIND_COUNT = 8;
+/** 风牌按座次排列，三元牌按牌面编号排列。 */
+export const WIND_TILES = Object.freeze([27, 28, 29, 30]);
+export const RED_CENTER = 31;
+export const DRAGON_TILES = Object.freeze([RED_CENTER, 32, 33]);
+/** 宝牌按白、发、中轮转。翻赖子时跳过红中，北、中均指向发。 */
+const DORA_DRAGONS = [33, 32, RED_CENTER];
+const WILD_HONORS = [...WIND_TILES, 32, 33];
+
+/** 这些牌不能参与普通吃碰杠或接炮。能否单张杠由另一选项控制。 */
+export function isCallBlocked(tile, rules, wildTile) {
+  return (rules.redCenterKong && tile === RED_CENTER) || (rules.blockWildCalls && tile === wildTile);
+}
+
+/** 指示牌所在循环中的下一张牌，数牌在同门的 1 至 9 内循环。 */
+export function nextIndicatorFace(tile, wild = false) {
+  if (isSuited(tile)) return tile % 9 === 8 ? tile - 8 : tile + 1;
+  if (!isHonor(tile)) return null;
+  const cycle = wild ? WILD_HONORS : WIND_TILES.includes(tile) ? WIND_TILES : DORA_DRAGONS;
+  if (wild && tile === RED_CENTER) return 32;
+  return cycle[(cycle.indexOf(tile) + 1) % cycle.length];
+}
 
 const BAMBOO = "bamboo";
 const SUITS = [
@@ -21,6 +42,8 @@ const SUITS = [
   { id: BAMBOO, offset: TILE_BAMBOO_START },
   { id: "dots", offset: TILE_DOT_START },
 ];
+/** 三门数牌花色，供定缺规则和牌面校验共用。 */
+export const MAHJONG_SUITS = Object.freeze(SUITS.map(suit => suit.id));
 const HONOR_NAMES = [...MAHJONG_DEFAULT_PLAYER_IDS, "red", "green", "white"];
 const FLOWER_NAMES = ["spring", "summer", "autumn", "winter", "plum", "orchid", BAMBOO, "chrysanthemum"];
 
@@ -68,6 +91,12 @@ export function isFlower(tile) {
 /** 判断编号是否为 0..26 的万、条、筒数字牌。 */
 export function isSuited(tile) {
   return Number.isInteger(tile) && tile >= TILE_CHARACTER_START && tile <= TILE_DOT_END;
+}
+
+/** 返回数牌花色，字牌、花牌和非法牌面返回 null。 */
+export function tileSuit(tile) {
+  if (!isSuited(tile)) return null;
+  return MAHJONG_SUITS[Math.floor(tile / 9)] ?? null;
 }
 
 /** 判断万、条、筒数字牌是否为 1 或 9；字牌不算幺九牌。 */

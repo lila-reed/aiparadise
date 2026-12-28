@@ -46,6 +46,9 @@ export function getMahjongMeldSound(type) {
     case "exposedKong":
     case "concealedKong":
     case "addedKong":
+    case "singleKong":
+    case "windKong":
+    case "dragonKong":
     case "honorBank": return "gang";
     case "flower": return "buhua";
     default: return null;
@@ -56,7 +59,7 @@ export function getMahjongMeldSound(type) {
 export function getMahjongWinSound(win, offer) {
   if (win?.robKong || offer?.type === "addedKong") return "qianggang";
   if (win?.fromSeat === null) {
-    if (win.patterns?.some(pattern => pattern.id === "lastTileDraw")) return "haidilaoyue";
+    if (win.patterns?.some(pattern => ["lastTileDraw", "whLast", "jpHaitei"].includes(pattern.id))) return "haidilaoyue";
     return "zimo";
   }
   return "hule";

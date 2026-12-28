@@ -1,3 +1,4 @@
+import { recording } from './game_recording.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { INTERACTION_MODE, INTERACTION_SEAT_TYPE } from '../../resources/scripts/common/games/interaction/interaction_online_protocol.js';
@@ -5,17 +6,6 @@ import { HedbanzDecisionType } from '../../resources/scripts/common/games/intera
 import { InteractionMatch, parseRoomSettings } from '../game/interaction/interaction_match.js';
 import type { GameSpeech } from '../game/interaction/interaction_voice.js';
 import type { PlayerProfile } from '../game/interaction/interaction_prompt.js';
-
-function recording() {
-  const samples = 160;
-  const wav = Buffer.alloc(44 + samples * 2);
-  wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(16_000, 24); wav.writeUInt32LE(32_000, 28);
-  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
-  wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
-  return { mimeType: 'audio/wav', data: wav.toString('base64') };
-}
 
 const clip = recording();
 const profile: PlayerProfile = {

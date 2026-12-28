@@ -15,6 +15,7 @@ import {
   MahjongHandKind,
   MahjongKongPayer,
   MahjongPhase,
+  MahjongScoreMode,
   MahjongTileFamily,
   MahjongWinPolicy
 } from '../../resources/scripts/common/games/mahjong/mahjong_constants.js';
@@ -29,7 +30,7 @@ import {
 
 test('basic and Datong rule defaults are normalized', () => {
   assert.equal(MAHJONG_DEFAULT_VARIANT, 'basic');
-  assert.deepEqual(getMahjongVariants(), ['basic', 'datong']);
+  assert.deepEqual(getMahjongVariants(), ['basic', 'datong', 'sichuan', 'riichi', 'wuhan', 'dongbei']);
   assert.deepEqual(getMahjongVariantDisplay('basic'), {
     icon: '東', name: '基础麻将', description: '经典规则 · 一炮多响'
   });
@@ -74,6 +75,87 @@ test('basic and Datong rule defaults are normalized', () => {
   assert.equal(datong.kongPayments.concealedKong.dealerDouble, true);
 });
 
+test('四川预设使用三门数牌、可独立覆盖的开局与结算规则', () => {
+  const rules = createMahjongRules('sichuan');
+  assert.deepEqual(getMahjongVariantDisplay('sichuan'), {
+    icon: '川', name: '四川麻将', description: '换三张 · 定缺 · 血战到底',
+  });
+  assert.equal(createWall(rules).length, 108);
+  assert.ok(createWall(rules).every(isSuited));
+  assert.equal(rules.reserveTiles, 0);
+  for (const key of ['allowReady', 'allowChi', 'useWildTile', 'dealerBonus']) assert.equal(rules[key], false, key);
+  for (const key of ['exchangeThree', 'requireMissingSuit', 'continueAfterWin', 'firstWinnerDeals',
+    'passWinRestriction', 'kongAfterDrawOnly', 'kongDrawFromFront', 'checkReady', 'refundUnreadyKongs', 'doublePerFan']) {
+    assert.equal(rules[key], true, key);
+    assert.equal(createMahjongRules()[key], false, key);
+    assert.equal(createMahjongRules('datong')[key], false, key);
+  }
+  assert.equal(rules.fanLimit, 3);
+  assert.equal(rules.selfDrawBonus, 1);
+  assert.equal(rules.flowerPigPenalty, 16);
+  assert.equal(rules.kongDiscardPolicy, 'transfer');
+  assert.deepEqual(Object.fromEntries(Object.entries(rules.fan).filter(([, value]) => value)), {
+    pureFlush: 2, sevenPairs: 2, allPungs: 1, root: 1, goldenHook: 1,
+    kongFlower: 1, kongDiscard: 1, robKong: 1, lastTileDraw: 1, lastTileDiscard: 1,
+  });
+  assert.deepEqual(createMahjongRules('basic', rules), rules);
+  assert.equal(createMahjongRules('sichuan', { exchangeThree: false }).requireMissingSuit, true);
+});
+
+test('区域预设可按完整规则快照恢复，开门和计分选项互不影响', () => {
+  for (const [variant, name, mode] of [
+    ['riichi', '日本麻将', MahjongScoreMode.Riichi],
+    ['wuhan', '武汉麻将', MahjongScoreMode.Mouth],
+    ['dongbei', '东北麻将', MahjongScoreMode.Fan],
+  ]) {
+    const rules = createMahjongRules(variant);
+    assert.equal(getMahjongVariantDisplay(variant).name, name);
+    assert.equal(rules.scoreMode, mode);
+    assert.equal(createWall(rules).length, 136);
+    assert.equal(rules.winPolicy, MahjongWinPolicy.Nearest);
+    assert.deepEqual(createMahjongRules('basic', rules), rules);
+    assert.equal(Object.hasOwn(rules, 'display'), false);
+  }
+  assert.equal(createMahjongRules('riichi', { openTanyao: false }).initialPoints, 30000);
+  assert.equal(createMahjongRules('wuhan', { perMeldFan: true, maxWildForSmallWin: 0 }).require258Pair, true);
+  const custom = createMahjongRules('dongbei', { requirePung: false, kongPayments: { windKong: { amount: 5 } } });
+  assert.equal(custom.requireOpen, true);
+  assert.equal(custom.kongPayments.windKong.amount, 5);
+  assert.equal(custom.kongPayments.dragonKong.amount, 0);
+  assert.equal(createMahjongRules('dongbei').kongPayments.windKong.amount, 0);
+});
+
+test('拒绝不兼容的特殊杠、王牌、花色和越界的房间参数', () => {
+  for (const overrides of [
+    { reserveTiles: 13 }, { includeFlowers: true }, { includeHonors: false }, { kongDrawFromFront: true },
+    { useWildTile: true }, { winPolicy: 'multiple' }, { windKong: true }, { selfDrawEnd: 1 },
+    { requireMissingSuit: true }, { continueAfterWin: true }, { firstWinnerDeals: true },
+  ]) assert.throws(() => createMahjongRules('riichi', overrides), /立直/);
+  assert.throws(() => createMahjongRules('sichuan', { requireAllSuits: true }), /三门齐/);
+  assert.throws(() => createMahjongRules('basic', { wildFromNext: true }), /宝牌/);
+  assert.throws(() => createMahjongRules('dongbei', { redCenterKong: true }), /特殊字牌杠/);
+  assert.throws(() => createMahjongRules('dongbei', { includeHonors: false }), /特殊字牌杠/);
+  for (const field of ['maxWildForSmallWin', 'selfDrawEnd']) {
+    for (const n of [-1, 0.5, 5, '2']) assert.throws(() => createMahjongRules('wuhan', { [field]: n }), new RegExp(field));
+  }
+  for (const [field, value] of Object.entries({
+    scoreMode: 'other', allowDelayedAddedKong: 'true', openTanyao: 1, repeatBonus: 1,
+    initialPoints: -1, paymentLimit: Infinity, closedPayerDouble: null,
+  })) assert.throws(() => createMahjongRules('basic', { [field]: value }), new RegExp(field));
+});
+
+test('拒绝互相冲突的出牌、预留、计分与开局配置', () => {
+  assert.throws(() => createMahjongRules('sichuan', { useWildTile: true }), /预留/);
+  assert.throws(() => createMahjongRules('datong', { requireMissingSuit: true }), /定缺/);
+  for (const invalid of [-1, 1.5, 31, '3']) {
+    assert.throws(() => createMahjongRules('basic', { fanLimit: invalid }), /fanLimit/);
+  }
+  for (const [field, value] of Object.entries({
+    exchangeThree: 1, requireMissingSuit: null, continueAfterWin: 'false', flowerPigPenalty: -1,
+    kongDiscardPolicy: 'other', selfDrawBonus: NaN, doublePerFan: 'yes',
+  })) assert.throws(() => createMahjongRules('basic', { [field]: value }), new RegExp(field));
+});
+
 test('仅在 JSON 增加规则预设即可从主体创建玩法、抓牌和回放', async t => {
   const tempParent = path.resolve(tmpdir());
   const temporaryRoot = await mkdtemp(path.join(tempParent, 'mahjong-variants-'));
@@ -99,7 +181,7 @@ test('仅在 JSON 增加规则预设即可从主体创建玩法、抓牌和回�
   const { MahjongGame, MahjongPhase, getMahjongVariants: variants, getMahjongVariantDisplay: display } = await import(
     pathToFileURL(path.join(gameDirectory, 'mahjong/index.js')).href
   );
-  assert.deepEqual(variants(), ['basic', 'datong', 'practice', 'badDisplay']);
+  assert.deepEqual(variants(), [...getMahjongVariants(), 'practice', 'badDisplay']);
   assert.deepEqual(display('practice'), { icon: '🀄', name: '练习玩法', description: '临时测试预设' });
   assert.deepEqual(display('notConfigured'), { icon: '牌', name: 'notConfigured', description: '' });
   assert.throws(() => display('badDisplay'), /variants\.badDisplay\.display/);

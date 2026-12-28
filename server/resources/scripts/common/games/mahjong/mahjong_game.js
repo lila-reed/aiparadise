@@ -1,12 +1,14 @@
 import { TableRuntime } from "../shared/table_runtime.js";
 import { Subscription } from "../shared/subscription.js";
+import { randomIndex } from "../shared/shuffle.js";
 import {
-  MAHJONG_DEFAULT_PLAYER_IDS, MAHJONG_DEFAULT_VARIANT, MAHJONG_REPLAY_DEAL, MahjongAction, MahjongPhase,
+  MAHJONG_DEFAULT_PLAYER_IDS, MAHJONG_DEFAULT_VARIANT, MAHJONG_REPLAY_DEAL, MahjongAction, MahjongPhase, MahjongScoreMode,
 } from "./mahjong_constants.js";
 import { createMahjongRules } from "./mahjong_rules.js";
-import { createWall } from "./mahjong_tiles.js";
+import { WIND_TILES, createWall } from "./mahjong_tiles.js";
 import { MahjongRound } from "./mahjong_round.js";
-import { SEAT_COUNT, nextSeat } from "./mahjong_turn.js";
+import { isOpeningPhase } from "./mahjong_opening.js";
+import { SEAT_COUNT, SET_SIZE } from "./mahjong_turn.js";
 import { MahjongGameInput } from "./mahjong_game_input.js";
 import { MahjongGameOutput } from "./mahjong_game_output.js";
 
@@ -28,24 +30,36 @@ const INVALID_REPLAY = "无效的麻将回放。";
 /**
  * @typedef {object} MahjongDecision
  * @property {string} type MahjongAction 中的操作类型。
- * @property {number} [tile] 打牌、报听、暗杠或补杠的牌面。
+ * @property {number} [tile] 打牌、报听、单张杠、暗杠或补杠的牌面。
  * @property {number} [start] 叫吃时顺子的起点。
- * @property {number[]} [tiles] 可选亮字杠使用的牌面预览，提交时由裁判重新确定。
+ * @property {number[]} [tiles] 换出的同门三张，或可选亮字杠的牌面预览。
+ * @property {string} [suit] 选定的缺门花色。
  * @property {number} [fan] 合法胡牌选项预览的总番数。
- * @property {{id:string, fan:number}[]} [patterns] 合法胡牌选项预览的正番。
+ * @property {{id:string, fan:number}[]} [patterns] 合法胡牌选项预览的番型和计价类别。
+ * @property {number} [fu] 立直规则的符数。
+ * @property {number} [basePoints] 立直规则的基本点，预览不含里宝。
+ * @property {number} [yakuman] 役满倍数。
+ * @property {number} [bigCount] 开口翻的大胡项数。
  */
 
 /**
  * @typedef {object} MahjongSeatView
  * @property {string} playerId 玩家标识。
  * @property {number} seat 东南西北座位索引。
- * @property {number} score 之前所有已结算小局的累计分。
+ * @property {number} score 起分与已结算小局累计分，立直时即时扣除供托。
+ * @property {number} [seatWind] 日麻自风牌面。
+ * @property {number|null} [readyDiscard] 立直宣言牌在本家完整牌河中的序号。
  * @property {number} kongScore 当前小局的额外杠分。
+ * @property {number} winScore 当前小局已发生的胡分净额。
+ * @property {boolean} won 是否已胡牌离场。
+ * @property {string|null} missingSuit 四家同时确认后公开的定缺花色。
  * @property {number} handSize 手牌张数。
  * @property {boolean} declaredReady 是否已经报听。
  * @property {object[]} melds 本视角可见的固定组合；隐藏的暗杠以四个 null 占位。
  * @property {number[]} discards 未被吃、碰、杠取走的弃牌。
  * @property {number[]} discardHistory 本局所有打过的牌，按打出顺序排列。
+ * @property {number[]} [hand] 结算后公开的最终手牌。
+ * @property {number} [finalTile] 分张过牌后在结算时公开的牌。
  */
 
 /**
@@ -55,6 +69,10 @@ const INVALID_REPLAY = "无效的麻将回放。";
  * @property {number[]} hand 该座位的手牌，顺序保留摸入先后。
  * @property {number[]|null} waits 报听时锁定的所有胡口。
  * @property {number|null} drawnTile 当前摸入的牌；吃碰后的打牌机会没有摸牌。
+ * @property {MahjongDecision|null} openingChoice 开局暗选时仅本人可见的已提交选择。
+ * @property {{sent:number[], received:number[]}|null} exchange 本家实际换出与收到的牌。
+ * @property {number|null} passedFan 过胡后须超过的番数，摸牌解除。
+ * @property {boolean} [furiten] 本人是否因振听而不能荣和。
  * @property {object} waitContext 本家已发生的报听计番上下文、首打标记及公开宝牌指示牌。
  * @property {MahjongDecision[]} legalActions 当前可提交的动作。
  */
@@ -65,12 +83,21 @@ const INVALID_REPLAY = "无效的麻将回放。";
  * @property {string} phase 当前 MahjongPhase。
  * @property {number} roundNumber 小局号，从 1 开始。
  * @property {number} dealer 当前庄位。
- * @property {number} repeat 已连续坐庄次数，初次为 0。
- * @property {number} dealerChanges 到目前为止，庄位向下家移交的次数。
+ * @property {number} repeat 已连续坐庄次数，立直规则下为本场数。
+ * @property {number} dealerChanges 到目前为止，庄位移交的次数。
+ * @property {number[]} openingSeats 开局当前阶段已提交选择的座位。
+ * @property {number|null} exchangeOffset 交换完成后公开的收牌座位偏移量。
+ * @property {{seat:number, fromSeat:number|null, robKong:boolean, fan:number, gain:number}[]} wins 按发生顺序公开的胡牌摘要，不含手牌与拆解。
  * @property {number|null} currentSeat 当前打牌者或正在等待应答的出牌者。
  * @property {string|null} turnSource 本次打牌机会来自吃、碰、杠或普通摸牌。
  * @property {string|null} turnMeld 本次打牌前已完成的吃、碰或具体杠类型。
  * @property {number|null} wildTile 宝牌牌面。
+ * @property {number|null} indicatorTile 公开的万能牌指示牌。
+ * @property {number[]} [doraIndicators] 表宝牌及杠宝牌指示牌。
+ * @property {number[]} [doraTiles] 本局实际加番牌面，不含里宝牌。
+ * @property {number} [roundWind] 日麻场风牌面。
+ * @property {number} [riichiPool] 尚未领取的立直供托点数。
+ * @property {boolean} selfDrawOnly 是否处于最后只可自摸或过的分张阶段。
  * @property {number} remainingDraws 尚可从墙头摸取的牌数。
  * @property {{type:string, seat:number, tile:number}|null} offer 大家正在响应的打牌或补杠。
  * @property {{seat:number, index:number}|null} lastDiscard 上一张打出的牌在本局出牌记录中的位置。
@@ -85,7 +112,9 @@ const INVALID_REPLAY = "无效的麻将回放。";
 /** 校验并复制回放操作。实时提交和文件播放均须通过裁判的座位、阶段及牌权校验。 */
 function copyAction(action) {
   if (action?.type === MAHJONG_REPLAY_DEAL && Array.isArray(action.wall)) {
-    return { type: MAHJONG_REPLAY_DEAL, wall: [...action.wall] };
+    const deal = { type: MAHJONG_REPLAY_DEAL, wall: [...action.wall] };
+    if (action.exchangeOffset !== undefined) deal.exchangeOffset = action.exchangeOffset;
+    return deal;
   }
   if (action?.type === MAHJONG_REPLAY_TESTING_TILE_SWAP) {
     if (!Number.isInteger(action.seat) || !Number.isInteger(action.handTile) || !Number.isInteger(action.wallTile)) {
@@ -96,10 +125,17 @@ function copyAction(action) {
   if (!Number.isInteger(action?.seat) || !ACTION_TYPES.has(action.decision?.type)) {
     throw new TypeError(INVALID_ACTION);
   }
-  const { type, tile, start } = action.decision;
+  const { type, tile, start, tiles, suit } = action.decision;
   const decision = { type };
   if (tile !== undefined) decision.tile = tile;
   if (start !== undefined) decision.start = start;
+  if (suit !== undefined) decision.suit = suit;
+  if (type === MahjongAction.Exchange) {
+    if (!Array.isArray(tiles) || tiles.length !== SET_SIZE || !tiles.every(Number.isInteger)) {
+      throw new TypeError(INVALID_ACTION);
+    }
+    decision.tiles = [...tiles].sort((a, b) => a - b);
+  }
   return { seat: action.seat, decision };
 }
 
@@ -119,13 +155,15 @@ export class MahjongGame {
   /** 玩法标识及整场已校验的规则。 */
   #variant;
   #rules;
+  /** 开局交换和洗牌共用的随机源，回放只使用记录值。 */
+  #random;
   /** @type {Set<MahjongGameInput>} 当前绑定的座位或旁观视角。 */
   #inputs = new Set();
   /** 当前小局与累计结算。 */
   #round = null;
   #roundNumber = 0;
   #scores = Array(SEAT_COUNT).fill(0);
-  /** 每次庄位交给下家才递增，用于判断整场结束。 */
+  /** 每次换庄才递增，用于判断整场结束。 */
   #dealerChanges = 0;
   #finished = false;
   #allowTestingTileSwap;
@@ -141,6 +179,8 @@ export class MahjongGame {
     random = Math.random, allowTestingTileSwap = false } = {}) {
     this.#variant = variant;
     this.#rules = createMahjongRules(variant, rules);
+    this.#scores.fill(this.#rules.initialPoints);
+    this.#random = random;
     this.#allowTestingTileSwap = allowTestingTileSwap === true;
     this.#runtime = new TableRuntime(playerIds, SEAT_COUNT, random, action => this.#apply(action));
   }
@@ -162,7 +202,7 @@ export class MahjongGame {
     this.#deal(wall);
   }
 
-  /** @param {number[]} [wall] 下局可选的固定牌墙。赢家中含庄家或流局时连庄。 */
+  /** @param {number[]} [wall] 下局可选的固定牌墙。坐庄按本局规则与结算决定。 */
   startNextRound(wall) {
     if (this.phase !== MahjongPhase.RoundEnded) throw new Error(NEXT_ROUND_UNAVAILABLE);
     this.#deal(wall);
@@ -171,11 +211,15 @@ export class MahjongGame {
   /** 记录实际使用的整墙牌序，使回放独立于随机源。 */
   #deal(wall) {
     this.#runtime.requireLive();
+    const deal = tiles => ({
+      type: MAHJONG_REPLAY_DEAL, wall: tiles,
+      ...(this.#rules.exchangeThree ? { exchangeOffset: 1 + randomIndex(SEAT_COUNT - 1, this.#random) } : {}),
+    });
     if (wall === undefined) {
-      this.#runtime.dealDeck(createWall(this.#rules), tiles => ({ type: MAHJONG_REPLAY_DEAL, wall: tiles }));
+      this.#runtime.dealDeck(createWall(this.#rules), deal);
     } else {
       if (!Array.isArray(wall)) throw new TypeError(INVALID_WALL_TYPE);
-      this.#runtime.commit({ type: MAHJONG_REPLAY_DEAL, wall: [...wall] });
+      this.#runtime.commit(deal([...wall]));
     }
     this.#notifyInputs();
   }
@@ -223,14 +267,19 @@ export class MahjongGame {
         throw new Error(CANNOT_DEAL);
       }
       validateWall(action.wall, this.#rules);
+      if (this.#rules.exchangeThree) {
+        if (!Number.isInteger(action.exchangeOffset) || action.exchangeOffset < 1 || action.exchangeOffset >= SEAT_COUNT) {
+          throw new TypeError(INVALID_ACTION);
+        }
+      } else if (action.exchangeOffset !== undefined) throw new TypeError(INVALID_ACTION);
       const previous = this.#round;
-      let dealer = previous?.dealer ?? 0;
-      let repeat = 0;
-      if (previous) {
-        if (this.#retainsDealer()) repeat = previous.repeat + 1;
-        else dealer = nextSeat(dealer);
-      }
-      this.#round = new MahjongRound(action.wall, this.#rules, dealer, repeat);
+      const dealer = previous?.settlement.nextDealer ?? 0;
+      const drawCounter = previous?.result.exhausted && this.#rules.scoreMode === MahjongScoreMode.Riichi;
+      const repeat = previous?.dealer === dealer || drawCounter ? previous.repeat + 1 : 0;
+      this.#round = new MahjongRound(action.wall, this.#rules, dealer, repeat, action.exchangeOffset, {
+        roundWind: WIND_TILES[Math.floor(this.#dealerChanges / SEAT_COUNT) % WIND_TILES.length],
+        riichiPool: previous?.settlement.riichiPool,
+      });
       this.#roundNumber++;
     } else if (action.type === MAHJONG_REPLAY_TESTING_TILE_SWAP) {
       if (!this.#round || !this.#round.swapTileForTesting(action.seat, action.handTile, action.wallTile)) {
@@ -242,15 +291,9 @@ export class MahjongGame {
     }
     if (this.#round.result) {
       this.#round.result.scores.forEach((delta, seat) => { this.#scores[seat] += delta; });
-      if (!this.#retainsDealer()) this.#dealerChanges++;
+      if (this.#round.settlement.nextDealer !== this.#round.dealer) this.#dealerChanges++;
       this.#finished = this.#dealerChanges >= this.#rules.dealerRounds * SEAT_COUNT;
     }
-  }
-
-  /** 小局已结算，判断下局是否连庄。 */
-  #retainsDealer() {
-    const { dealer, result } = this.#round;
-    return !result.wins.length || result.wins.some(win => win.seat === dealer);
   }
 
   /**
@@ -289,16 +332,24 @@ export class MahjongGame {
     const view = this.#runtime.resolveViewIndex(targetPlayer);
     const round = this.#round;
     const revealHands = round?.result != null;
+    const opening = isOpeningPhase(this.phase);
+    const wins = (round?.settlement.wins ?? []).map(({ seat, fromSeat, robKong, fan, gain }) =>
+      ({ seat, fromSeat, robKong, fan, gain }));
     const players = this.#runtime.playerIds.map((playerId, seat) => {
       const player = round?.players[seat];
       const melds = (player?.melds ?? []).map(meld =>
         meld.type === MahjongAction.ConcealedKong && !revealHands && seat !== view && !this.#rules.showConcealedKong
           ? { type: meld.type, tiles: meld.tiles.map(() => null) } : meld);
       return {
-        playerId, seat, score: this.#scores[seat], kongScore: round?.kongScores[seat] ?? 0,
+        playerId, seat, score: this.#scores[seat] + (round && !revealHands ? round.settlement.readyScores[seat] : 0),
+        kongScore: round?.settlement.kongScores[seat] ?? 0,
+        ...(round?.riichi ? { seatWind: round.riichi.seatWind(seat), readyDiscard: player.readyDiscard } : {}),
+        winScore: round?.settlement.winScores[seat] ?? 0, won: wins.some(win => win.seat === seat),
+        missingSuit: player?.missingSuit ?? null,
         handSize: player?.hand.length ?? 0, declaredReady: player?.waits != null,
         melds, discards: player?.discards ?? [], discardHistory: player?.discardHistory ?? [],
         ...(revealHands ? { hand: player.hand } : {}),
+        ...(revealHands && player.finalTile != null ? { finalTile: player.finalTile } : {}),
       };
     });
     let self = null;
@@ -306,6 +357,9 @@ export class MahjongGame {
       const player = round.players[view];
       self = {
         playerId: players[view].playerId, seat: view, hand: player.hand, waits: player.waits,
+        openingChoice: opening ? round.answers.get(view) ?? null : null,
+        exchange: player.exchange, passedFan: player.passedFan,
+        ...(round.riichi ? { furiten: round.riichi.isFuriten(view) } : {}),
         drawnTile: round.phase === MahjongPhase.Discard && round.turn.seat === view ? round.turn.drawnTile : null,
         waitContext: round.getWaitScoringContext(view),
         legalActions: round.legalActions(view),
@@ -313,9 +367,16 @@ export class MahjongGame {
     }
     return structuredClone({
       variant: this.#variant, phase: this.phase, roundNumber: this.#roundNumber, dealer: round?.dealer ?? 0,
+      wins, openingSeats: opening ? [...round.answers.keys()] : [],
+      exchangeOffset: round?.phase === MahjongPhase.Exchange ? null : round?.exchangeOffset ?? null,
       repeat: round?.repeat ?? 0, dealerChanges: this.#dealerChanges, currentSeat: round?.turn?.seat ?? null,
       turnSource: round?.turn?.source ?? null, turnMeld: round?.turn?.meld ?? null,
       wildTile: round?.wildTile ?? null, remainingDraws: round?.wall.liveCount ?? 0, offer: round?.offer ?? null,
+      indicatorTile: round?.wall.indicatorTile ?? null, selfDrawOnly: round?.selfDrawOnly ?? false,
+      ...(round?.riichi ? {
+        doraIndicators: round.wall.indicators(), doraTiles: round.riichi.doraTiles,
+        roundWind: round.roundWind, riichiPool: round.settlement.riichiPool,
+      } : {}),
       lastDiscard: round?.lastDiscard ?? null,
       actionCount: this.#runtime.actionCount, isReplay: this.isReplay, isReplayFinished: this.isReplayFinished,
       players, self, result: round?.result ?? null,

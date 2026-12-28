@@ -1,4 +1,4 @@
-import { INTERACTION_EVENT } from "../../../common/games/interaction/interaction_online_protocol.js";
+import { INTERACTION_EVENT, INTERACTION_REQUEST } from "../../../common/games/interaction/interaction_online_protocol.js";
 import { INTERACTION_SPEAK } from "../../../common/games/interaction/interaction_rules.js";
 import {
   getAllowedUndercoverCounts,
@@ -11,8 +11,8 @@ import {
 } from "../../../common/games/interaction/hedbanz/index.js";
 import { collapseGameControls } from "../game_compact_panels.js";
 import { avatar, button, byId, element } from "./interaction_dom.js";
-import { InteractionVoice } from "./interaction_voice.js";
-import { mountRecorder } from "./interaction_recorder.js";
+import { GameVoicePlayer, renderGameASR, withVoiceToggle } from "../game_voice.js";
+import { mountRecorder } from "../game_recorder.js";
 import { bindReplay } from "./interaction_replay.js";
 import { historyRows, renderHistory } from "./interaction_history.js";
 import {
@@ -63,7 +63,7 @@ export class InteractionPageOutput {
   constructor(online, inputController) {
     this.#online = online;
     this.#inputController = inputController;
-    this.#voice = new InteractionVoice(online);
+    this.#voice = new GameVoicePlayer(online, INTERACTION_REQUEST.ReplayVoice);
   }
 
   /** 绑定弹窗按钮与规则说明事件，并订阅服务端推送。 */
@@ -385,20 +385,7 @@ export class InteractionPageOutput {
       : aiUsers.some(user => user.modes.includes(mode))
         ? "可在下方座位选择 AI 用户。普通 Bot 不调用模型。"
         : "此玩法暂无可用的 AI 用户。请管理员为 AI 账号配置兼容的模型连接。";
-    const asr = byId("asr-connection");
-    const entries = this.#online.asrEntries;
-    byId("asr-row").hidden = !hasAI;
-    asr.disabled = !editable || !entries.length;
-    asr.replaceChildren(new Option("真人仅文字发言", ""),
-      ...entries.map(entry => new Option(`${entry.name} #${entry.id} · ${entry.model}`, String(entry.id))));
-    if (settings.asrId && !entries.some(entry => entry.id === settings.asrId)) {
-      asr.append(new Option(`连接 #${settings.asrId} 不可用`, String(settings.asrId)));
-      asr.disabled = !editable;
-    }
-    asr.value = String(settings.asrId ?? "");
-    byId("asr-note").textContent = settings.asrId
-      ? "真人录音将发送至百炼转写，文字进入对局记录。"
-      : entries.length ? "选择连接后可用语音与 AI 交流。" : "请管理员先在「语音识别」中添加连接。";
+    renderGameASR(this.#online.asrEntries, settings.asrId, hasAI, editable);
     const names = new Map();
     for (const user of aiUsers) names.set(user.name, (names.get(user.name) ?? 0) + 1);
     const seatContainer = byId("seat-settings");
@@ -450,18 +437,7 @@ export class InteractionPageOutput {
         row.append(element("span", "fixed-player-type", label));
       }
       const selected = aiUsers.find(user => user.id === settings.aiUserIds?.[index]);
-      if (!selected?.hasVoice) return row;
-      const group = element("div", "voice-seat");
-      const toggle = element("label", "voice-toggle");
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.dataset.voiceIndex = String(index);
-      check.checked = settings.aiVoices?.[index] ?? true;
-      check.disabled = !editable;
-      check.setAttribute("aria-label", `${index + 1} 号座 AI 语音发言`);
-      toggle.append(check, "AI 语音发言");
-      group.append(row, toggle);
-      return group;
+      return withVoiceToggle(row, selected, index, settings.aiVoices?.[index], editable);
     }));
 
     const loginNote = byId("seat-login-note");
@@ -720,7 +696,7 @@ export class InteractionPageOutput {
         if (room.settings.types.includes(SEAT_TYPE.AI) && !room.settings.asrId) {
           container.append(element("p", "setting-note", "本局未选择语音识别连接，请使用文字发言。"));
         } else {
-          this.#recorder = mountRecorder(container, this.#online, request.id, error => this.showActionError(error));
+          this.#recorder = mountRecorder(container, this.#online, INTERACTION_REQUEST.Voice, request.id, error => this.showActionError(error));
         }
       }
       return;

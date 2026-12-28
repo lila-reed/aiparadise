@@ -3,6 +3,7 @@ import { MahjongGameBotContainer } from "../../../common/games/mahjong/mahjong_g
 import { MahjongGameBotExample } from "../../../common/games/mahjong/mahjong_game_bot_example.js";
 import { MahjongGameInput } from "../../../common/games/mahjong/mahjong_game_input.js";
 import { MahjongGameOutput } from "../../../common/games/mahjong/mahjong_game_output.js";
+import { createMahjongRules } from "../../../common/games/mahjong/mahjong_rules.js";
 import {
   getMahjongAutomaticDiscard, MAHJONG_AUTOMATIC_DISCARD_DELAY_MS,
 } from "../../../common/games/mahjong/mahjong_turn.js";
@@ -117,8 +118,9 @@ export class MahjongSession {
       }));
       this.#output = new MahjongGameOutput();
       this.#subscriptions.push(game.registerOutput(this.#output, 0));
+      const botRules = createMahjongRules(variant, rules);
       for (let seat = 1; seat < SEAT_COUNT; seat++) {
-        const bot = new MahjongGameBotContainer(new MahjongGameBotExample());
+        const bot = new MahjongGameBotContainer(new MahjongGameBotExample(botRules));
         this.#bots.push(bot);
         bot.registerToGame(game, seat);
       }

@@ -74,9 +74,13 @@
                 <legend>AI 玩家</legend>
                 <p id="ai-help" class="muted"></p>
                 <div id="ai-seats"></div>
+                <label id="asr-row" hidden>本局语音识别（ASR）
+                  <select id="asr-connection"></select>
+                  <span class="muted" id="asr-note"></span>
+                </label>
                 <div class="control-buttons">
                   <button id="fill-ai-seats" class="button button-small" type="button">填补空座</button>
-                  <button id="refresh-ai-users" class="button button-small" type="button">刷新列表</button>
+                  <button id="refresh-ai-users" class="button button-small" type="button">刷新角色和语音</button>
                 </div>
               </fieldset>
             </fieldset>
@@ -110,6 +114,11 @@
           </div>
           <section class="action-panel" aria-labelledby="action-title">
             <header><h3 id="action-title">玩家操作</h3><span id="action-view"></span></header>
+            <div id="voice-playback" hidden>
+              <span id="voice-speaker" class="muted" role="status"></span>
+              <audio controls id="voice-player" aria-label="发言语音"></audio>
+            </div>
+            <p id="voice-warning" class="muted" role="status" hidden></p>
             <div id="player-actions"></div>
             <p id="action-error" class="error-message" role="alert" hidden></p>
           </section>

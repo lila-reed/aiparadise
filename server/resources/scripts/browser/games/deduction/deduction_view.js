@@ -79,9 +79,7 @@ function seatStatus(mode, state, player, observedPlayers) {
 function visibleSpeech(state, lastSpeech) {
   const speech = state.speechHistory.at(-1);
   if (!lastSpeech || !speech?.text) return null;
-  return speech.playerId === lastSpeech.playerId && speech.round === lastSpeech.round
-    && speech.topic === lastSpeech.topic && speech.channel === lastSpeech.channel && speech.text === lastSpeech.text
-    ? speech : null;
+  return speech.requestId === lastSpeech.requestId ? speech : null;
 }
 
 /** 从已公开身份、旁观权限或个人线索推导座位标签。 */
@@ -249,7 +247,7 @@ function renderIdentity({ state, seats, viewerId, onlineRoom }) {
     return;
   }
   if (state.observer) {
-    card.replaceChildren(element("strong", "", "全知旁观"), element("span", "identity-seat", "查看所有身份、发言和行动记录"));
+    card.replaceChildren(element("strong", "", "全知旁观"), element("span", "identity-seat", "查看回放文件中的身份、发言和行动记录"));
     return;
   }
   const self = state.self;
@@ -336,9 +334,14 @@ function renderActions(view, onDecision) {
   byId("action-view").textContent = state.observer ? "全知旁观" : viewerId === null ? "旁观视角" : `${seatLabel(viewerId)}视角`;
   const body = byId("player-actions");
   if (!replaying && activeActor !== null && activeActor === viewerId && state.self?.request) {
+    // 房间成员变化不应中断尚未发出的录音或重建发言表单。
+    const key = JSON.stringify([onlineRoom.matchId, state.self.request.id]);
+    if (body.dataset.request === key) return;
+    body.dataset.request = key;
     body.replaceChildren(renderDecision(state.self.request, seatLabel, onDecision));
     return;
   }
+  delete body.dataset.request;
   let message;
   if (replaying) message = "使用下方「下一步」播放一条发言或操作。";
   else if (!sessionActive) message = onlineRoom ? "等待房主开局。" : "创建或加入房间后开始对局。";
@@ -367,7 +370,11 @@ function speechRecords(view) {
     const item = element("li", "history-item");
     const channel = speech.channel === DeductionSpeechChannel.Private ? " · 私聊" : "";
     const label = `${getSeatLabel(view.seats, speech.playerId)} · 第 ${speech.round} 轮 · ${SPEECH_LABEL[speech.topic]}${channel}`;
-    item.append(element("strong", "", label), element("p", "", speech.text ?? "跳过发言"));
+    const heading = element("div", "voice-history");
+    heading.append(element("strong", "", label));
+    const clip = view.clips?.get(speech.requestId);
+    if (clip) heading.append(button("重播语音", () => view.replayVoice(clip), "button button-small"));
+    item.append(heading, element("p", "", speech.text ?? "跳过发言"));
     return item;
   });
 }

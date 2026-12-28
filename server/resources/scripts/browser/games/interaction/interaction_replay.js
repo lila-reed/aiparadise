@@ -3,7 +3,7 @@ import { UndercoverDecisionType } from "../../../common/games/interaction/underc
 import { INTERACTION_AUDIO } from "../../../common/games/interaction/interaction_audio.js";
 import { MODES, REQUEST_LABEL } from "./interaction_page_config.js";
 import { byId, button, element } from "./interaction_dom.js";
-import { audioSource } from "./interaction_voice.js";
+import { audioSource } from "../game_voice.js";
 
 const MAX_FILE_BYTES = Math.ceil(INTERACTION_AUDIO.maxMatchBytes / 3) * 4 + 8 * 1024 * 1024;
 const STEP_DELAY_MS = 1200;

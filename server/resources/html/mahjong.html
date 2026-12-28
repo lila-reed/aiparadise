@@ -15,7 +15,7 @@
     <main id="mahjong-page" class="mj-page" data-landscape>
       <header class="mj-page-heading">
         <div class="mj-title-mark" aria-hidden="true">中</div>
-        <div><h1>麻将牌室</h1><p>基础麻将 / 大同麻将</p></div>
+        <div><h1>麻将牌室</h1><p id="mj-variant-names"></p></div>
         <a class="mj-button mj-back" href="/index.html">返回大厅</a>
       </header>
       <div class="mj-layout">
@@ -39,11 +39,13 @@
             <fieldset id="mj-settings-fields">
               <legend>玩法选择</legend>
               <div id="mj-variants" class="mj-variants"></div>
+              <p id="mj-variant-detail" class="mj-note"></p>
               <h2 class="mj-rule-title">游戏规则</h2>
+              <p id="mj-rule-summary" class="mj-note" hidden></p>
               <div id="mj-rule-fields" class="mj-rule-fields"></div>
               <div class="mj-rule-buttons">
                 <button class="mj-button" type="button" data-rule-dialog aria-haspopup="dialog" aria-controls="mj-more-rules">更多规则</button>
-                <button class="mj-button" type="button" data-rule-dialog aria-haspopup="dialog" aria-controls="mj-fans">番型设置</button>
+                <button id="mj-fan-button" class="mj-button" type="button" data-rule-dialog aria-haspopup="dialog" aria-controls="mj-fans">番型设置</button>
               </div>
             </fieldset>
           </form>
@@ -57,7 +59,7 @@
               <button class="mj-button mj-drawer-trigger" type="button" popovertarget="mj-settings">房间与设置</button>
               <button class="mj-button mj-drawer-trigger" type="button" popovertarget="mj-info">局况</button>
               <button class="mj-button mj-landscape-only" type="button" data-open-history>历史</button>
-              <button id="mj-test-swap" class="mj-button mj-landscape-only" type="button" aria-haspopup="dialog" aria-controls="mj-swap-dialog" disabled>换牌</button>
+              <button id="mj-test-swap" class="mj-button mj-landscape-only" type="button" aria-haspopup="dialog" aria-controls="mj-swap-dialog" disabled>测试换牌</button>
               <button id="mj-quick-start" class="mj-button mj-primary mj-landscape-only" type="button" data-start>开始</button>
             </nav>
             <div class="mj-display-tools">
@@ -78,7 +80,7 @@
             <div class="mj-felt" aria-hidden="true"></div>
             <div class="mj-landscape-hud">
               <div id="mj-wild-info" class="mj-wild-info" role="group" aria-label="宝牌信息" hidden>
-                <strong>宝牌</strong>
+                <strong id="mj-wild-label">宝牌</strong>
                 <span id="mj-wild-tile" class="mj-wild-tile"></span>
               </div>
               <dl id="mj-mini-scores" class="mj-mini-scores" aria-label="简要积分"></dl>
@@ -88,6 +90,7 @@
               <div id="mj-table-emblem" class="mj-table-emblem" aria-hidden="true"></div>
               <strong id="mj-table-status">等待开局</strong>
               <span id="mj-round-caption">四人麻将</span>
+              <div id="mj-opening" class="mj-opening" aria-label="开局选择" hidden></div>
               <button id="mj-next-round" class="mj-button mj-primary" type="button" data-start hidden>下一局</button>
               <span id="mj-next-status" role="status" hidden></span>
             </div>
@@ -95,6 +98,7 @@
               <small id="mj-wait-guide" class="mj-discard-hint mj-wait-guide" role="status" hidden>点击箭头所指的牌，查看听口详情。</small>
               <div id="mj-turn-arrow" class="mj-turn-arrow" aria-hidden="true"></div>
               <div class="mj-turn-notes">
+                <small id="mj-play-hint" class="mj-discard-hint" role="status" hidden></small>
                 <small id="mj-meld-hint" class="mj-discard-hint" role="status" hidden></small>
                 <small id="mj-discard-hint" class="mj-discard-hint" role="status" hidden>再次点击选中的牌可以出牌</small>
                 <small id="mj-auto-discard-hint" class="mj-discard-hint" role="status" hidden>即将自动打出摸入牌</small>
@@ -179,14 +183,14 @@
           <form method="dialog"><button class="mj-button" type="submit">取消</button></form>
         </header>
         <form id="mj-ready-form">
-          <p class="mj-note">选择要打出的牌。余牌按可见牌计算。</p>
+          <p id="mj-ready-note" class="mj-note">选择要打出的牌。余牌按可见牌计算。</p>
           <div id="mj-ready-options" class="mj-ready-options" role="group" aria-label="可报听的出牌"></div>
           <footer><button id="mj-ready-submit" class="mj-button mj-primary" type="submit" disabled>打出并报听</button></footer>
         </form>
       </dialog>
       <dialog id="mj-swap-dialog" class="mj-panel mj-history mj-swap-dialog" aria-labelledby="mj-swap-title">
         <header>
-          <h2 id="mj-swap-title">换牌</h2>
+          <h2 id="mj-swap-title">单机测试换牌</h2>
           <form method="dialog"><button class="mj-button" type="submit">取消</button></form>
         </header>
         <form id="mj-swap-form">

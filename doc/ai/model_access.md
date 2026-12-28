@@ -17,7 +17,7 @@
 
 连接由 `model_admin` 插件管理，复用服务器加密密钥库。编辑连接时密钥留空即可沿用原值。登录玩家只能看到可用连接的编号、名称和模型。删除或修改连接会影响正在使用它的对局。保存连接不会发起计费请求。
 
-[lilanode 识别客户端](../../server/lilanode/server/scripts/speech/recognition.ts)通过 `createQwenRecognition(apiKey, { workspaceId, region, model })` 创建，调用 `transcribe(buffer, format, signal)` 将短录音作为 Base64 Data URI 一次提交，返回最终文本。识别失败不自动重试。使用方式见[语音发言和回放](../games/interaction/interaction-rules.md#语音发言和回放)。
+[lilanode 识别客户端](../../server/lilanode/server/scripts/speech/recognition.ts)通过 `createQwenRecognition(apiKey, { workspaceId, region, model })` 创建，调用 `transcribe(buffer, format, signal)` 将短录音作为 Base64 Data URI 一次提交，返回最终文本。识别失败不自动重试。使用方式见[互动派对](../games/interaction/interaction-rules.md#语音发言和回放)和[推理圆桌](../games/deduction/ai-players.md#语音发言和回放)。
 
 ## 默认语音
 

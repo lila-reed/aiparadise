@@ -12,6 +12,8 @@ export class DeductionOnline {
   room = null;
   /** 登录后按需取得的公开 AI 用户列表。 */
   aiUsers = [];
+  /** 房主可选择的语音识别连接，不含凭据。 */
+  asrEntries = [];
 
   /** 未启用 AI 插件的宿主保留纯真人房间。 */
   get aiEnabled() { return Boolean(this.#lobby?.aiEnabled); }
@@ -95,6 +97,7 @@ export class DeductionOnline {
   #disconnect(code) {
     this.#lobby = null;
     this.aiUsers = [];
+    this.asrEntries = [];
     const previous = this.room;
     this.room = null;
     const message = this.#invite.disconnect(code);
@@ -115,6 +118,7 @@ export class DeductionOnline {
         break;
       case DEDUCTION_EVENT.AIUsers:
         this.aiUsers = message.users;
+        this.asrEntries = message.asrEntries ?? [];
         this.#callbacks.aiUsers();
         break;
       case DEDUCTION_EVENT.Room: {
@@ -126,9 +130,11 @@ export class DeductionOnline {
         break;
       }
       case DEDUCTION_EVENT.State:
+      case DEDUCTION_EVENT.Voice:
       case DEDUCTION_EVENT.Replay:
         if (this.room?.id === message.roomId && this.room.matchId === message.matchId) {
           if (message.type === DEDUCTION_EVENT.State) this.#callbacks.state(message);
+          else if (message.type === DEDUCTION_EVENT.Voice) this.#callbacks.voice(message);
           else this.#callbacks.replay(message.dataset);
         }
         break;
