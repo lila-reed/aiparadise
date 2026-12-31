@@ -1,0 +1,32 @@
+{
+  "id": "standard",
+  "name": "坦克大战",
+  "rules": { "format": "duel", "arena": "depot", "rounds": 2 },
+  "instructions": [
+    "你是坦克大战的 Bot 程序员。先调用 get_game_spec 查看实际规则、接口和示例，独立设计能主动进攻和生存的策略，禁止原样提交示例。",
+    "用 save_bot 保存一个不含 import 的完整 JavaScript ES 模块。默认导出无参类，实例方法 decide(view) 同步返回 {turn, throttle, fire, use}。辨认 self.team，避开友军、掩体和反弹弹道。每局各座位独立实例，不能访问宿主、文件或网络。",
+    "测试会覆盖单挑、组队和混战。每局必须合法运行，同时整批需要有驾驶和开火操作。若 test_bot 返回 passed=false，先根据 report 修复，保存新版本并重测，不能直接提交。仅在 passed=true 后立即 submit_bot，简述实测表现。可在预算内调整，最后调用 finalize_bot 交卷并用中文简述策略。"
+  ],
+  "skills": [],
+  "tools": [
+    "get_game_spec", "read_bot", "save_bot", "edit_bot", "test_bot", "submit_bot",
+    "finalize_bot", "list_submissions", "read_submission", "compare_submissions",
+    "rollback_submission", "get_remaining_time"
+  ],
+  "maxSteps": 18,
+  "timeLimitSeconds": 240,
+  "maxOutputTokens": 6000,
+  "maxTestBatches": 4,
+  "matchesPerTest": 3,
+  "simulation": {
+    "maxTicks": 2700,
+    "turnTimeoutMs": 35,
+    "loadTimeoutMs": 250,
+    "workerTimeoutMs": 30000,
+    "workerHeapLimitMb": 96,
+    "workerYoungGenerationLimitMb": 24,
+    "sandboxMemoryLimitBytes": 12582912,
+    "sandboxStackLimitBytes": 524288,
+    "benchmarkSeeds": [8943, 20471, 105421]
+  }
+}

@@ -1,6 +1,6 @@
 # 游戏 Agent 后端接手指南
 
-登录用户可从 AI Agent 实验台启动单个任务，也可从贪吃蛇 AI 游戏比赛页安排多个 Agent。服务端为各参赛席位构建 Mastra 或 Codex Agent，Agent 读取规则、编写 Bot、根据评测结果迭代，并提交通过评测的源码。目前接入的游戏是 `snake01`。本页记录现有实现，进一步的设计见 [Snake01 Agent 草案](snake-programmer/)。
+登录用户可从 AI Agent 实验台启动单个任务，也可从贪吃蛇比赛场或[坦克 Bot 编程赛](../../games/tank/README.md)安排多个 Agent。服务端为各参赛席位构建 Mastra 或 Codex Agent，Agent 读取规则、编写 Bot、根据评测结果迭代，并提交通过评测的源码。目前接入的游戏为 `snake01` 和 `tank`。本页记录现有实现，进一步的设计见 [Snake01 Agent 草案](snake-programmer/)。
 
 ## 配置入口
 
@@ -8,10 +8,11 @@
 
 | 配置项 | 用途 | 文件 |
 | --- | --- | --- |
-| 全局运行配置 | `games` 声明已接入的游戏。`prompts` 配置默认任务提示、测试、比赛、重试和倒计时提示。`runTimeoutMs` 限制页面发起的对局模拟。其余字段控制模型重试、服务商选项、并发、工作区、源码大小和 HTTP 分页。 | [runtime.json](../../../server/lilanode/server/config/agents/runtime.json) |
-| 游戏配置 | 每个游戏 ID 对应 `agents/games/<gameId>.json` 中的一组配置。每项有唯一的 `id`、比赛页显示的 `name`、正式比赛的 `rules` 及评测环境 `simulation`。数组首项是默认配置，供比赛页和实验台使用。各项独立配置 `instructions`、`skills`、`tools`、`maxSteps`、`maxOutputTokens`、`maxTestBatches`、`timeLimitSeconds` 和 `matchesPerTest`。 `timeLimitSeconds` 为秒，`0` 表示不限时。 `matchesPerTest` 缺省为 `8`，小于 `1` 时关闭工具评测和实验台模拟。 | [snake01.json](../../../server/lilanode/server/config/agents/games/snake01.json) |
+| 全局运行配置 | `games` 声明公共运行时加载的游戏，宿主还可在初始化实验台时补充本地配置。`prompts` 配置默认任务提示、测试、比赛、重试和倒计时提示。`runTimeoutMs` 限制页面发起的对局模拟。其余字段控制模型重试、服务商选项、并发、工作区、源码大小和 HTTP 分页。 | [runtime.json](../../../server/lilanode/server/config/agents/runtime.json) |
+| 游戏配置 | 公共运行时按游戏 ID 读取 `agents/games/<gameId>.json` 中的一组配置。每项有唯一的 `id`、比赛页显示的 `name`、正式比赛的 `rules` 及评测环境 `simulation`。数组首项是默认配置，供比赛页和实验台使用。各项独立配置 `instructions`、`skills`、`tools`、`maxSteps`、`maxOutputTokens`、`maxTestBatches`、`timeLimitSeconds` 和 `matchesPerTest`。 `timeLimitSeconds` 为秒，`0` 表示不限时。 `matchesPerTest` 缺省为 `8`，小于 `1` 时关闭工具评测和实验台模拟。 | [snake01.json](../../../server/lilanode/server/config/agents/games/snake01.json) |
 | 技能目录 | 按技能 ID 配置说明和指令段落。创建 Agent 时按游戏指定的顺序拼接技能指令，并用 Mastra 的 `createSkill` 装配。 | [skills.json](../../../server/lilanode/server/config/agents/skills.json) |
 | 工具目录 | 按工具 ID 配置说明、`handler`、`inputSchema` 和 `outputSchema`。两个 Schema 使用对象型 JSON Schema。`allowAfterTimeout` 缺省为 `false`，设为 `true` 的工具到期后依然可以调用。 | [tools.json](../../../server/lilanode/server/config/agents/tools.json) |
+| 坦克大战 | 本站在创建实验台时注册 `tank/standard`，不改变公共库的默认游戏。资格测试默认每批三局，每位选手最多四批。 | [tank.json](../../../server/config/agents/tank.json) · [注册和校验](../../../server/scripts/features/agent_lab/tank_configuration.ts) |
 | 工具反馈 | 配置实验台的工具反馈、工作区错误提示及 Snake01 的评测标题和固定诊断文本。 | [tool_feedback.json](../../../server/lilanode/server/config/agents/tool_feedback.json) |
 | 兼容封装提示 | 配置分类、评分、知识库等封装发送给模型的文本模板。 | [wrapper_prompts.json](../../../server/lilanode/server/config/agents/wrapper_prompts.json) |
 | AI 用户资料 | SQLite 中的 AI 用户可以通过 `ai_base_id` 关联角色模板。实际使用的服务商与模型顺序由管理员在 AI 用户资料中配置。 | [ai_user.json](../../../server/config/ai_user.json) · [迁移指南](../model_access.md) |
@@ -50,7 +51,9 @@
 
 - 工具由 `AgentLab.createTools()` 按任务绑定并串行执行。候选首次通过评测后，Agent 会被引导先保存一份有效提交。结束任务时，即使测试额度已用完，也会采用最后一次成功提交。 [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts)
 - 任务文件位于 `.bin/<workspaceDirectory>/<runId>/`，默认目录名为 `agent_workspaces`。工具通过服务端指定的固定文件名访问产物，工作区校验标识、真实路径、文件类型和大小。模型读取的游戏资料限于规则、接口和基准示例，游戏引擎由宿主执行。 [agent_workspace.ts](../../../server/scripts/features/agent_lab/agent_workspace.ts) · [Snake01 规则](../../games/snake01/snake01-rules.md) · [Bot 接口](../../../server/resources/scripts/common/games/snake01/iSnakeGameBot.js) · [基准 Bot](../../../server/resources/scripts/common/games/snake01/snakeGameBotExample.js)
-- 宿主在 Worker 中运行真实引擎，候选 Bot 在 QuickJS 中执行。沙箱通过模块白名单提供接口及适配模块，并限制加载时间、单回合时间、内存和栈。对照测试将指定局数分给单人和双人，奇数时多安排一局双人对照。单人局累计存活回合须达到基准，双人局胜场须多于负场且至少赢得一半。单人基准数据来自同一种子的系统 Bot。 [snake_simulation.ts](../../../server/scripts/features/agent_lab/snake_simulation.ts) · [snake_bot_worker.mjs](../../../server/scripts/features/agent_lab/snake_bot_worker.mjs)
+- 宿主在 Worker 中运行真实引擎，候选 Bot 在 QuickJS 中执行。沙箱通过模块白名单提供接口及适配模块，并限制加载时间、单回合时间、内存和栈。贪吃蛇对照测试将指定局数分给单人和双人，奇数时多安排一局双人对照。单人局累计存活回合须达到基准，双人局胜场须多于负场且至少赢得一半。单人基准数据来自同一种子的系统 Bot。 [snake_simulation.ts](../../../server/scripts/features/agent_lab/snake_simulation.ts) · [snake_bot_worker.mjs](../../../server/scripts/features/agent_lab/snake_bot_worker.mjs)
+
+- 坦克 Bot 每辆车每局使用独立沙箱，接收可序列化的快照。测试依次覆盖单挑、组队和混战，整批须有驾驶与开火，各局须合法运行。正式赛的赛制、组队和积分详见[坦克规则](../../games/tank/tank_rules.md)。[模拟](../../../server/scripts/features/agent_lab/tank_simulation.ts) · [Worker](../../../server/scripts/features/agent_lab/tank_bot_worker.mjs) · [共用沙箱](../../../server/scripts/features/agent_lab/bot_sandbox.mjs)
 
 ## 查询、持久化与回放
 
@@ -63,13 +66,22 @@
 | `GET /runs/:id?after=...` | 读取任务状态及指定事件 ID 后的工作记录。 |
 | `GET /runs/:id/input` | 返回 `{ input, recorded }`，用于页面的「查看 Agent 参数」。 |
 | `GET /runs/:id/source` | 读取已完成任务的源码和提交哈希。 |
-| `POST /runs/:id/tests` | 对已提交源码进行批量模拟，接收 `mode`（`solo` 或 `duel`）和可选的起始 `seed`。种子逐局递增，达到最大值后从 `0` 开始。`matches` 返回每局摘要和回放，响应根级保留首局字段供现有客户端使用。 |
-| `GET /runs/:id/tests/:testId` | 下载可交给 Snake01 回放入口的 JSON 数据集。 |
-| `GET /matches` | 返回比赛规则选项及可用 AI 选手。规则选项含 `id`、`name`、`rules` 和 `maxTurns`。 |
+| `POST /runs/:id/tests` | 对已提交源码进行批量模拟，接收 `mode` 和可选的起始 `seed`。贪吃蛇支持 `solo` 或 `duel`，坦克支持 `duel`、`team` 或 `melee`。种子逐局递增，达到最大值后从 `0` 开始。`matches` 返回每局摘要和回放，响应根级保留首局字段供现有客户端使用。 |
+| `GET /runs/:id/tests/:testId` | 下载可交给对应游戏回放入口的 JSON 数据集。 |
+| `GET /matches` | 返回贪吃蛇比赛规则选项及可用 AI 选手。规则选项含 `id`、`name`、`rules` 和 `maxTurns`。 |
 | `POST /matches` | 按 `configId` 和 `aiUserIds` 创建比赛。可提交手动调整后的 `rules`，或传入 `baseMatchId` 沿用原比赛的规则和回合上限。 |
 | `GET /matches/history?offset=...` | 分页列出当前发起者的比赛。 |
 | `GET /matches/:id` | 读取比赛与各参赛任务的状态，返回开赛时配置的 ID、名称和规则快照。限时席位包含独立的 `countdown` 读数，含 `remainingMs` 和 `paused`。 |
 | `GET /matches/:id/players/:runId?after=...` | 增量读取比赛页的简略记事，用 `nextAfter` 继续查询。原始记录使用该路径下的 `/events`。 |
+
+坦克比赛共用上述比赛接口结构，前缀由 `/matches` 改为 `/tank-matches`。比赛列表先按发起者与游戏过滤再分页。归档分别存放在 `.bin/snake01_matches/` 和 `.bin/tank_matches/`。两种游戏均可用 `GET /<比赛前缀>/:id/players/:runId/source` 读取已交卷选手的源码与哈希。
+
+| 坦克比赛接口 | 用途 |
+| --- | --- |
+| `POST /tank-matches` | 使用 `seats` 报名，每项为 `{aiUserId, runtime}`。后端取 `mastra` 或 `codex`。示例规则为 `{"format":"league","arena":"fort","rounds":2}`，赛制可选 `duel`、`team`、`melee` 和 `league`。 |
+| `POST /tank-matches/:id/replays` | 全员交卷后发送 `{}` 运行原赛程。可传 `rules` 和无符号 32 位 `seed`，复用程序重赛，不调用模型。成功结果包含 `summary.games`、`summary.standings` 和可选的上次模拟 ID `previousId`。 |
+| `GET /tank-matches/:id/replays/:simulationId/summary` | 读取该次模拟的赛制、种子、赛程与名次。 |
+| `GET /tank-matches/:id/replays/:simulationId` | 下载整套输入录像。每局包含地图、种子、阵营、选手与稀疏操作记录，不含源码。 |
 
 - `agent_runs` 保存任务状态、AI 账号身份、提交哈希及 `input_json` 参数快照，`agent_run_events` 保存工作记录。参数快照按需读取。模型密钥、连接头和可执行工具函数由服务端在运行时绑定。历史任务缺少快照时，用记录中的游戏和模型按当前配置重建并返回 `recorded: false`，无法重建则返回 `404`。 [agent_run_store.ts](../../../server/lilanode/server/scripts/sqlite/agent_run_store.ts) · [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts)
 - 服务重启时，有提交哈希的遗留任务恢复为 `completed`，其余遗留活动任务归档为 `interrupted`。SQLite 保留状态和工作记录供查询。 [sqlite_manager.ts](../../../server/lilanode/server/scripts/sqlite/sqlite_manager.ts)
@@ -78,8 +90,10 @@
 ## 后续修改与验证
 
 - 修改现有 Agent 的职责、策略或工具选择时，先改对应游戏 JSON、技能目录或工具目录。添加工具时，在工具目录声明契约，在 `AGENT_TOOL` 中定义标识，在 `AgentLab.createTools()` 绑定处理器，再把工具 ID 加入需要它的游戏。包含路径或运行限额的工具行为由服务端强制执行。 [agent_constants.ts](../../../server/lilanode/server/scripts/agent_tools/mastra/agent_constants.ts) · [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts)
-- 接入新游戏时，在全局 `games` 注册 ID，添加同名游戏配置数组，并在 `GAME_FACTORIES` 注册对应的适配器，提供规则读取、对照测试、模拟和录像身份处理。 [runtime.json](../../../server/lilanode/server/config/agents/runtime.json) · [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts)
+- 接入新游戏时，按模块边界在公共运行时或宿主中注册游戏配置，并在 `GAME_FACTORIES` 注册对应的适配器，提供规则、人数和模式检查、对照测试、模拟和录像身份处理。 [runtime.json](../../../server/lilanode/server/config/agents/runtime.json) · [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts)
 - 独立 Agent 的工具和子 Agent 冒烟测试通过 `initializeAgentManager({ configUrl, toolHandlers })` 加载测试配置，再按 ID 调用 `getAgent(id)`。实验台从游戏目录和任务参数创建 Agent。 [独立 Agent 冒烟测试](../../../server/scripts/test/mastra_agent_manager_test.ts) · [测试配置](../../../server/scripts/test/fixtures/mastra_agents_smoke.json)
+
+坦克编程赛的[接口测试](../../../server/scripts/test/tank_agent.test.ts)及[沙箱与赛程测试](../../../server/scripts/test/tank_simulation.test.ts)可离线运行。模拟模型仅在本机监听，不读取真实凭据。运行 `node --import tsx --test server/scripts/test/tank*.test.*` 即可检查。
 
 从仓库根目录运行下列命令。启动后登录并从首页进入实验台，选择可用 AI 账号和 Snake01。两项集成测试使用实际的 DeepSeek 配置，需要向独立测试进程提供 `AGENT_MATCH_TEST_KEY`，写入测试用内存数据库。 [实验台端到端测试](../../../server/scripts/test/agent_lab_test.ts) · [独立 Agent 冒烟测试](../../../server/scripts/test/mastra_agent_manager_test.ts)
 

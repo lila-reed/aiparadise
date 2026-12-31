@@ -1,6 +1,6 @@
 # AI Paradise
 
-一个可在浏览器中单机或联机游玩的游戏平台，也提供 AI 聊天、贪吃蛇 Bot 编程比赛和本地账单分析。
+一个可在浏览器中单机或联机游玩的游戏平台，也提供 AI 聊天、贪吃蛇和[坦克大战](doc/games/tank/README.md)的 Bot 编程比赛及本地账单分析。
 
 [公共库](server/lilanode/README.md)提供模型、Agent、SQLite 和日志能力。两个项目各自内置一份 `server/lilanode/`，分别维护代码和服务商配置。游戏助手已独立至 `aigameassistant/`，在该目录运行 `node server/scripts/main.js`，访问 http://127.0.0.1:3100/ 。
 

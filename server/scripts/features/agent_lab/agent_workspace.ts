@@ -131,7 +131,7 @@ class AgentWorkspace {
     return source;
   }
 
-  /** 使用 Snake01 回放入口所需的根级数据集保存录像。 */
+  /** 使用各游戏回放入口所需的根级数据集保存录像。 */
   public async writeReplay(id: string, dataset: object): Promise<void> {
     if (!isArtifactId(id)) throw new Error(INVALID_REPLAY_ID);
     await this.writeArtifact(`${id}${REPLAY_FILE_EXTENSION}`, JSON.stringify(dataset));

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>坦克大战 · AI Paradise</title>
+  <link rel="icon" href="/favicon.ico?v=1">
+  <link rel="stylesheet" href="../css/site_topbar.css">
+  <link rel="stylesheet" href="../css/tank.css">
+  <script type="module" src="../scripts/browser/games/tank/tank_page.js"></script>
+</head>
+<body>
+  <header class="site-topbar" id="user-bar-host" data-page-name="坦克大战" data-share-page="before-profile"></header>
+  <main class="tank-shell">
+    <div class="mast">
+      <h1><span class="emblem" aria-hidden="true"></span>坦克大战</h1>
+      <div id="controls-hint" class="help-strip">
+        <span><b>P1</b> <kbd>W</kbd><kbd>S</kbd> 进退　<kbd>A</kbd><kbd>D</kbd> 转向　<kbd>空格</kbd> 开火　<kbd>E</kbd> 道具</span>
+        <span id="second-controls" hidden><b>P2</b> <kbd>↑</kbd><kbd>↓</kbd> 进退　<kbd>←</kbd><kbd>→</kbd> 转向　<kbd>回车</kbd> 开火　<kbd>/</kbd> 道具</span>
+        <span id="third-controls" hidden><b>P3</b> 移动鼠标驾驶　左键开火　右键道具</span>
+        <span id="pause-hint"><kbd>P</kbd> 暂停</span>
+      </div>
+      <nav aria-label="游戏功能">
+        <button type="button" id="open-guide" class="subtle"><span data-icon="book"></span>玩法说明</button>
+        <a href="tank_match.html" class="subtle" data-plugin="agent_lab" hidden><span data-icon="trophy"></span>AI 编程赛</a>
+      </nav>
+    </div>
+    <p class="notice" role="alert" id="notice" hidden></p>
+    <div class="battle-layout">
+      <div class="viewer">
+        <section id="stage" class="stage" aria-label="坦克战场"></section>
+        <div class="touch-pad" id="touch-pad" hidden>
+          <div class="dpad">
+            <button data-control="KeyW" aria-label="前进">▲</button>
+            <button data-control="KeyA" aria-label="左转">◀</button>
+            <button data-control="KeyS" aria-label="后退">▼</button>
+            <button data-control="KeyD" aria-label="右转">▶</button>
+          </div>
+          <button data-control="KeyE" id="touch-power">道具</button>
+          <button data-control="Space" class="touch-fire">开火</button>
+        </div>
+      </div>
+      <aside class="panel briefing" aria-label="对战设置">
+        <div class="panel-head">
+          <h2><span data-icon="tune"></span>对战设置</h2>
+          <button type="button" class="text-button" id="import" disabled><span data-icon="upload"></span>导入录像</button>
+          <input type="file" accept=".json,application/json" id="replay-input" hidden>
+        </div>
+        <fieldset id="options">
+          <legend class="sr-only">本地对战设置</legend>
+          <div class="field">
+            <span class="label">参与方式</span>
+            <div class="choice" id="drivers" role="group" aria-label="参与方式">
+              <button type="button" data-value="1" aria-pressed="true">人机对战</button>
+              <button type="button" data-value="2">双人同屏</button>
+              <button type="button" data-value="3">三人同屏</button>
+              <button type="button" data-value="0">Bot 观战</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="formation">对战阵型</label>
+            <select id="formation"></select>
+          </div>
+          <label id="cooperate-row" hidden><input type="checkbox" id="cooperate">玩家 1 和玩家 2 并肩作战</label>
+          <div class="field">
+            <span class="label">战场地图</span>
+            <div class="map-options" id="arenas" role="group" aria-label="战场地图"></div>
+          </div>
+          <div class="field">
+            <label for="seed" class="label">地图种子</label>
+            <div class="seed-control">
+              <input id="seed" type="number" min="0" max="4294967295" step="1" required>
+              <button type="button" aria-label="随机种子" title="随机种子" id="random"><span data-icon="dice"></span></button>
+            </div>
+          </div>
+        </fieldset>
+        <div class="launch-row">
+          <button id="start" type="button" class="primary"><span data-icon="play"></span>开始对战</button>
+          <button id="reset" type="button" class="secondary" hidden>返回设置</button>
+        </div>
+        <p class="tip" id="setup-hint">最后存活的一方获胜。注意反弹的炮弹和友军火力。</p>
+      </aside>
+    </div>
+  </main>
+  <dialog id="guide" class="tank-dialog">
+    <form method="dialog" class="panel-head"><h2>玩法说明</h2><button aria-label="关闭说明" class="icon-button"><span data-icon="close"></span></button></form>
+    <h3>击毁对手，保住自己的坦克</h3>
+    <p>每局 90 秒，单发命中即可击毁。炮口跟随车头，按住开火键连续射击。弹药会自动补充。出生时有短暂保护，炮口贴墙时要先倒车。</p>
+    <p>炮弹最多反弹两次，反弹后能击中自己，也能误伤队友。超时依次比较存活数、击杀数，仍相同为平局。</p>
+    <h3>拾取后按道具键启用</h3>
+    <ul><li>护盾能抵挡一次命中。</li><li>散射能同时发射三枚炮弹。</li><li>速射能将开火间隔缩短一半。</li></ul>
+    <p>每辆车只能携带一种道具，新的会替换旧的。启用后最多持续 8 秒。</p>
+    <h3>键盘与触控</h3>
+    <p>P1 使用 W / S 进退、A / D 转向、空格开火、E 使用道具。P2 使用方向键、回车和 / 。三人同屏时，P3 的坦克朝鼠标位置行驶，左键开火、右键使用道具，移出战场停车。按 P 暂停或继续。触屏可用下方按键操作 P1。</p>
+    <p>可以导入本地对战、实验台和坦克编程赛导出的 JSON 录像。回放支持选局、拖动进度与倍速播放。</p>
+  </dialog>
+</body>
+</html>

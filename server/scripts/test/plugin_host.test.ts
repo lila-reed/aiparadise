@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer, request, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHost } from '../platform/application.js';
+import { loadPortal } from '../platform/resources.js';
 import { PluginHost, type Plugin } from '../platform/plugin_host.js';
 import { ShutdownLifecycleManager } from '../../lilanode/server/scripts/utility/shutdown_lifecycle_manager.js';
 import { startTestServer } from './fixtures/http_server.js';
@@ -31,6 +32,16 @@ test('校验插件名称、保留路径、路径段冲突与停用列表', () =>
   const server = createServer();
   host.mount(server, undefined, new ShutdownLifecycleManager());
   assert.equal(host.handle({} as IncomingMessage, new URL('/api/ab', BASE)), undefined);
+});
+
+test('停用坦克本地游戏不影响实验台和坦克编程赛', async () => {
+  const root = await realpath(new URL('../../resources/', import.meta.url));
+  const portal = await loadPortal(root, createHost(['tank']));
+  assert.equal(portal.pages.get(join(root, 'html', 'tank.html')).disabled, true);
+  assert.equal(portal.pages.get(join(root, 'html', 'tank_match.html')).disabled, false);
+  const content = portal.content.toString();
+  assert.ok(content.includes('/html/tank_match.html'));
+  assert.ok(!content.includes('/html/tank.html'));
 });
 
 test('部分装配失败后逆序释放服务，单项失败不影响后续收尾', async () => {
@@ -73,6 +84,10 @@ for (const minimal of [true, false]) {
       const portal = await (await fetch(base + '/config/portal.json')).json();
       const paths = portal.groups.flatMap((group: { entries: { path: string }[] }) => group.entries.map(entry => entry.path));
       assert.ok(paths.includes('/html/snake01.html'));
+      assert.ok(paths.includes('/html/tank.html'));
+      assert.ok(portal.enabledPlugins.includes('tank'));
+      assert.equal((await fetch(base + '/html/tank.html', { method: 'HEAD' })).status, 200);
+      assert.equal((await fetch(base + '/scripts/common/games/tank/tank_engine.js', { method: 'HEAD' })).status, 200);
       assert.ok(paths.includes('/html/manager.html'));
       assert.ok(paths.includes('/html/bill.html'));
       assert.equal(paths.includes('/html/poker.html'), !minimal);
@@ -81,7 +96,8 @@ for (const minimal of [true, false]) {
       assert.equal(paths.includes('/html/voice_studio.html'), !minimal);
       assert.equal((await fetch(base + '/html/voice_studio.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       assert.equal(paths.includes('/html/snake01.match.html'), !minimal);
-      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html'];
+      assert.equal(paths.includes('/html/tank_match.html'), !minimal);
+      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html', '/html/tank_match.html'];
       const pageGroups = portal.groups.filter((group: { entries: { path: string }[] }) =>
         group.entries.some(entry => publicAIPagePaths.includes(entry.path)));
       assert.equal(pageGroups.length, minimal ? 0 : 1, 'AI directory, agent lab and match page share one portal group');
@@ -100,10 +116,10 @@ for (const minimal of [true, false]) {
       assert.equal((await fetch(base + '/html/llm%5fchat.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       for (const path of ['/html/%70oker.html', '/html/%62oard.html', '/config/board_rules.json', '/css/board.css',
         '/scripts/browser/games/board/board_page.js', '/scripts/common/games/board/board_game.js',
-        '/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html']) {
+        ...publicAIPagePaths]) {
         assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
       }
-      for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options']) {
+      for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options', '/api/agent-lab/tank-matches']) {
         const response = await fetch(base + path);
         assert.equal(response.status, minimal ? 404 : 401, path);
         await response.body?.cancel();

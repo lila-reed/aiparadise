@@ -11,7 +11,7 @@
 - [模型连接、账号与密钥管理](ai/model_access.md) · [AI 用户默认语音](ai/model_access.md#默认语音) · [千问语音识别](ai/model_access.md#千问语音识别)
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
 - [Agent 运行时计划](ai/agent_runtime_plan.md) · [Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
-- [编程实验台与比赛](ai/agent-draft/README.md) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)
+- [编程实验台与比赛](ai/agent-draft/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)
 
 ## 游戏
 
@@ -19,6 +19,7 @@
 |---|---|
 | 联机观战 | [推理圆桌与互动派对的观战、房主权限和回房](games/spectating.md) |
 | 贪吃蛇 | [规则](games/snake01/snake01-rules.md) · [代码](games/snake01/snake01-code.md) · [资源](games/snake01/snake01-resources.md) |
+| 坦克大战 | [本地对战、编程赛与录像](games/tank/README.md) · [规则与 Bot 接口](games/tank/tank_rules.md) · [共享引擎](../server/resources/scripts/common/games/tank/) |
 | 扑克 | [攉龙规则](games/poker/poker-huolong-rules.md) · [攉龙 Bot](games/poker/poker-huolong-bot.md) · [红心大战和斗地主等玩法源码](../server/resources/scripts/common/games/poker/) |
 | 麻将 | [通用规则、基础麻将与大同麻将](games/mahjong/mahjong-rules.md) · [四川麻将（血战到底）](games/mahjong/mahjong_sichuan.md) · [日本、武汉、东北麻将及 Bot 策略](games/mahjong/mahjong_variants.md) · [玩法配置](../server/resources/config/mahjong_rules.json) |
 | 弈林棋馆 | [七种棋的桌规、Bot 策略、联机与棋谱](games/board/board.md) · [玩法配置](../server/resources/config/board_rules.json) · [规则引擎](../server/resources/scripts/common/games/board/) |

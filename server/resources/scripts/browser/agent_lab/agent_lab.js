@@ -2,6 +2,7 @@ import { AGENT_EVENT, AGENT_LAB_API, AGENT_RUN_STATUS, HTTP_METHOD, HTTP_STATUS,
   MATCH_MODE, MAX_MATCH_SEED, REPLAY_FILE_EXTENSION, SNAKE01_MATCH } from '../../common/agent_lab_protocol.js';
 import { initializeUserBar, renderUserBar } from '../auth/user-bar.js';
 import { onAuthSuccess } from '../auth/auth_dialog.js';
+import { TANK_GAME, TANK_TEST_MODES } from '../../common/games/tank/tank_protocol.js';
 
 const OPTIONS_PATH = `/${AGENT_LAB_API.options}`;
 const RUNS_PATH = `/${AGENT_LAB_API.runs}`;
@@ -47,7 +48,14 @@ const { notice, aiUser, game, events } = view;
 const sourceDetails = view.source.parentElement;
 const matchesPerTestByGame = new Map();
 view.seed.max = String(MAX_MATCH_SEED);
-view.mode.replaceChildren(new Option('单人测试', MATCH_MODE.solo), new Option('双人测试 · 对阵系统 Bot', MATCH_MODE.duel));
+/** 测试菜单跟随正在查看的历史任务，避免用其他游戏的模拟方式启动。 */
+function showTestModes(gameId) {
+  if (view.mode.dataset.game === gameId) return;
+  view.mode.dataset.game = gameId;
+  const modes = gameId === TANK_GAME ? TANK_TEST_MODES
+    : { [MATCH_MODE.solo]: '单人测试', [MATCH_MODE.duel]: '双人测试 · 对阵系统 Bot' };
+  view.mode.replaceChildren(...Object.entries(modes).map(([value, name]) => new Option(name, value)));
+}
 let selected;
 let nextPoll;
 let cursor = 0;
@@ -71,7 +79,7 @@ function showReplayDownloads(list, runId, matches) {
     const item = document.createElement('li');
     const link = document.createElement('a');
     link.href = `${AGENT_LAB_API.root}${runPath(runId, AGENT_LAB_API.tests, id)}`;
-    link.download = `${SNAKE01_MATCH.gameId}-${id}${REPLAY_FILE_EXTENSION}`;
+    link.download = `${view.mode.dataset.game ?? SNAKE01_MATCH.gameId}-${id}${REPLAY_FILE_EXTENSION}`;
     link.textContent = `下载第 ${index + 1} 局回放（种子 ${seed}）`;
     item.append(link);
     return item;
@@ -206,6 +214,7 @@ async function refreshRun(id) {
   try {
     const data = await api(`${runPath(id)}?${AGENT_LAB_API.afterParam}=${cursor}`);
     if (selected !== id) return;
+    showTestModes(data.run.game);
     for (const event of data.events) {
       appendEvent(event);
       cursor = event.id;

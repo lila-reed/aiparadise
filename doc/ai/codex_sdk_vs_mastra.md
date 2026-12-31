@@ -11,7 +11,7 @@
 | 模型与账号 | [AgentManager](../../server/lilanode/server/scripts/agent_tools/mastra/agent_manager.ts) 解析角色白名单与模型端点，`getGameAgentInput` 生成可序列化快照，`createGameSession` 在运行时绑定凭据与处理器 |
 | 执行后端 | [Mastra 适配器](../../server/lilanode/server/scripts/agent_tools/mastra/runtime.ts) 使用原生流、工具和钩子。[Codex 适配器](../../server/lilanode/server/scripts/agent_tools/codex/runtime.ts) 把结构化决策交给宿主执行 |
 | 实验台和比赛 | [AgentLab](../../server/scripts/features/agent_lab/agent_lab.ts) 的 `runAgent` 控制重试、提交状态和事件归档，`createTools` 持有每席独立的工具队列和测试额度，`runCompetition` 从已提交快照启动正式比赛 |
-| 历史与回放 | [AgentHistoryStore](../../server/lilanode/server/scripts/sqlite/agent_history_store.ts) 提供可选业务记忆。[AgentWorkspace](../../server/scripts/features/agent_lab/agent_workspace.ts) 和 [SnakeMatchArchive](../../server/scripts/features/agent_lab/snake_match_archive.ts) 保存草稿、提交、比赛元数据和回放 |
+| 历史与回放 | [AgentHistoryStore](../../server/lilanode/server/scripts/sqlite/agent_history_store.ts) 提供可选业务记忆。[AgentWorkspace](../../server/scripts/features/agent_lab/agent_workspace.ts) 和 [MatchArchive](../../server/scripts/features/agent_lab/match_archive.ts) 保存草稿、提交、比赛元数据和回放 |
 
 实验台的共享业务代码仍在 `mastra/` 下，沿用原有模块路径和 HTTP 协议。旧的 `createGameAgent` 只返回原生 Mastra 对象。新增比赛代码使用 `createGameSession`。
 

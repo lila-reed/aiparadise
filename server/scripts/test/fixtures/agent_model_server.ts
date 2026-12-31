@@ -14,14 +14,15 @@ const SCRIPT = [
 ] as const;
 
 /** 按线路与请求次序启动本机假模型，供离线集成测试使用。 */
-async function startAgentModelServer(): Promise<{ baseUrl: string; close: () => Promise<void>; calls: string[] }> {
-  const source = await readFile(new URL('./snake_agent_bot.js', import.meta.url), 'utf8');
+async function startAgentModelServer(bot?: { source: string; className: string }): Promise<{ baseUrl: string; close: () => Promise<void>; calls: string[] }> {
+  const source = bot?.source ?? await readFile(new URL('./snake_agent_bot.js', import.meta.url), 'utf8');
   const edits = {
     save_bot: { source, summary: 'offline' },
-    edit_bot: { hash: hashSource(source), before: 'class SnakeAgentBot', after: 'class EditedBot', summary: 'rename' },
+    edit_bot: { hash: hashSource(source), before: 'class ' + (bot?.className ?? 'SnakeAgentBot'), after: 'class EditedBot', summary: 'rename' },
   };
   const calls: string[] = [];
-  const counters = { mastra: 0, codex: 0 };
+  // 同一运行时也能并发测试多位选手，测试为各席位指定不同的模拟模型名。
+  const counters = new Map<string, number>();
   const server = createServer(async (request, response) => {
     const lane = request.url === '/v1/chat/completions' ? 'mastra' : request.url === '/v1/responses' ? 'codex' : undefined;
     if (!lane || request.method !== 'POST') { response.writeHead(404).end(); return; }
@@ -34,7 +35,10 @@ async function startAgentModelServer(): Promise<{ baseUrl: string; close: () => 
         response.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"message":"invalid credential"}}');
         return;
       }
-      const step = SCRIPT[Math.min(counters[lane]++, SCRIPT.length - 1)];
+      const channel = lane + '/' + model;
+      const index = counters.get(channel) ?? 0;
+      counters.set(channel, index + 1);
+      const step = SCRIPT[index % SCRIPT.length];
       if (step.type === 'final') calls.push(`${lane}:final`);
       else calls.push(`${lane}:${step.name}`);
 

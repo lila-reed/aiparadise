@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
+import { openBotSandbox } from './bot_sandbox.mjs';
 import { MATCH_MODE, MATCH_OPERATION, MAX_MATCH_SEED, PRIMARY_MATCH_SEAT, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import {
   GridPosition, ISnakeGameBot, RandomBeanGenerator, Snake01RuleSet, SnakeDirection, SnakeEliminationReason, SnakeGame,
@@ -15,9 +16,7 @@ const BOT_FILE = SNAKE01_MATCH.botFile;
 const INTERFACE_FILE = SNAKE01_MATCH.interfaceFile;
 const OUTPUT_FILE = 'snakeGameOutput.js';
 const DIRECTION_FILE = 'dataStructures/snakeDirection.js';
-const HARNESS_FILE = 'bot_entry.js';
 const HARNESS_EXPORTS = Object.freeze({ register: 'register', turn: 'turn' });
-const MODULE_EVAL_TYPE = 'module';
 const DIRECTION_NAMES = ['up', 'right', 'down', 'left'];
 const DIRECTION_VALUES = Object.fromEntries(DIRECTION_NAMES.map((key) => [key, SnakeDirection[key]]));
 const INITIAL_POSITION_INSET = 2;
@@ -31,9 +30,6 @@ const MAX_WORKER_ERROR_LENGTH = 700;
 const SNAKE_FEEDBACK = workerData.feedback;
 const REPLAY_EXPORT_MARGIN_MS = 1500;
 const workerStartedAt = performance.now();
-/** QuickJS 候选 Bot 的固定种子随机数参数。 */
-const RANDOM_MULTIPLIER = 1664525;
-const RANDOM_INCREMENT = 1013904223;
 const RANDOM_SCALE = MAX_MATCH_SEED + 1;
 
 /** 游戏输出在沙箱中的只读视图。此模块不引用宿主对象。 */
@@ -78,71 +74,22 @@ export function ${HARNESS_EXPORTS.register}(playerNumber) { instance.register(pl
 export function ${HARNESS_EXPORTS.turn}(snapshot) { output.setSnapshot(snapshot); return instance.getDirection(); }
 `;
 
-/** 在独立 QuickJS 堆建立候选实例，并且只加载白名单模块。 */
+/** 仅向 Snake01 候选开放接口、输出视图和方向枚举。 */
 function loadBot(quickJS, source, interfaceSource, settings, seed) {
-  const runtime = quickJS.newRuntime();
-  runtime.setMemoryLimit(settings.sandboxMemoryLimitBytes);
-  runtime.setMaxStackSize(settings.sandboxStackLimitBytes);
-  let deadline = performance.now() + settings.loadTimeoutMs;
-  runtime.setInterruptHandler(() => performance.now() >= deadline);
   const modules = new Map([
     [BOT_FILE, source], [INTERFACE_FILE, interfaceSource], [OUTPUT_FILE, OUTPUT_MODULE],
     [DIRECTION_FILE, `export const SnakeDirection = Object.freeze({ ...${JSON.stringify(DIRECTION_VALUES)}, isValid(value) { return Number.isInteger(value) && value >= ${SnakeDirection.up} && value <= ${SnakeDirection.left}; } });`],
   ]);
-  runtime.setModuleLoader((name) => {
-    if (!modules.has(name)) throw new Error(SNAKE_FEEDBACK.unavailableModule);
-    return modules.get(name);
-  });
-  const context = runtime.newContext();
-  let namespace;
-  let step;
-  let register;
-  try {
-    context.unwrapResult(context.evalCode(`
-      Math.random = (() => {
-        let state = ${seed >>> 0};
-        return () => {
-          state = (Math.imul(state, ${RANDOM_MULTIPLIER}) + ${RANDOM_INCREMENT}) >>> 0;
-          return state / ${RANDOM_SCALE};
-        };
-      })();
-    `)).dispose();
-    namespace = context.unwrapResult(context.evalCode(HARNESS_MODULE, HARNESS_FILE, { type: MODULE_EVAL_TYPE }));
-    step = context.getProp(namespace, HARNESS_EXPORTS.turn);
-    register = context.getProp(namespace, HARNESS_EXPORTS.register);
-  } catch (error) {
-    register?.dispose();
-    step?.dispose();
-    namespace?.dispose();
-    context.dispose();
-    runtime.dispose();
-    throw error;
-  }
-
-  /** 调用一个沙箱函数，并在每次调用后释放临时句柄。 */
-  function call(fn, input, timeout, convert) {
-    deadline = performance.now() + timeout;
-    try {
-      return context.unwrapResult(context.callFunction(fn, context.undefined, input)).consume(convert);
-    } finally {
-      input.dispose();
-    }
-  }
+  const sandbox = openBotSandbox(quickJS, { modules, harness: HARNESS_MODULE, settings, seed });
   return {
-    start: (number) => call(register, context.newNumber(number), settings.loadTimeoutMs, () => undefined),
-    direction: (snapshot) => call(step, context.newString(snapshot), settings.turnTimeoutMs, (value) => {
+    start: number => sandbox.call(HARNESS_EXPORTS.register, number, settings.loadTimeoutMs, () => undefined),
+    direction: snapshot => sandbox.call(HARNESS_EXPORTS.turn, snapshot, settings.turnTimeoutMs, (context, value) => {
       if (context.typeof(value) !== 'number') throw new Error(SNAKE_FEEDBACK.nonNumericDirection);
       const direction = context.getNumber(value);
       if (!SnakeDirection.isValid(direction)) throw new Error(SNAKE_FEEDBACK.invalidDirection);
       return direction;
     }),
-    close() {
-      register.dispose();
-      step.dispose();
-      namespace.dispose();
-      context.dispose();
-      runtime.dispose();
-    },
+    close: sandbox.close,
   };
 }
 

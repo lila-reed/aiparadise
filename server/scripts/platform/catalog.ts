@@ -14,7 +14,7 @@ export function pluginCatalog(disabled: readonly string[]): readonly Plugin[] {
   const withAI = !disabled.includes(AI_USERS.id);
   const speech = disabled.includes(MODEL_ADMIN_PLUGIN.id) ? undefined : gameSpeech;
   return [
-    { id: 'snake01' }, { id: 'bill' },
+    { id: 'snake01' }, { id: 'tank' }, { id: 'bill' },
     POKER, MAHJONG, BOARD, deductionPlugin(withAI, speech), interactionPlugin(withAI, speech),
     AI_USERS, MODEL_ADMIN_PLUGIN, LLM_CHAT, AGENT_LAB,
   ];

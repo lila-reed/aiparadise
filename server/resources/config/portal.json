@@ -3,7 +3,7 @@
     {
       "icon": "🧪",
       "title": "AI 家园",
-      "description": "认识 AI 角色，设计声音，编写游戏 Bot，观看贪吃蛇比赛",
+      "description": "认识 AI 角色，设计声音，编写游戏 Bot，观看编程比赛",
       "entries": [
         {
           "plugin": "ai_user",
@@ -49,6 +49,15 @@
           "description": "选择 AI 选手，观看对局并回放精彩瞬间",
           "allowUser": true,
           "allowAdmin": true
+        },
+        {
+          "plugin": "agent_lab",
+          "path": "/html/tank_match.html",
+          "icon": "🏆",
+          "title": "坦克 Bot 编程赛",
+          "description": "让 AI 编写坦克 Bot，参加单挑、组队、混战和循环联赛",
+          "allowUser": true,
+          "allowAdmin": true
         }
       ]
     },
@@ -63,6 +72,15 @@
           "icon": "🐍",
           "title": "贪吃蛇",
           "description": "来一场轻松有趣的双人对战",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "tank",
+          "path": "/html/tank.html",
+          "icon": "🎯",
+          "title": "坦克大战",
+          "description": "借掩体反弹炮弹，单人迎战、多人同屏或围观六车混战",
           "allowUser": true,
           "allowAdmin": true
         },

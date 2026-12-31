@@ -7,10 +7,12 @@ export const AGENT_LAB_API = Object.freeze({
   source: "source",
   tests: "tests",
   matches: "matches",
+  tankMatches: "tank-matches",
   history: "history",
   players: "players",
   events: "events",
   replays: "replays",
+  summary: "summary",
   offsetParam: "offset",
   afterParam: "after",
 });

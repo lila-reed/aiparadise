@@ -1,0 +1,118 @@
+.competition { max-width: 1240px; }
+.match-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(285px, 27vw, 350px); gap: 20px; align-items: start; }
+.match-side, .match-main { display: grid; gap: 20px; min-width: 0; }
+.match-side h2, .match-main h2, .action-bar, .seat-picker, .identity, .row-tools, .competitor { display: flex; align-items: center; gap: 10px; }
+.match-layout ol { list-style: none; }
+.match-layout .tip:empty, #status:empty, #replay-status:empty { display: none; }
+.match-layout .panel { min-width: 0; overflow-wrap: anywhere; }
+#rules { padding: 18px 0 22px; }
+#formats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+#formats button { padding: 15px 10px; display: grid; grid-template-columns: auto auto; gap: 4px 9px; background: #202b33; }
+#formats button .symbol { grid-row: span 2; width: 26px; height: 26px; color: #96adb8; }
+#formats button strong, #formats button span { text-align: left; }
+#formats button strong { font-size: 16px; }
+#formats button span { font: 12px/1.4 var(--mono); color: var(--muted); }
+#formats button[aria-pressed="true"] { background: #42372a; border-color: var(--amber); }
+#formats button[aria-pressed="true"] :is(strong, .symbol) { color: var(--amber); }
+#formats button:disabled[aria-pressed="false"] { opacity: .48; }
+#formats button:not(:disabled):hover { border-color: var(--amber); }
+#format-hint, #empty, #history-message, #series-info, #fill { margin-top: 12px; }
+.rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.rule-grid .field { min-width: 0; margin-top: 14px; }
+.seed-repeat, .series-nav { display: flex; align-items: center; margin-top: 12px; }
+.seed-repeat { cursor: pointer; }
+.series-nav { justify-content: space-between; background: #151e25; border-radius: 8px; padding: 4px 9px; }
+.series-nav button:not(:disabled) { color: #87d8cb; }
+.series-nav button:disabled { opacity: .35; }
+#roster-head { margin: 18px 0 14px; }
+#capacity { color: var(--muted); font: 14px var(--mono); }
+.guest { text-align: center; background: #151e25; border: 1px dashed #45525b; border-radius: 12px; padding: 32px 14px; }
+.guest h3 { justify-content: center; font-size: 17px; }
+.guest p { margin: 9px auto 18px; }
+.guest .primary { padding-inline: 25px; }
+.seat-picker select { flex: 1; }
+#add .symbol { color: var(--amber); }
+#roster:not(:empty), #history:not(:empty) { margin-top: 12px; }
+.competitor, .history-entry, .fixture { background: #151e25; border: 1px solid #303d46; border-radius: 9px; padding: 9px 12px; min-width: 0; }
+.competitor + .competitor, #games li + li, #history li + li { margin-top: 8px; }
+.position { color: var(--muted); font-weight: 600; text-align: center; min-width: 32px; font-size: 13px; }
+.identity { flex: 1; min-width: 0; }
+.identity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portrait { flex: none; display: grid; place-items: center; position: relative; background: #31494c; color: #b8f2d9; width: 33px; height: 33px; border-radius: 50%; overflow: hidden; }
+.portrait img { position: absolute; inset: 0; background: #31494c; width: 100%; height: 100%; object-fit: cover; }
+.backend { width: 44%; min-height: 34px; padding: 6px 9px; font-size: 13px; text-overflow: ellipsis; }
+.row-tools { gap: 3px; }
+.row-tools .up svg { transform: rotate(-90deg); }
+.row-tools .icon-button:disabled { opacity: .25; }
+.player-progress { min-width: 62px; color: var(--muted); text-align: center; font-size: 12px; }
+.player-progress[data-status="completed"] { color: #70e4bc; }
+.player-progress[data-status="running"] { color: var(--amber); }
+#status, .failure, .player-progress:is([data-status="failed"], [data-status="interrupted"]) { color: #ff987e; }
+.action-bar { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); justify-content: space-between; }
+.action-bar button { min-width: 148px; }
+#status, .failure, #replay-status { margin-top: 10px; font-size: 13px; }
+.match-rules ol { margin: 18px 0; display: grid; gap: 13px; counter-reset: rules; }
+.match-rules li { display: grid; grid-template-columns: 25px auto; gap: 10px; line-height: 1.7; color: #c6d2d9; }
+.match-rules li::before { counter-increment: rules; content: counter(rules); display: grid; place-items: center; height: 25px; font: bold 13px var(--mono); border-radius: 6px; background: #303c43; color: var(--amber); }
+.match-rules details { border-top: 1px solid var(--line); padding-top: 16px; }
+.match-rules summary { color: #87d8cb; cursor: pointer; font-weight: 600; }
+.match-rules pre, #work-content { background: #0d1419; border-radius: 8px; color: #d2dfe5; font: 13px/1.75 var(--mono); padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 15px 0 0; max-height: 450px; }
+.history-entry { width: 100%; display: grid; gap: 3px; justify-content: stretch; text-align: left; font-weight: 400; }
+.history-entry strong { text-overflow: ellipsis; overflow: hidden; }
+.history-entry[aria-pressed="true"], .fixture[aria-pressed="true"] { border-color: #65c5b2; background: #1b3736; }
+#more { width: 100%; margin-top: 12px; }
+.table-wrap { margin: 16px 0 24px; overflow-x: auto; }
+#result table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+#result :is(th,td) { padding: 11px 12px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+#result th { font-size: 13px; background: #222d35; color: var(--muted); }
+#result :is(th,td):first-child { width: 56px; text-align: center; }
+#result :is(th,td):nth-child(2) { text-align: left; white-space: normal; }
+#result [data-rank="1"] td:is(:first-child,:last-child) { font-weight: 800; color: var(--amber); }
+.team-label { font-weight: 700; margin-right: 10px; font-size: 12px; }
+#games { margin-top: 12px; max-height: 360px; overflow-y: auto; padding: 4px; }
+.fixture { display: grid; width: 100%; grid-template-columns: auto auto 1fr minmax(50px, auto) auto; text-align: left; white-space: normal; gap: 14px; }
+.fixture .symbol, .fixture strong { color: var(--amber); }
+.game-round, .duration { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.duration { font: 13px var(--mono); }
+#stage { margin-top: 14px; }
+#work { width: min(760px, 94vw); }
+#work-title { overflow-wrap: anywhere; }
+#tabs { margin-top: 16px; }
+#work-content { height: 54dvh; max-height: 620px; }
+@media (max-width: 1040px) {
+  .match-layout { grid-template-columns: 1fr 284px; gap: 15px; }
+  #formats button { display: flex; flex-direction: column; }
+  #formats button strong { font-size: 14px; }
+  .match-layout .panel { padding: 17px; }
+}
+@media (max-width: 900px) {
+  .match-layout { grid-template-columns: minmax(0, 1fr); }
+  .match-side { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+@media (max-width: 640px) {
+  .competition .mast h1 { font-size: 20px; letter-spacing: 0; }
+  .competition .mast .subtle .symbol { display: none; }
+  .match-layout .panel { padding: 14px; }
+  .match-side { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  #formats { gap: 6px; }
+  #formats button { padding: 10px 0; min-width: 0; }
+  #formats button .symbol { width: 22px; height: 22px; }
+  .rule-grid { grid-template-columns: minmax(100px, .85fr) minmax(147px, 1.15fr); gap: 10px; }
+  .rule-grid select { padding-inline: 7px; font-size: 13px; }
+  .action-bar { flex-direction: column; align-items: stretch; }
+  .competitor { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; padding: 10px 8px; }
+  .competitor .backend { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .competitor span.backend { min-height: 0; padding: 0 4px; }
+  .identity { gap: 7px; }
+  .portrait { width: 27px; height: 27px; }
+  .fixture { padding: 9px 8px; gap: 8px; font-size: 12px; grid-template-columns: auto auto 1fr auto; }
+  .fixture .lineup { grid-column: 2 / -1; grid-row: 2; }
+  #result :is(td,th) { font-size: 12px; padding: 9px 5px; }
+  #result :is(th,td):first-child { width: 36px; }
+  .team-label { display: block; }
+}
+@media (max-width: 420px) {
+  .competition .mast .emblem { display: none; }
+  .competition .mast h1 { font-size: 18px; }
+  .competition .mast .subtle { font-size: 11px; }
+}

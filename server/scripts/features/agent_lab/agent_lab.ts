@@ -4,8 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import toolFeedback from '../../../lilanode/server/config/agents/tool_feedback.json' with { type: 'json' };
 import { AGENT_EVENT, AGENT_LAB_API, AGENT_RUN_STATUS, AGENT_RUNTIME, COMPETITION_STATUS, HTTP_METHOD, HTTP_STATUS, JSON_MEDIA_TYPE,
-  MATCH_MODE, MAX_MATCH_SEED, MAX_REPLAY_PLAYERS, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
-import { findSnakeRuleError, SNAKE_RULE_FIELDS, type SnakeRules } from '../../../resources/scripts/common/games/snake01/snake_rules.js';
+  MAX_MATCH_SEED, MAX_REPLAY_PLAYERS, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import { getLoginManager, type HTTPResponse } from '../../login/login_manager.js';
 import { getSqliteManager } from '../../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import type { AgentRunRow } from '../../../lilanode/server/scripts/sqlite/agent_run_store.js';
@@ -14,14 +13,18 @@ import { bindLogRequestId, getLogManager } from '../../../lilanode/server/script
 import { LLM_CONSTANTS } from '../../../lilanode/server/scripts/llm_apis/constants.js';
 import type { ToolHandler } from '../../../lilanode/server/scripts/agent_tools/common/runtime.js';
 import { getAgentManager, type GameAgentInput } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_manager.js';
-import { readSnakeSimulation } from './snake_configuration.js';
 import { selectGameConfiguration, type GameDefinition } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_configuration.js';
 import { AGENT_ID_PATTERN, AGENT_TOOL, FILE_NOT_FOUND, MILLISECONDS_PER_SECOND, SOURCE_HASH_PATTERN, UNLIMITED_AGENT_LIMIT, UTF8_ENCODING } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_constants.js';
 import { AgentCountdown, type AgentCountdownSnapshot } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_countdown.js';
 import { renderAgentText } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_text.js';
 import { AgentWorkspace, editDraftSource, hashSource, isArtifactId } from './agent_workspace.js';
-import { addSnakeReplayIdentity, benchmarkSnake, readSnakeSpec, simulateCompetition, simulateSnake, type BenchmarkResult, type CompetitionBot, type MatchMode, type MatchPlayerIdentity } from './snake_simulation.js';
-import { SnakeMatchArchive, type SnakeMatchRecord } from './snake_match_archive.js';
+import { createSnakeRuntime } from './snake_simulation.js';
+import type { BenchmarkResult, MatchPlayerIdentity } from './simulation_worker.js';
+import { MatchArchive, type MatchRecord, type CompetitionGame } from './match_archive.js';
+import { matchHistory } from './match_history.js';
+import { TANK_GAME } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
+import { registerTankAgent } from './tank_configuration.js';
+import { createTankRuntime } from './tank_simulation.js';
 import { classifyAgentRequestFailure } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_request_failure.js';
 import { compareSubmissionSources } from './submission_diff.js';
 
@@ -35,21 +38,18 @@ const MATCH_SEED_RANGE = MAX_MATCH_SEED + 1;
 const MODEL_RETRY_DELAY_MS = 1000;
 const MAX_MODEL_RETRY_DELAY_MS = 10000;
 const START_SCHEMA = z.strictObject({ runtime: z.enum(AGENT_RUNTIME).optional(), aiUserId: z.int().positive(), game: z.string().max(MAX_GAME_ID_LENGTH) });
-const MATCH_SCHEMA = z.strictObject({ mode: z.enum(MATCH_MODE), seed: z.int().nonnegative().max(MAX_MATCH_SEED).optional() });
-const COMPETITION_GAME = SNAKE01_MATCH.gameId;
-const RULE_SCHEMA = z.strictObject(Object.fromEntries(SNAKE_RULE_FIELDS.map(({ key }) => [key, z.int()])) as Record<keyof SnakeRules, z.ZodInt>);
+const MATCH_SCHEMA = z.strictObject({ mode: z.string(), seed: z.int().nonnegative().max(MAX_MATCH_SEED).optional() });
 /** 浏览器只选择身份与后端，不能覆盖管理员配置的连接。 */
 const SEAT_SCHEMA = z.strictObject({ aiUserId: z.int().positive(), runtime: z.enum(AGENT_RUNTIME) });
 /** 每个席位可以选择的后端。 */
 type SeatRuntime = z.infer<typeof SEAT_SCHEMA>['runtime'];
 const COMPETITION_SCHEMA = z.strictObject({
   configId: z.string().regex(AGENT_ID_PATTERN).optional(),
-  rules: RULE_SCHEMA.optional(),
+  rules: z.record(z.string(), z.unknown()).optional(),
   aiUserIds: z.array(z.int().positive()).min(1).max(MAX_REPLAY_PLAYERS).optional(),
   seats: z.array(SEAT_SCHEMA).min(1).max(MAX_REPLAY_PLAYERS).optional(),
   baseMatchId: z.string().refine(isArtifactId).optional(),
 }).refine(({ aiUserIds, seats }) => Boolean(aiUserIds) !== Boolean(seats));
-const SIMULATION_SCHEMA = z.strictObject({});
 const WRITE_SCHEMA = z.object({ source: z.string(), summary: z.string() });
 const SUMMARY_SCHEMA = z.object({ summary: z.string() });
 const HASH_SCHEMA = z.string().regex(SOURCE_HASH_PATTERN);
@@ -97,16 +97,22 @@ const AGENT_LAB_MESSAGE = {
 } as const;
 
 /** 一个游戏的工作区资料及对局执行能力。 */
-type GameRuntime = ReturnType<typeof createSnakeRuntime>;
+type GameRuntime = ReturnType<typeof createSnakeRuntime> | ReturnType<typeof createTankRuntime>;
 /** 在启动时已校验规则并绑定执行器的单项游戏配置。 */
 type ConfiguredGame = Pick<GameDefinition, 'id' | 'name' | 'matchesPerTest'> & {
   /** 正式比赛的预设规则。 */
-  rules: SnakeRules;
+  rules: object;
   /** 对应的评测环境和模拟执行器。 */
   runtime: GameRuntime;
 };
+/** 沿用贪吃蛇既有路径，按游戏分开处理查询和归档。 */
+const MATCH_ROUTES = new Map<string, CompetitionGame>([
+  [AGENT_LAB_API.matches, SNAKE01_MATCH.gameId], [AGENT_LAB_API.tankMatches, TANK_GAME],
+]);
 /** 按游戏配置选择相应的可信适配器。 */
-const GAME_FACTORIES = new Map<string, (settings: unknown) => GameRuntime>([[SNAKE01_MATCH.gameId, createSnakeRuntime]]);
+const GAME_FACTORIES = new Map<string, (settings: unknown) => GameRuntime>([
+  [SNAKE01_MATCH.gameId, createSnakeRuntime], [TANK_GAME, createTankRuntime],
+]);
 
 /** 为任务保存一条可追溯的 Agent 操作记录。 */
 type RecordAgentEvent = (type: string, data: object) => void | Promise<void>;
@@ -164,28 +170,6 @@ class AgentLabError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-/** 根据 JSON 配置装配 Snake01 的规则读取及模拟。 */
-function createSnakeRuntime(input: unknown) {
-  const settings = readSnakeSimulation(input);
-  const { width, height, maximumHealth, beanHealthRestore, healthCostPerTurn, maxTurns } = settings;
-  return {
-    simulation: settings,
-    maxTurns,
-    readSpec: async () => {
-      const spec = await readSnakeSpec();
-      const benchmarkRules = JSON.stringify({ width, height, maximumHealth, beanHealthRestore, healthCostPerTurn, maxTurns });
-      return { ...spec, rules: `${spec.rules}${LLM_CONSTANTS.text.separator}${toolFeedback.snake.benchmarkRulesHeading}\n${benchmarkRules}` };
-    },
-    benchmark: (source: string, api: string, matchesPerTest: number, signal: AbortSignal) =>
-      benchmarkSnake(source, api, settings, matchesPerTest, signal),
-    simulate: (source: string, api: string, mode: MatchMode, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) =>
-      simulateSnake(source, api, settings, mode, seed, signal, candidate),
-    simulateMatch: (bots: CompetitionBot[], api: string, rules: SnakeRules, turns: number, seed: number, signal: AbortSignal) =>
-      simulateCompetition(bots, api, settings, rules, turns, seed, signal),
-    addReplayIdentity: addSnakeReplayIdentity,
-  };
-}
-
 /** 将对象编码成统一的私有 API 响应。 */
 function response(statusCode: number, payload: object): HTTPResponse {
   return { statusCode, headers: JSON_HEADERS, body: JSON.stringify(payload) };
@@ -235,15 +219,17 @@ class AgentLab {
 
   /** 检查各游戏的执行器，并为进程中断的历史任务保留终态。 */
   public constructor() {
+    registerTankAgent(this.catalog);
     for (const [gameId, entries] of this.catalog.games) {
       const factory = GAME_FACTORIES.get(gameId);
       if (!factory) throw new Error(`缺少 ${gameId} 的 Agent 对局执行器`);
       const configurations = new Map<string, ConfiguredGame>();
       for (const { id, name, matchesPerTest, rules: rawRules, simulation } of entries.values()) {
-        const rules = RULE_SCHEMA.parse(rawRules);
-        const issue = findSnakeRuleError(rules);
-        if (issue) throw new Error(`游戏规则 ${gameId}/${id} 无效：${issue.message}`);
-        configurations.set(id, { id, name, matchesPerTest, rules, runtime: factory(simulation) });
+        const runtime = factory(simulation);
+        const rules = runtime.readRules(rawRules);
+        const issue = runtime.rosterError(rules);
+        if (issue) throw new Error(`游戏规则 ${gameId}/${id} 无效：${issue}`);
+        configurations.set(id, { id, name, matchesPerTest, rules, runtime });
       }
       this.games.set(gameId, configurations);
     }
@@ -260,7 +246,8 @@ class AgentLab {
       if (request.method === HTTP_METHOD.get && parts.length === 1 && parts[0] === AGENT_LAB_API.options) {
         return response(HTTP_STATUS.ok, this.options());
       }
-      if (parts[0] === AGENT_LAB_API.matches) return await this.handleMatch(principal.user_id, request, url, parts);
+      const game = MATCH_ROUTES.get(parts[0]);
+      if (game) return await this.handleMatch(game, principal.user_id, request, url, parts);
       if (parts[0] !== AGENT_LAB_API.runs) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.unknownRoute);
       if (parts.length === 1) {
         if (request.method === HTTP_METHOD.get) {
@@ -335,13 +322,15 @@ class AgentLab {
   private options() {
     const aiUsers = this.sqlite.listUsers().filter(user => user.role === EUserRole.AIAgent).map(user => {
       const models: Partial<Record<SeatRuntime, string>> = {};
+      const subscriptionRuntimes: SeatRuntime[] = [];
       for (const backend of Object.values(AGENT_RUNTIME)) {
         const candidate = this.agents.candidates(user.id, backend)[0];
+        if (candidate?.subscription) subscriptionRuntimes.push(backend);
         if (candidate) models[backend] = candidate.subscription ? 'Codex 订阅 · ' + candidate.model : candidate.model;
       }
       const runtime = this.preferredRuntime(user, models);
       const model = models[runtime];
-      return { id: user.id, name: user.nickname, avatarPath: user.avatar_path, models, runtime, model,
+      return { id: user.id, name: user.nickname, avatarPath: user.avatar_path, models, subscriptionRuntimes, runtime, model,
         available: Boolean(model), reason: model ? undefined : '请管理员配置模型和凭据' };
     });
     const games = [...this.games].map(([id, configurations]) => {
@@ -372,29 +361,29 @@ class AgentLab {
   }
 
   /** 登录用户只能查询或模拟自己发起的比赛。 */
-  private async handleMatch(owner: number, request: IncomingMessage, url: URL, parts: string[]): Promise<HTTPResponse> {
-    const configurations = this.games.get(COMPETITION_GAME);
+  private async handleMatch(game: CompetitionGame, owner: number, request: IncomingMessage, url: URL, parts: string[]): Promise<HTTPResponse> {
+    const configurations = this.games.get(game);
     const defaultConfig = selectGameConfiguration(configurations);
     if (!configurations || !defaultConfig) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.noExecutor);
     const { http: { maxRequestBytes } } = this.catalog.settings;
     if (parts.length === 1) {
       if (request.method === HTTP_METHOD.get) {
         return response(HTTP_STATUS.ok, {
-          defaults: defaultConfig.rules, maxTurns: defaultConfig.runtime.maxTurns,
+          game, defaults: defaultConfig.rules, maxTurns: defaultConfig.runtime.maxTurns,
           configurations: [...configurations.values()].map(({ id, name, rules, runtime }) => ({ id, name, rules, maxTurns: runtime.maxTurns })),
           aiUsers: this.options().aiUsers.filter(item => item.available),
         });
       }
       if (request.method === HTTP_METHOD.post) {
         const params = COMPETITION_SCHEMA.parse(await readJsonBody(request, maxRequestBytes));
-        const base = params.baseMatchId ? (await this.openOwnedMatch(params.baseMatchId, owner)).record : undefined;
+        const base = params.baseMatchId ? (await this.openOwnedMatch(game, params.baseMatchId, owner)).record : undefined;
         const config = selectGameConfiguration(configurations, params.configId ?? base?.configuration?.id);
         if (!config) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.unknownGameConfiguration);
         const originalMatch = params.configId === undefined || params.configId === base?.configuration?.id ? base : undefined;
-        const rules = params.rules ?? originalMatch?.rules ?? config.rules;
+        const rules = config.runtime.readRules(params.rules ?? originalMatch?.rules ?? config.rules);
         const maxTurns = originalMatch?.maxTurns ?? config.runtime.maxTurns;
         const ids = params.aiUserIds ?? params.seats!.map(seat => seat.aiUserId);
-        return response(HTTP_STATUS.accepted, await this.startMatch(owner, config, rules, ids, maxTurns, params.seats));
+        return response(HTTP_STATUS.accepted, await this.startMatch(game, owner, config, rules, ids, maxTurns, params.seats));
       }
     }
     const [, id, collection, artifactId] = parts;
@@ -402,14 +391,14 @@ class AgentLab {
       const offset = Number(url.searchParams.get(AGENT_LAB_API.offsetParam) ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.invalidOffset);
       const { runPageSize } = this.catalog.settings.http;
-      const page = this.sqlite.agentRuns.listAgentMatches(owner, offset, runPageSize + 1);
+      const page = matchHistory().list(owner, game, offset, runPageSize + 1);
       const matches = page.slice(0, runPageSize).map(({ activeCount, failedCount, ...entry }) =>
       ({ ...entry, status: competitionStatus(activeCount, failedCount) }));
       return response(HTTP_STATUS.ok, { matches, hasMore: page.length > runPageSize });
     }
     if (!id || !isArtifactId(id)) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.matchNotFound);
     try {
-      const archive = await this.openOwnedMatch(id, owner);
+      const archive = await this.openOwnedMatch(game, id, owner);
       if (parts.length === 2 && request.method === HTTP_METHOD.get) {
         const { rules, maxTurns, createdAt, players, configuration } = archive.record;
         const participants = players.map(({ input, ...profile }) => {
@@ -425,12 +414,22 @@ class AgentLab {
           ?? participants.find(({ status }) => status === AGENT_RUN_STATUS.interrupted);
         const active = participants.some(({ status }) => status === AGENT_RUN_STATUS.running || status === AGENT_RUN_STATUS.queued);
         return response(HTTP_STATUS.ok, {
-          id, rules, maxTurns, createdAt, players: participants,
+          game, id, rules, maxTurns, createdAt, players: participants,
           configuration: configuration ? { id: configuration.id, name: configuration.name } : null,
           status: competitionStatus(Number(active), Number(Boolean(failure))),
           cancellation: failure ? { player: failure.name, message: failure.error ?? AGENT_LAB_MESSAGE.executionFailed } : null,
           simulation: await archive.readLatestSimulation()
         });
+      }
+      if (parts.length === 5 && collection === AGENT_LAB_API.players && parts[4] === AGENT_LAB_API.source
+        && request.method === HTTP_METHOD.get && isArtifactId(artifactId)) {
+        const run = this.sqlite.agentRuns.findAgentRun(artifactId, owner, id);
+        if (!run || run.game !== game) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.runNotFound);
+        if (run.status !== AGENT_RUN_STATUS.completed || !run.source_hash) {
+          throw new AgentLabError(HTTP_STATUS.conflict, toolFeedback.lab.missingSubmission);
+        }
+        const workspace = await archive.openPlayer(run.id);
+        return response(HTTP_STATUS.ok, { source: await workspace.readFinal(run.source_hash), hash: run.source_hash });
       }
       const rawEvents = parts.length === 5 && parts[4] === AGENT_LAB_API.events;
       if ((parts.length === 4 || rawEvents) && collection === AGENT_LAB_API.players && request.method === HTTP_METHOD.get) {
@@ -444,13 +443,23 @@ class AgentLab {
       }
       if (collection === AGENT_LAB_API.replays) {
         if (parts.length === 3 && request.method === HTTP_METHOD.post) {
-          SIMULATION_SCHEMA.parse(await readJsonBody(request, maxRequestBytes));
-          const { configuration } = archive.record;
-          const runtime = configuration ? createSnakeRuntime(configuration.simulation) : defaultConfig.runtime;
-          return response(HTTP_STATUS.ok, await this.runCompetition(archive, runtime));
+          const body = await readJsonBody(request, maxRequestBytes);
+          const { configuration, players } = archive.record;
+          const runtime = configuration ? GAME_FACTORIES.get(game)!(configuration.simulation) : defaultConfig.runtime;
+          const requestOptions = runtime.readRematch(body);
+          const rules = runtime.readRules(requestOptions.rules ?? archive.record.rules);
+          const issue = runtime.rosterError(rules, players.length);
+          if (issue) throw new AgentLabError(HTTP_STATUS.badRequest, issue);
+          return response(HTTP_STATUS.ok, await this.runCompetition(archive, runtime, rules, requestOptions.seed));
         }
         if (parts.length === 4 && isArtifactId(artifactId) && request.method === HTTP_METHOD.get) {
           return { statusCode: HTTP_STATUS.ok, headers: JSON_HEADERS, body: await archive.readReplay(artifactId) };
+        }
+        if (defaultConfig.runtime.keepHistory && parts.length === 5 && parts[4] === AGENT_LAB_API.summary
+          && isArtifactId(artifactId) && request.method === HTTP_METHOD.get) {
+          const simulation = await archive.readSimulation(artifactId);
+          if (!simulation.summary) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.replayNotFound);
+          return response(HTTP_STATUS.ok, simulation);
         }
       }
     } catch (error) {
@@ -473,10 +482,10 @@ class AgentLab {
   }
 
   /** 打开比赛并按账号核对归档归属。 */
-  private async openOwnedMatch(id: string, owner: number) {
+  private async openOwnedMatch(game: CompetitionGame, id: string, owner: number) {
     try {
-      const match = await SnakeMatchArchive.open(id, this.catalog.settings.maxSourceBytes);
-      if (match.record.owner === owner) return match;
+      const match = await MatchArchive.open(game, id, this.catalog.settings.maxSourceBytes);
+      if (match.record.owner === owner && match.record.players.every(player => player.input.game === game)) return match;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== FILE_NOT_FOUND) throw error;
     }
@@ -484,35 +493,33 @@ class AgentLab {
   }
 
   /** 固定一场比赛的规则和参赛人。各席位随后按照公共运行额度编写 Bot。 */
-  private async startMatch(owner: number, config: ConfiguredGame, rules: SnakeRules, aiUserIds: number[], maxTurns: number,
+  private async startMatch(game: CompetitionGame, owner: number, config: ConfiguredGame, rules: object, aiUserIds: number[], maxTurns: number,
     seats?: z.infer<typeof SEAT_SCHEMA>[]) {
     const { runtime } = config;
     if (this.shuttingDown) throw new AgentLabError(HTTP_STATUS.serviceUnavailable, AGENT_LAB_MESSAGE.stopping);
     if (this.matchOwners.has(owner)) throw new AgentLabError(HTTP_STATUS.conflict, AGENT_LAB_MESSAGE.activeMatch);
     if (this.matchOwners.size >= this.catalog.settings.maxConcurrentRuns) throw new AgentLabError(HTTP_STATUS.tooManyRequests, AGENT_LAB_MESSAGE.runsFull);
     if (new Set(aiUserIds).size !== aiUserIds.length) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.duplicatePlayers);
-    const issue = findSnakeRuleError(rules, aiUserIds.length);
-    if (issue) throw new AgentLabError(HTTP_STATUS.badRequest, issue.message);
+    const issue = runtime.rosterError(rules, aiUserIds.length);
+    if (issue) throw new AgentLabError(HTTP_STATUS.badRequest, issue);
 
     const competitionPrompt = this.catalog.settings.prompts.competition;
-    const matchRules = JSON.stringify(rules);
-    const record: SnakeMatchRecord = {
+    const record: MatchRecord = {
       id: randomUUID(), owner, createdAt: new Date().toISOString(), rules, maxTurns,
       configuration: { id: config.id, name: config.name, simulation: runtime.simulation },
       players: aiUserIds.map((aiUserId, index) => {
         const user = this.requireAiUser(aiUserId);
         const seat = seats?.[index];
         const profile = this.selectProfile(user, seat?.runtime);
-        const input = this.agents.getGameAgentInput(COMPETITION_GAME, { id: randomUUID(), name: user.nickname, ...profile }, config.id);
-        input.runOptions.taskPrompt = [input.runOptions.taskPrompt, renderAgentText(competitionPrompt, {
-          playerCount: aiUserIds.length, maxTurns, rules: matchRules, seat: index + 1,
-        })].join(LLM_CONSTANTS.text.separator);
+        const input = this.agents.getGameAgentInput(game, { id: randomUUID(), name: user.nickname, ...profile }, config.id);
+        const prompt = runtime.competitionPrompt(rules, aiUserIds.length, index, maxTurns, competitionPrompt);
+        input.runOptions.taskPrompt = [input.runOptions.taskPrompt, prompt].join(LLM_CONSTANTS.text.separator);
         return { id: aiUserId, username: user.username, name: user.nickname, avatarPath: user.avatar_path, input };
       }),
     };
     this.matchOwners.add(owner);
     try {
-      const { agents } = await SnakeMatchArchive.create(record, this.catalog.settings.maxSourceBytes);
+      const { agents } = await MatchArchive.create(game, record, this.catalog.settings.maxSourceBytes);
       const queued = record.players.map(({ id, input }) => ({ game: input.game, aiUserId: id, ...input.model, task: input.runOptions.taskPrompt }));
       await Promise.all(agents.map((workspace, index) => workspace.appendWorkEvent({ type: AGENT_EVENT.queued, data: queued[index], created_at: record.createdAt })));
       if (this.shuttingDown) throw new AgentLabError(HTTP_STATUS.serviceUnavailable, AGENT_LAB_MESSAGE.stopping);
@@ -526,7 +533,7 @@ class AgentLab {
         this.pendingRuns.push({ match, launch });
       }));
       void Promise.allSettled(jobs).then(() => this.matchOwners.delete(owner));
-      this.logger.info(LOG_SOURCE, 'Snake01 比赛已创建', { matchId: record.id, ownerId: owner, playerCount: record.players.length });
+      this.logger.info(LOG_SOURCE, '编程比赛已创建', { game, matchId: record.id, ownerId: owner, playerCount: record.players.length });
       this.launchPendingRuns();
       return { id: record.id };
     } catch (error) {
@@ -536,8 +543,8 @@ class AgentLab {
   }
 
   /** 读取每个席位的提交，在可信执行器中模拟并持久化录像。 */
-  private async runCompetition(archive: SnakeMatchArchive, runtime: GameRuntime) {
-    const { id, owner, rules, maxTurns, players } = archive.record;
+  private async runCompetition(archive: MatchArchive, runtime: GameRuntime, rules: object, seed = randomInt(MATCH_SEED_RANGE)) {
+    const { id, owner, maxTurns, players } = archive.record;
     if (this.manualTests.has(owner)) throw new AgentLabError(HTTP_STATUS.conflict, AGENT_LAB_MESSAGE.activeTest);
     const runs = players.map(({ input }) => this.sqlite.agentRuns.findAgentRun(input.id, owner, id));
     if (runs.some((run) => !run || run.status === AGENT_RUN_STATUS.failed || run.status === AGENT_RUN_STATUS.interrupted)) {
@@ -549,8 +556,7 @@ class AgentLab {
     this.manualTests.add(owner);
     try {
       return await this.withTestSlot(async () => {
-        const seed = randomInt(MATCH_SEED_RANGE);
-        const simulation = await archive.createSimulation();
+        const simulation = await archive.createSimulation(runtime.keepHistory);
         const { botInterface } = await runtime.readSpec();
         let result;
         try {
@@ -564,7 +570,7 @@ class AgentLab {
         } catch (cause) {
           const error = cause instanceof Error ? cause : new Error(String(cause));
           await simulation.finish(seed, error);
-          this.logger.warn(LOG_SOURCE, 'Snake01 比赛模拟失败', { matchId: id, simulationId: simulation.id, error: error.message });
+          this.logger.warn(LOG_SOURCE, '编程比赛模拟失败', { matchId: id, simulationId: simulation.id, error: error.message });
           throw new AgentLabError(HTTP_STATUS.unprocessableContent, error.message);
         }
         return simulation.finish(seed, result);
@@ -661,7 +667,7 @@ class AgentLab {
   private cancelMatch(match: MatchExecution, player: string, failure: string | null) {
     if (match.controller.signal.aborted) return;
     const message = `比赛已取消：${player} 无法完成提交。${failure ?? ''}`;
-    this.logger.warn(LOG_SOURCE, 'Snake01 比赛已取消', { matchId: match.id, player, reason: failure });
+    this.logger.warn(LOG_SOURCE, '编程比赛已取消', { matchId: match.id, player, reason: failure });
     match.controller.abort(new Error(message));
     for (let index = this.pendingRuns.length - 1; index >= 0; index--) {
       if (this.pendingRuns[index].match === match) this.pendingRuns.splice(index, 1)[0].launch();
@@ -992,13 +998,14 @@ class AgentLab {
   }
 
   /** 批量模拟已提交的 Bot，并为每一局保存可下载的回放。 */
-  private async runManualTest(run: AgentRunRow, mode: MatchMode, seed = randomInt(MATCH_SEED_RANGE)) {
+  private async runManualTest(run: AgentRunRow, mode: string, seed = randomInt(MATCH_SEED_RANGE)) {
     if (this.manualTests.has(run.owner_id)) throw new AgentLabError(HTTP_STATUS.conflict, AGENT_LAB_MESSAGE.activeTest);
     const savedInput = this.sqlite.agentRuns.findAgentRunInput(run.id, run.owner_id);
     const configId = savedInput ? (JSON.parse(savedInput) as GameAgentInput).configId : undefined;
     const config = selectGameConfiguration(this.games.get(run.game), configId);
     if (!config) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.noExecutor);
     const { runtime, matchesPerTest } = config;
+    runtime.readMode(mode);
     if (matchesPerTest < 1) throw new AgentLabError(HTTP_STATUS.forbidden, toolFeedback.lab.testsDisabled);
     this.manualTests.add(run.owner_id);
     try {

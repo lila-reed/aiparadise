@@ -1,18 +1,22 @@
 import { readFile } from 'node:fs/promises';
-import { Worker } from 'node:worker_threads';
+import { runSimulationWorker, type MatchPlayerIdentity, type MatchResult, type BenchmarkResult, type CompetitionBot } from './simulation_worker.js';
 import toolFeedback from '../../../lilanode/server/config/agents/tool_feedback.json' with { type: 'json' };
 import { MATCH_MODE, MATCH_OPERATION, PRIMARY_MATCH_SEAT, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
-import type { SnakeRules } from '../../../resources/scripts/common/games/snake01/snake_rules.js';
-import type { SnakeSimulation } from './snake_configuration.js';
+import { z } from 'zod';
+import { LLM_CONSTANTS } from '../../../lilanode/server/scripts/llm_apis/constants.js';
+import { findSnakeRuleError, SNAKE_RULE_FIELDS, type SnakeRules } from '../../../resources/scripts/common/games/snake01/snake_rules.js';
+import { readSnakeSimulation, type SnakeSimulation } from './snake_configuration.js';
 import { UTF8_ENCODING } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_constants.js';
-import { agentTextTemplate } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_text.js';
+import { agentTextTemplate, renderAgentText } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_text.js';
 
+const RULE_SCHEMA = z.strictObject(Object.fromEntries(SNAKE_RULE_FIELDS.map(({ key }) => [key, z.int()])) as Record<keyof SnakeRules, z.ZodInt>);
+const MODE_SCHEMA = z.enum(MATCH_MODE);
+const EMPTY_OPTIONS = z.strictObject({});
 const DOCUMENT_URL = new URL('../../../../doc/games/snake01/snake01-rules.md', import.meta.url);
 const GAME_URL = new URL('../../../resources/scripts/common/games/snake01/', import.meta.url);
 const INTERFACE_URL = new URL(SNAKE01_MATCH.interfaceFile, GAME_URL);
 const EXAMPLE_URL = new URL('snakeGameBotExample.js', GAME_URL);
 const WORKER_URL = new URL('snake_bot_worker.mjs', import.meta.url);
-const WORKER_EXEC_ARGS = ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON'];
 /** 宿主与它启动的对局执行器共用同一份反馈配置。 */
 const SNAKE_FEEDBACK = {
   ...toolFeedback.snake,
@@ -21,29 +25,6 @@ const SNAKE_FEEDBACK = {
 
 /** 页面可发起的两种测试。 */
 type MatchMode = (typeof MATCH_MODE)[keyof typeof MATCH_MODE];
-/** 由服务器查证的 Bot 账户信息。旧任务可能只保存了昵称。 */
-interface MatchPlayerIdentity {
-  username?: string;
-  nickname: string;
-}
-/** 对局概要与可下载回放。 */
-interface MatchResult {
-  summary: Record<string, unknown>;
-  replay: Record<string, unknown>;
-}
-/** 由比赛调度器验证的参赛者与源码。 */
-interface CompetitionBot extends MatchPlayerIdentity {
-  /** 录像和比赛结果共用的席位 ID。 */
-  playerId: string;
-  /** 从归档读取并核对哈希的提交源码。 */
-  source: string;
-}
-/** Agent 用于迭代和验收的测评结果。 */
-interface BenchmarkResult {
-  passed: boolean;
-  report: string;
-}
-
 /** 只读预先允许向模型公开的三份资料。 */
 async function readSnakeSpec() {
   const [rules, botInterface, exampleBot] = await Promise.all([DOCUMENT_URL, INTERFACE_URL, EXAMPLE_URL].map((url) => readFile(url, UTF8_ENCODING)));
@@ -86,33 +67,38 @@ function addSnakeReplayIdentity(json: string, candidate: MatchPlayerIdentity): s
   return updated ? JSON.stringify(dataset) : json;
 }
 
-/** 在无宿主环境变量的 Worker 中运行真实引擎及受限 QuickJS 实例。 */
+/** 与其他游戏共用进程生命周期，反馈只传给贪吃蛇执行器。 */
 function execute<T>(workerData: object, settings: SnakeSimulation, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER_URL, { workerData: { ...workerData, feedback: SNAKE_FEEDBACK }, env: {}, execArgv: WORKER_EXEC_ARGS,
-      resourceLimits: { maxOldGenerationSizeMb: settings.workerHeapLimitMb, maxYoungGenerationSizeMb: settings.workerYoungGenerationLimitMb } });
-    const timer = setTimeout(() => finish(new Error(SNAKE_FEEDBACK.workerTimeout)), settings.workerTimeoutMs);
-    const abort = () => finish(new Error(SNAKE_FEEDBACK.workerCancelled));
-    let settled = false;
-    /** 完成并清理计时器，结束 Worker 后才释放上层测试额度。 */
-    function finish(error?: Error, result?: T): void {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal.removeEventListener('abort', abort);
-      void worker.terminate().then(() => {
-        if (error) reject(error);
-        else resolve(result as T);
-      }, reject);
-    }
-    signal.addEventListener('abort', abort, { once: true });
-    worker.once('message', (message: { ok: boolean; value?: T; error?: string }) =>
-      finish(message.ok ? undefined : new Error(message.error), message.value));
-    worker.once('error', () => finish(new Error(SNAKE_FEEDBACK.workerFailed)));
-    worker.once('exit', () => finish(new Error(SNAKE_FEEDBACK.workerNoResult)));
-    if (signal.aborted) abort();
-  });
+  return runSimulationWorker(WORKER_URL, { ...workerData, feedback: SNAKE_FEEDBACK }, settings, signal);
+}
+
+/** 根据 JSON 配置装配 Snake01 的规则读取及模拟。 */
+export function createSnakeRuntime(input: unknown) {
+  const settings = readSnakeSimulation(input);
+  const { width, height, maximumHealth, beanHealthRestore, healthCostPerTurn, maxTurns } = settings;
+  return {
+    simulation: settings,
+    maxTurns,
+    keepHistory: false,
+    readRematch: (body: unknown): { rules?: object; seed?: number } => EMPTY_OPTIONS.parse(body),
+    competitionPrompt: (rules: object, playerCount: number, index: number, turns: number, template: string) =>
+      renderAgentText(template, { playerCount, maxTurns: turns, rules: JSON.stringify(rules), seat: index + 1 }),
+    readRules: (raw: unknown) => RULE_SCHEMA.parse(raw),
+    rosterError: (raw: unknown, count?: number) => findSnakeRuleError(RULE_SCHEMA.parse(raw), count)?.message,
+    readMode: (mode: string) => MODE_SCHEMA.parse(mode),
+    readSpec: async () => {
+      const spec = await readSnakeSpec();
+      const benchmarkRules = JSON.stringify({ width, height, maximumHealth, beanHealthRestore, healthCostPerTurn, maxTurns });
+      return { ...spec, rules: `${spec.rules}${LLM_CONSTANTS.text.separator}${toolFeedback.snake.benchmarkRulesHeading}\n${benchmarkRules}` };
+    },
+    benchmark: (source: string, api: string, matchesPerTest: number, signal: AbortSignal) =>
+      benchmarkSnake(source, api, settings, matchesPerTest, signal),
+    simulate: (source: string, api: string, mode: string, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) =>
+      simulateSnake(source, api, settings, MODE_SCHEMA.parse(mode), seed, signal, candidate),
+    simulateMatch: (bots: CompetitionBot[], api: string, rules: unknown, turns: number, seed: number, signal: AbortSignal) =>
+      simulateCompetition(bots, api, settings, RULE_SCHEMA.parse(rules), turns, seed, signal),
+    addReplayIdentity: addSnakeReplayIdentity,
+  };
 }
 
 export { readSnakeSpec, benchmarkSnake, simulateSnake, simulateCompetition, addSnakeReplayIdentity };
