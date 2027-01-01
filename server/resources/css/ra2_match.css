@@ -93,6 +93,7 @@ h3 small { font-weight: 500; color: var(--muted); margin-left: 5px; }
 .tabs { display: inline-flex; gap: 3px; border-radius: 8px; padding: 3px; background: #eff3f5; }
 .tabs button { font-size: 13px; color: var(--muted); padding: 6px 21px; border-radius: 6px; }
 .tabs button[aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px #263a4a26; }
+#ranking-start { color: var(--accent); }
 #round-label, .seed { font-size: 13px; color: var(--muted); }
 #round-label select, .seed input { margin-left: 5px; }
 .seed { display: block; margin-top: 15px; }
@@ -223,12 +224,25 @@ pre { border-radius: 8px; padding: 18px; font-size: 13px; color: #e4f1f0; backgr
 #stage-editor { margin-top: 16px; }
 .stage-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 12px 0; }
 .stage-card .row { flex-wrap: wrap; gap: 10px; }
-.stage-card input:not([type=checkbox]) { max-width: min(225px, 65%); flex: 1; font-weight: bold; }
+.stage-card .row > input { max-width: min(225px, 65%); flex: 1; font-weight: bold; }
 .stage-card .links { margin-left: auto; }
 .stage-number { font: bold 15px monospace; color: var(--accent); }
 .stage-fields { gap: 9px; align-items: end; margin: 12px 0; }
 .stage-fields label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); flex: 1 0 auto; }
 .stage-fields select { color: var(--ink); font-size: 14px; }
+.placement-editor { margin: 12px 0; background: var(--wash); padding: 12px 14px; border-radius: 8px; }
+.placement-editor .row { gap: 6px 12px; }
+.placement-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: 8px; margin: 9px 0; }
+.placement-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); text-align: center; }
+.placement-fields input[type=number] { width: 100%; color: var(--ink); text-align: center; font-size: 15px; padding: 6px 2px; font-weight: 600; }
+.placement-fields label:first-child input { color: #94501d; background: #fffcf5; border-color: #e3c99e; }
+.placement-fields input:invalid { outline: 1px solid var(--accent); }
+.placement-line { display: flex; flex-wrap: wrap; gap: 5px 12px; padding: 7px 0; font-size: 13px; }
+.placement-line span { background: var(--wash); border-radius: 5px; padding: 3px 8px; overflow-wrap: anywhere; }
+.placement-line b { margin-right: 6px; color: var(--sea); }
+.placement-line strong { margin-left: 7px; }
+.placement-rounds { margin: 0 0 12px; font-size: 13px; }
+.placement-rounds td:nth-child(2), .placement-rounds th:nth-child(2) { text-align: left; }
 .stage-map { font-size: 13px; overflow-wrap: anywhere; }
 .stage-map .minor { margin-left: auto; }
 .run-links { margin-block: 8px; }
@@ -271,6 +285,11 @@ pre { border-radius: 8px; padding: 18px; font-size: 13px; color: #e4f1f0; backgr
   .heading p { max-width: 88%; font-size: 13px; }
   .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .series-line { gap: 10px; }
+  #series { max-width: 100%; flex-wrap: wrap; }
+  #series button { padding-inline: clamp(8px, 3.2vw, 15px); }
+  .placement-fields { grid-template-columns: repeat(auto-fit, minmax(55px, 1fr)); }
+  .placement-editor { padding: 10px; }
+  .placement-editor .links { margin-left: 0; }
   .tabs button { padding-inline: 15px; }
   .seat { padding: 12px; border-radius: 8px; background: var(--wash); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .seat-tools { grid-area: 1 / 2; gap: 8px; }

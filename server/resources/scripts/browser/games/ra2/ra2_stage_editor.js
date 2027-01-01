@@ -1,6 +1,9 @@
 import { button, node } from './ra2_ui.js';
+import { MAX_PLACEMENT_POINTS, placementScale, placementError } from '../../../common/games/ra2/ra2_melee.js';
+import { RA2_MAX_SEATS } from '../../../common/games/ra2/ra2_protocol.js';
+import { STAGE_SYSTEMS, stageCapacity } from '../../../common/games/ra2/ra2_stages.js';
 
-export const SYSTEMS = { league: '联赛', groups: '小组赛', swiss: '瑞士轮赛', single: '单败淘汰赛', double: '双败淘汰赛' };
+export const SYSTEMS = STAGE_SYSTEMS;
 const ALWAYS = ['ww:mechanics', 'ww:ra2', 'lab:bots'];
 const MOD_LABEL = {
   'ww:yr': '尤里的复仇', 'ww:official-maps': '官方地图包', 'ww:expansion-maps': '扩展地图包',
@@ -36,18 +39,85 @@ export function newStage(maps, mods, first) {
 
 export function stageSize(stages, index, count) {
   const entrants = stages.slice(0, index).reduce((n, s) => s.advance || n, count);
-  const s = stages[index];
-  const capacity = !s.melee ? 2 * s.teamSize : Math.ceil(entrants / s.teamSize /
-    (s.system === 'groups' ? s.groups : 1)) * s.teamSize;
-  return { entrants, capacity };
+  return { entrants, capacity: stageCapacity(stages[index], entrants) };
 }
 
 const range = (start, end) => Array.from({ length: end - start + 1 }, (_, i) => [start + i, start + i]);
 
+/** 普通混战联赛与多阶段共用。未改分值时省略字段，沿用每领先一队得一分。 */
+export function placementEditor(settings, count, render, validate) {
+  const box = node('div', 'placement-editor');
+  if (!Number.isInteger(count) || count < 3 || count > RA2_MAX_SEATS) {
+    box.hidden = true;
+    return box;
+  }
+  const header = node('div', 'row');
+  const actions = node('div', 'links');
+  actions.append(button('每领先一队得 1 分', () => { delete settings.placementPoints; render(); }),
+    button('冠军加权', () => {
+      settings.placementPoints = placementScale(count).map((n, i) => n + (i === 0 ? 7 : i === 1 ? 4 : i === 2 && n ? 2 : 0));
+      render();
+    }));
+  header.append(node('strong', '', '名次积分'), actions);
+  const fields = node('div', 'placement-fields');
+  const values = settings.placementPoints
+    ? Array.from({ length: count }, (_, i) => settings.placementPoints[i] ?? 0) : placementScale(count);
+  if (settings.placementPoints) settings.placementPoints = values;
+  const note = node('p', 'hint');
+  function explain() {
+    const issue = placementError(values, count);
+    note.textContent = issue || '同队共享积分，并列取所占名次中的最低分。总分相同依次比胜场、击杀。';
+    note.classList.toggle('bad', Boolean(issue));
+  }
+  values.forEach((value, i) => {
+    const label = node('label', '', '第 ' + (i + 1) + ' 名');
+    const input = node('input');
+    input.type = 'number';
+    input.min = '0';
+    input.max = String(MAX_PLACEMENT_POINTS);
+    input.required = true;
+    input.value = Number.isFinite(value) ? String(value) : '';
+    input.oninput = () => {
+      values[i] = input.valueAsNumber;
+      settings.placementPoints = values;
+      explain();
+      validate();
+    };
+    label.append(input);
+    fields.append(label);
+  });
+  explain();
+  box.append(header, fields, note);
+  return box;
+}
+
+/** 可均分的多场混战选项，瑞士轮需要至少两场才有按战绩重新匹配的空间。 */
+function roomOptions(s, entrants) {
+  const teams = entrants / s.teamSize;
+  const sizes = range(3, Math.floor(RA2_MAX_SEATS / s.teamSize))
+    .filter(([n]) => teams % n === 0 && n < teams).map(([n]) => [n, n + ' 队 × ' + (teams / n) + ' 场']);
+  if (s.system === 'ranking' && entrants <= RA2_MAX_SEATS) sizes.unshift([0, '全部同场']);
+  if (!sizes.length) sizes.push([0, '无法均分']);
+  return sizes;
+}
+
 /** 编辑器以用户选定的顺序提交，任何阶段的地图和扩展均为独立快照。 */
-export function editStages(host, stages, count, server, chooseMap, render, validate) {
+export function editStages(host, stages, count, server, chooseMap, render, validate, fitMap) {
   host.replaceChildren(...stages.map((s, index) => {
-    const { entrants, capacity } = stageSize(stages, index, count);
+    const { entrants } = stageSize(stages, index, count);
+    const split = s.melee && ['ranking', 'swiss'].includes(s.system);
+    const rooms = split ? roomOptions(s, entrants) : [];
+    if (!split) delete s.teamsPerGame;
+    else if (!rooms.some(([n]) => n === (s.teamsPerGame ?? 0))) {
+      if (rooms[0][0]) s.teamsPerGame = rooms[0][0];
+      else delete s.teamsPerGame;
+    }
+    const capacity = stageCapacity(s, entrants);
+    fitMap(s, capacity);
+    const knockout = ['single', 'double'].includes(s.system);
+    const editable = s.melee && !knockout && capacity >= 3 * s.teamSize &&
+      (s.system !== 'groups' || entrants >= 3 * s.groups * s.teamSize);
+    if (!editable) delete s.placementPoints;
     const card = node('section', 'stage-card');
     const head = node('div', 'row');
     const name = node('input');
@@ -71,40 +141,60 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
       const label = node('label', '', title);
       const select = node('select');
       for (const [id, text] of values) select.add(new Option(text, id));
-      select.value = String(s[key]);
+      select.value = String(s[key] ?? 0);
       select.onchange = () => {
-        s[key] = key === 'system' ? select.value : key === 'melee' ? select.value === 'true' : Number(select.value);
+        const old = s[key];
+        if (key === 'teamsPerGame' && select.value === '0') delete s.teamsPerGame;
+        else s[key] = key === 'system' ? select.value : key === 'melee' ? select.value === 'true' : Number(select.value);
         if (key === 'system') {
+          if (['积分赛', '淘汰赛', SYSTEMS[old]].includes(s.name)) s.name = SYSTEMS[s.system];
           if (['single', 'double'].includes(s.system)) s.rounds = 1;
-          if (!['league', 'groups'].includes(s.system)) s.melee = false;
+          if (s.system === 'ranking') {
+            s.melee = true;
+            s.rounds = Math.max(s.rounds, 3);
+            s.teamSize = Math.min(s.teamSize, 2);
+          }
           if (s.system === 'groups') s.groups = Math.max(2, s.groups);
         }
+        if (key === 'melee' && s.melee) s.teamSize = Math.min(s.teamSize, 2);
         render();
       };
       label.append(select);
       fields.append(label);
     }
     field('system', '赛制', Object.entries(SYSTEMS));
-    field('teamSize', '每队人数', range(1, 4));
-    if (['league', 'groups'].includes(s.system)) field('melee', '形式', [[false, '两队对阵'], [true, '同场混战']]);
+    field('teamSize', '每队人数', range(1, s.melee ? Math.max(2, s.teamSize) : 4));
+    if (s.system !== 'ranking') field('melee', '形式', [[false, '两队对阵'], [true, '多队混战']]);
+    if (split) field('teamsPerGame', '每轮分场', rooms);
     if (s.system === 'groups') field('groups', '小组数', range(2, 6));
-    if (!['single', 'double'].includes(s.system)) field('rounds', '轮数', range(1, 12));
-    if (index < stages.length - 1) field('advance', '晋级人数', [[0, '全部'], ...range(2, 12)]);
+    if (!knockout) field('rounds', '轮数', range(1, 12));
+    if (index < stages.length - 1) field('advance', '晋级人数', [[0, '全部'], ...range(2, 12)
+      .filter(([n]) => n === s.advance || n <= entrants && n % s.teamSize === 0)]);
     else s.advance = 0;
     const map = node('div', 'stage-map');
     const names = s.maps.map(id => server?.maps.find(m => m.id === id)?.title ?? id);
     const choose = button('选择地图', () => chooseMap(index));
     choose.disabled = !server?.available;
     map.append(choose, node('span', '', names.length > 3 ? names.slice(0, 2).join('、') + ' 等 ' + names.length + ' 张' : names.join('、') || '待选择'),
-      node('span', 'minor', entrants + ' 人参赛 · 每局 ' + capacity + ' 席'));
-    card.append(head, fields, map, modPicker(server?.mods, s.mods, next => { s.mods = next; render(); }));
+      node('span', 'minor', entrants + ' 人参赛 · 每局最多 ' + capacity + ' 席'));
+    card.append(head, fields);
+    if (s.melee) {
+      const mode = s.teamSize === 1 ? '各自为战' : '连续 ' + s.teamSize + ' 席为一队';
+      const detail = knockout ? '同组前半数晋级，奇数向上取整。' + (s.system === 'double' ? '胜者组后半数进入败者组。' : '')
+        : s.system === 'swiss' ? '按积分重新分场，优先减少重复交手。'
+        : s.system === 'groups' ? '每组同场，按组内名次优先晋级。'
+        : s.teamsPerGame ? '每轮重新抽签分场，优先减少重复交手，每队打 1 局。' : '每轮全部队伍同场，累计积分排名。';
+      card.append(node('p', 'hint', mode + '。' + detail));
+    }
+    if (editable) card.append(placementEditor(s, capacity / s.teamSize, render, validate));
+    card.append(map, modPicker(server?.mods, s.mods, next => { s.mods = next; render(); }));
     return card;
   }));
   const add = button('＋ 添加阶段', () => {
     const last = stages.at(-1);
-    stages.push(newStage(last.maps, last.mods, false));
+    stages.push({ ...newStage(last.maps, last.mods, false), teamSize: last.teamSize });
     render();
   }, 'secondary');
   add.disabled = stages.length >= 12;
-  host.append(add, node('p', 'hint', '按上一阶段名次晋级，连续席位组成新队。晋级人数须保留完整队伍。循环赛和小组赛可设混战，双败决赛中胜者组首次失利将加赛。'));
+  host.append(add, node('p', 'hint', '按上一阶段名次晋级，连续席位组成新队。晋级须保留完整队伍。双败决赛中胜者组首次失利将加赛。'));
 }

@@ -1,3 +1,5 @@
+import { teamPlacements } from './ra2_melee.js';
+
 /**
  * 汇总多局比赛的个人战绩。局内 teams 和 winnerTeam 使用一基队号，
  * games[].players 使用零基全局选手下标，-1 表示不计入的空位。
@@ -28,18 +30,11 @@ export function aggregateStats(games, count) {
       seats.push({ player, team, rank, stat });
     }
     // 训练赛只累计参赛者，未列入个人榜的陪练席仍参与判定胜负和平局。
-    const ranksByTeam = new Map();
-    game.teams.forEach((team, i) => ranksByTeam.set(team, Math.min(ranksByTeam.get(team) ?? Infinity, game.ranks[i])));
+    const placements = teamPlacements(game);
     for (const seat of seats) {
       const row = rows[seat.player];
       row.played++;
-      const teamRank = ranksByTeam.get(seat.team);
-      const rankCounts = [...ranksByTeam.values()].filter(rank => rank === teamRank).length;
-      if (game.winnerTeam === seat.team) row.wins++;
-      else if (game.winnerTeam != null) row.losses++;
-      else if (ranksByTeam.size === 2 || rankCounts > 1) row.draws++;
-      else if (teamRank === 1) row.wins++;
-      else row.losses++;
+      row[placements.get(seat.team).outcome]++;
 
       row.kills += finiteOrZero(seat.stat.kills);
       row.lossesUnits += finiteOrZero(seat.stat.lossesUnits ?? seat.stat.losses);

@@ -792,7 +792,7 @@ class AgentLab {
       const match = { id: record.id, controller: new AbortController() };
       const assigned = game === RA2_GAME ? ra2RulesFor(rules, aiUserIds.length) : null;
       const jobs = record.players.map(({ input }, index) => new Promise<void>((resolve, reject) => {
-        const executor = assigned ? createRa2Runtime(runtime.simulation, this.ra2, { maps: assigned.maps, slot: assigned.slots[index], mods: assigned.mods, stages: assigned.stages }) : runtime;
+        const executor = assigned ? createRa2Runtime(runtime.simulation, this.ra2, { ...assigned, slot: assigned.slots[index] }) : runtime;
         const launch = bindLogRequestId(() => {
           void this.launchAgent(input, executor, agents[index], match).then(resolve, reject);
         });

@@ -37,6 +37,7 @@
             <div class="series-line">
               <h3>赛制</h3>
               <div class="tabs" id="series" role="group" aria-label="赛制"></div>
+              <button type="button" class="link" id="ranking-start">混战排名积分赛</button>
               <label id="round-label" hidden>循环轮数 <select id="rounds"></select></label>
             </div>
             <div id="simple-format">
@@ -44,6 +45,7 @@
               <div class="formats" id="formats" role="group" aria-label="对战形式"></div>
             </div>
             <p class="hint" id="format-hint"></p>
+            <div id="simple-points"></div>
             <div id="stage-editor" hidden></div>
             <div id="simple-maps">
             <div class="division"></div>
@@ -131,9 +133,10 @@
             <li><strong>正式对战</strong><p>全部交卷后自动开赛。关闭页面不影响比赛，稍后可从历史记录查看。</p></li>
           </ol>
           <details><summary>积分和晋级规则</summary>
-            <p>双队对战胜 3 分、平 1 分、负 0 分。多队混战每领先一队得 1 分。积分相同依次比胜场和击杀，同队共享战绩。</p>
+            <p>双队对战胜 3 分、平 1 分、负 0 分。混战默认每领先一队得 1 分，也可逐名设分。并列取所占名次的最低分。积分相同依次比胜场和击杀，同队共享战绩。</p>
+            <p>混战排名积分赛可以全部同场或等队数分场。每队每轮打 1 局，分场时每轮重新抽签。选择瑞士轮混战可按即时排名重新匹配。</p>
             <p>普通杯赛按队伍淘汰，混战每轮晋级前半数，奇数向上取整。同名次依次按本局击杀和赛程种子决定晋级。到达帧上限未分胜负记平。</p>
-            <p>多阶段按上阶段排名重新组队。小组赛先比组内名次，瑞士轮优先避免重赛，轮空得 3 分。淘汰赛平局按局内名次、击杀和阶段队序决定晋级。</p>
+            <p>多阶段按上阶段排名重新组队。小组赛先比组内名次。双队瑞士轮轮空得 3 分。混战淘汰每组取前半数，双败胜者组后半数进入败者组。淘汰赛平局按局内名次、击杀和阶段队序决定晋级。</p>
           </details>
         </section>
       </aside>

@@ -156,7 +156,9 @@ function showMatch() {
   const state = element('state');
   state.className = cancellation || progress?.error ? 'bad' : 'ok';
   const fixture = progress?.current;
-  const currentMap = fixture ? ' · 第 ' + (fixture.index + 1) + ' 局 · ' + fixture.stage + ' · ' + fixture.map : '';
+  const currentMap = fixture ? ' · ' + ['第 ' + (fixture.index + 1) + ' 局', fixture.stage,
+    fixture.stageIndex != null && '第 ' + fixture.round + ' 轮', fixture.table && '第 ' + fixture.table + ' 场',
+    new Set(fixture.teams).size > 2 && new Set(fixture.teams).size + ' 队混战', fixture.map].filter(Boolean).join(' · ') : '';
   const frames = element('frames');
   frames.hidden = !progress?.running || !fixture || !Number.isInteger(progress.tick);
   if (!frames.hidden) {

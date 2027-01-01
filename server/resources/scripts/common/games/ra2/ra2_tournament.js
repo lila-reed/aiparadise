@@ -1,12 +1,13 @@
 import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from "../../match_protocol.js";
 import { stagedSchedule, stagedGameCount, stagedError, stagedStandings } from "./ra2_stages.js";
 import { RA2_MAX_SEATS } from "./ra2_protocol.js";
+import { addTeamResult, placementError, teamPlacements } from './ra2_melee.js';
 
 /** 可用比赛形式以及每队连续占用的报名位数量。 */
 export const RA2_FORMATS = Object.freeze({
   duel: Object.freeze({ name: "单挑", minPlayers: 2, maxPlayers: 2, teamSize: 1 }),
   melee: Object.freeze({ name: "混战", minPlayers: 3, maxPlayers: 8, teamSize: 1 }),
-  pairs: Object.freeze({ name: "搭档混战", minPlayers: 8, maxPlayers: 8, teamSize: 2 }),
+  pairs: Object.freeze({ name: "搭档混战", minPlayers: 6, maxPlayers: 8, teamSize: 2 }),
   team2: Object.freeze({ name: "2v2", minPlayers: 4, maxPlayers: 4, teamSize: 2 }),
   team3: Object.freeze({ name: "3v3", minPlayers: 6, maxPlayers: 6, teamSize: 3 }),
   team4: Object.freeze({ name: "4v4", minPlayers: 8, maxPlayers: 8, teamSize: 4 }),
@@ -65,17 +66,20 @@ export function ra2RosterError(rules, count) {
   const invalid = rulesError(rules);
   if (invalid) return invalid;
   if (!Number.isInteger(count) || count < 1) return "报名人数必须是正整数。";
+  if (rules.placementPoints !== undefined && (rules.series !== 'league' || !['pairs', 'melee'].includes(rules.format))) {
+    return '名次积分只适用于混战联赛，多阶段请在阶段内设置。';
+  }
   if (rules.series === "stages") return stagedError(rules.stages, count);
   const format = RA2_FORMATS[rules.format];
   const { min, max } = ra2Limits(rules.format, rules.series);
   if (rules.series === "single" && (count < min || count > max)) return `${format.name}单场需要${min === max ? min : min + " 至 " + max}名选手。`;
   if (count > max) return `此赛制最多允许${max}名选手。`;
-  if (rules.format === "pairs" && count !== 8) return "搭档混战所有系列首局都需要8名选手。";
+  if (rules.format === "pairs" && count !== 6 && count !== 8) return "搭档混战需要 6 或 8 名选手，组成三队或四队。";
   if (rules.format === "duel" && rules.series !== "single" && count < 2) return "单挑联赛或淘汰赛至少需要2名选手。";
   if (rules.format === "melee" && count < 3) return "混战至少需要3名选手。";
   if (rules.format !== "duel" && rules.format !== "melee" && (count < format.teamSize * 2 || count % format.teamSize !== 0)) return `${format.name}需要至少两支完整队伍，报名人数须为${format.teamSize}的倍数。`;
   if (rules.slots.length < count) return "出生位配置数量少于报名人数。";
-  return null;
+  return placementError(rules.placementPoints, count / format.teamSize);
 }
 
 /** 将种子与场次序号混合，生成可复现的 uint32 值。 */
@@ -113,28 +117,18 @@ function findResult(results, fixture) {
 }
 
 /** 计算本局局内队伍的名次和聚合战果分。 */
-function teamResults(result, teamIds, seed) {
-  const localTeams = [...new Set(result.teams)];
+function teamResults(result, teamIds, seed, placementPoints) {
+  const placements = teamPlacements(result, placementPoints);
   return teamIds.map((globalTeam, localIndex) => {
-    const localTeam = localIndex + 1;
-    let rank = Infinity;
-    let score = 0;
-    result.teams.forEach((team, seat) => {
-      if (team === localTeam) {
-        rank = result.ranks[seat];
-        score += result.scores[seat];
-      }
-    });
-    if (localTeams.length === 2) {
-      rank = Number.isInteger(result.winnerTeam) ? (localTeam === result.winnerTeam ? 1 : 2) : Math.min(...result.ranks);
-    }
-    return { globalTeam, localTeam, rank, score, tie: mix(seed, globalTeam + 1) };
+    const placement = placements.get(localIndex + 1);
+    const rank = placements.size === 2 && result.winnerTeam == null ? Math.min(...result.ranks) : placement.rank;
+    return { globalTeam, ...placement, rank, tie: mix(seed, globalTeam + 1) };
   });
 }
 
 /** 按局内队号对应全局队伍，并用成绩与种子打破淘汰晋级平分。 */
-function orderedTeams(result, teamIds, seed) {
-  return teamResults(result, teamIds, seed).sort((a, b) => a.rank - b.rank || b.score - a.score || a.tie - b.tie);
+function orderedTeams(result, teamIds, seed, placementPoints) {
+  return teamResults(result, teamIds, seed, placementPoints).sort((a, b) => a.rank - b.rank || b.kills - a.kills || a.tie - b.tie);
 }
 
 /** 构造联赛场次，除两种混战外每支队伍分别对阵其他队伍。 */
@@ -220,40 +214,22 @@ export function ra2Standings(rules, count, results, seed = 0) {
   for (const result of results) {
     if (!result || !Array.isArray(result.players) || !Array.isArray(result.teams) || !Array.isArray(result.ranks) || !Array.isArray(result.scores)
       || result.players.length !== result.teams.length || result.players.length !== result.ranks.length || result.players.length !== result.scores.length) throw new TypeError("结算字段必须与本局选手等长。");
-    const localTeamIds = [...new Set(result.teams)];
+    const localTeamIds = [...new Set(result.teams)].sort((a, b) => a - b);
     const globalTeamIds = localTeamIds.map(local => {
       const seat = result.teams.indexOf(local);
       return Math.floor(result.players[seat] / teamSize);
     });
-    const seats = orderedTeams(result, globalTeamIds, result.seed);
-    const rankCounts = new Map();
-    for (const row of seats) rankCounts.set(row.rank, (rankCounts.get(row.rank) || 0) + 1);
+    const seats = orderedTeams(result, globalTeamIds, result.seed, rules.placementPoints);
     for (const row of seats) {
       const team = teams[row.globalTeam];
-      if (!team || !Number.isInteger(row.rank) || row.rank < 1 || !Number.isFinite(row.score)) throw new TypeError("结算队伍、名次或战果分无效。");
-      team.played++;
-      team.score += row.score;
+      if (!team || !Number.isInteger(row.rank) || row.rank < 1 || !Number.isFinite(row.kills)) throw new TypeError("结算队伍、名次或战果分无效。");
+      addTeamResult(team, row, result, rules.format === "melee" || rules.format === "pairs");
       if (rules.series === "cup") {
         if (result.round > team.cupRound) {
           team.cupRound = result.round;
           // 与实际晋级复用同一顺序，平局的决赛也只有一位冠军。
           team.cupRank = seats.indexOf(row) + 1;
         }
-      }
-      if (seats.length === 2) {
-        if (result.winnerTeam === null || rankCounts.get(row.rank) === 2) { team.draws++; team.points++; }
-        else if (result.winnerTeam === row.localTeam) { team.wins++; team.points += 3; }
-        else team.losses++;
-      } else if (rules.format === "melee" || rules.format === "pairs") {
-        const defeated = seats.filter(other => other.rank > row.rank).length;
-        team.points += defeated;
-        if (rankCounts.get(row.rank) > 1) team.draws++;
-        else if (defeated === seats.length - 1) team.wins++;
-        else team.losses++;
-      } else {
-        if (rankCounts.get(row.rank) > 1) { team.draws++; team.points++; }
-        else if (row.rank === 1) { team.wins++; team.points += 3; }
-        else team.losses++;
       }
     }
   }

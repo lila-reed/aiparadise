@@ -1,7 +1,8 @@
 import { AGENT_LAB_API as API } from '../../../common/agent_lab_protocol.js';
 
 export const ROOT = API.root + '/' + API.ra2Matches;
-export const TEAM_COLORS = ['#b44132', '#2a668e', '#187962', '#94632a', '#76509a', '#326b77', '#90486c', '#555d3b'];
+export const TEAM_COLORS = ['#b44132', '#2a668e', '#187962', '#94632a', '#76509a', '#326b77', '#90486c', '#555d3b',
+  '#955d21', '#4b5992', '#33704a', '#824e65'];
 export const RUN_STATUS = { running: '编程中', queued: '排队中', completed: '已交卷', interrupted: '已中断', failed: '未交卷' };
 export const element = id => document.getElementById(id);
 

@@ -1,6 +1,7 @@
 import { AGENT_EVENT as EVENT, AGENT_LAB_API as API } from '../../../common/agent_lab_protocol.js';
 import { RA2_COUNTRIES, RA2_REPLAY_EXTENSION } from '../../../common/games/ra2/ra2_protocol.js';
 import { RA2_FORMATS, RA2_SERIES } from '../../../common/games/ra2/ra2_tournament.js';
+import { teamPlacements } from '../../../common/games/ra2/ra2_melee.js';
 import { button, choose, clock, dateTime, element, node, readRunReview, request, ROOT, RUN_STATUS, table, teamBadge } from './ra2_ui.js';
 import { playRecording } from './ra2_game.js';
 import { scoreboard } from './ra2_scoreboard.js';
@@ -39,7 +40,12 @@ function replayLinks(path, names) {
   return links;
 }
 
-/** 训练固定使用强力对手，手动模拟的战报则带有双方昵称。 */
+/** 训练候选固定在首席，其余陪练按局内队号标记。 */
+function practiceNames(roster, name) {
+  return roster.map((seat, i) => i === 0 ? name : roster.length === 2 ? '强力 Bot' :
+    (seat.team === roster[0].team ? '搭档' : '对手') + ' · 强力 Bot ' + (i + 1));
+}
+
 export function openLabReview(run, replay) {
   return openReview(() => readRunReview(run, replay));
 }
@@ -53,7 +59,7 @@ async function openReview(read, names) {
   try {
     const report = await read();
     if (token !== reviewRevision) return;
-    names ??= report.players?.map(p => p.nickname) ?? ['参赛 Bot', '强力 Bot'];
+    names ??= report.players?.map(p => p.nickname) ?? practiceNames(report.summary.roster, '参赛 Bot');
     element('review-title').textContent = report.summary.title + ' · ' + reason(report.summary);
     renderRa2Review(host, names, report);
   } catch (error) { if (token === reviewRevision) host.textContent = error.message; }
@@ -96,18 +102,23 @@ export function inspectPlayer(match, player, initialTab) {
         if (event.type !== EVENT.benchmark || !event.matches?.length) return;
         const matches = event.matches;
         for (const g of matches) {
-          const winnerTeam = g.result === '胜' ? 1 : g.result === '负' ? 2 : null;
-          if (g.stats?.length === 2) practice.push({ ...g, winnerTeam, players: [0, -1],
-            teams: [1, 2], ranks: [winnerTeam === 2 ? 2 : 1, winnerTeam === 1 ? 2 : 1] });
+          if (g.teams && g.ranks && g.stats?.length === g.teams.length) {
+            practice.push({ ...g, players: g.teams.map((_, i) => i === 0 ? 0 : -1) });
+          } else if (g.stats?.length === 2) {
+            const winnerTeam = g.result === '胜' ? 1 : g.result === '负' ? 2 : null;
+            practice.push({ ...g, winnerTeam, players: [0, -1], teams: [1, 2],
+              ranks: [winnerTeam === 2 ? 2 : 1, winnerTeam === 1 ? 2 : 1] });
+          }
         }
         const count = label => matches.filter(g => g.result === label).length;
         const totals = count('胜') + ' 胜 ' + count('平') + ' 平 ' + count('负') + ' 负';
         add(node('h3', '', '第 ' + (++batches) + ' 批 · 对强力 Bot · ' + totals));
         for (const game of matches) {
           const card = node('div', 'game');
-          card.append(node('strong', '', game.result + ' · ' + game.map + ' · ' + game.tick + ' 帧'),
+          const place = game.teamRank ? ' · 第 ' + game.teamRank + ' / ' + new Set(game.teams).size + ' 名 · ' + game.points + ' 分' : '';
+          card.append(node('strong', '', game.result + place + ' · ' + game.map + ' · ' + game.tick + ' 帧'),
             node('p', 'minor', assignment(game.roster[0]) + ' · ' + reason(game)),
-            replayLinks(path + '/' + API.tests + '/' + game.replayId, [player.name, '强力 Bot']));
+            replayLinks(path + '/' + API.tests + '/' + game.replayId, practiceNames(game.roster, player.name)));
           if (game.stage || game.mods?.length) card.append(node('p', 'minor',
             [game.stage && '第 ' + (game.stageIndex + 1) + ' 阶段 · ' + game.stage, game.mods?.map(modName).join('、') || '原版'].filter(Boolean).join(' · ')));
           if (game.stats?.length) {
@@ -157,6 +168,39 @@ export function inspectPlayer(match, player, initialTab) {
   void load(initialTab);
 }
 
+/** 每支队伍每轮至多一场混战，尚未出场不记作零分。 */
+function placementHistory(rows, label) {
+  const rounds = Math.max(0, ...rows.flatMap(row => (row.placements ?? []).map(p => p.round)));
+  if (rounds < 2) return null;
+  const details = node('details', 'placement-rounds');
+  const wrap = node('div', 'scroll');
+  const columns = Array.from({ length: rounds }, (_, i) => '第 ' + (i + 1) + ' 轮');
+  wrap.append(table(['排名', '参赛者', '总分', ...columns], rows.map(row => {
+    const matches = new Map(row.placements?.map(p => [p.round, p]));
+    return [row.rank, label(row), row.points, ...columns.map((_, i) => {
+      const item = matches.get(i + 1);
+      return item ? '第 ' + item.rank + ' 名 · ' + item.points + ' 分' : '—';
+    })];
+  })));
+  details.append(node('summary', '', '逐轮名次与得分'), wrap);
+  return details;
+}
+
+/** 单局名次关联报名席，局内队号在下一轮可能已经换队。 */
+function placementLine(game, name, scale, showPoints) {
+  const line = node('div', 'placement-line');
+  const placed = [...teamPlacements(game, scale).values()].sort((a, b) => a.rank - b.rank);
+  for (const row of placed) {
+    const names = game.players.filter((_, i) => game.teams[i] === row.team).map(name);
+    const tied = placed.some(other => other !== row && other.rank === row.rank);
+    const item = node('span');
+    item.append(node('b', '', (tied ? '并列 ' : '') + '#' + row.rank), document.createTextNode(names.join(' / ')));
+    if (showPoints) item.append(node('strong', '', '+' + row.points + ' 分'));
+    line.append(item);
+  }
+  return line;
+}
+
 /** 当前赛程使用局内队号，报名顺序由 fixture.players 还原。 */
 export function renderSeries(match, simulation, later) {
   element('results').hidden = !simulation?.summary;
@@ -187,9 +231,10 @@ export function renderSeries(match, simulation, later) {
   const details = element('phase-detail');
   details.replaceChildren();
   const active = stages?.[selected ?? (stages.length - 1)];
+  const config = rules.stages?.[selected ?? active?.stageIndex] ?? rules;
   if (stages) {
-    const config = rules.stages[selected ?? active.stageIndex];
-    const text = [config.name, SYSTEMS[config.system], config.teamSize + ' 人一队', config.melee ? '混战' : '两队对阵',
+    const text = [config.name, config.name !== SYSTEMS[config.system] && SYSTEMS[config.system], config.teamSize + ' 人一队',
+      config.teamsPerGame ? '每局 ' + config.teamsPerGame + ' 队' : config.melee ? '混战' : '两队对阵',
       config.mods.map(modName).join('、') || '原版', config.maps.length + ' 张地图',
       config.advance ? '晋级 ' + config.advance + ' 人' : '', !active ? '尚未开始' : active.complete ? '已结束' : '进行中'].filter(Boolean);
     details.append(node('p', 'hint', (selected == null ? '排名取自 ' : '') + text.join(' · ')));
@@ -205,22 +250,29 @@ export function renderSeries(match, simulation, later) {
       details.append(node('p', 'minor', '沿用赛前交卷与训练记录'), participants);
     }
   } else if (rules.mods?.length) details.append(node('p', 'hint', rules.mods.map(modName).join('、')));
-  const rows = standings.filter((s, i, list) => list.findIndex(other => s.team === other.team) === i);
-  const grid = table(['名次', '参赛者', '胜', '平', '负', '击杀', '积分'], rows.map(row => {
-    const team = standings.filter(s => s.team === row.team).map(s => name(s.player)).join(' / ');
-    return [row.rank, team, row.wins, row.draws, row.losses, row.score, rules.series === 'cup' ? '—' : row.points];
-  }));
+  const melee = stages ? config.melee && !['single', 'double'].includes(config.system)
+    : ['melee', 'pairs'].includes(rules.format) && rules.series === 'league';
+  if (melee) details.append(node('p', 'hint', (config.placementPoints
+    ? '各名次积分从高到低为 ' + config.placementPoints.join(' / ') + '，并列取所占名次最低分。'
+    : '每领先一队得 1 分。') + '同分依次比胜场、击杀。'));
+  const rows = stages ? active?.rows ?? [] : standings.filter((s, i, list) => list.findIndex(other => s.team === other.team) === i);
+  const label = row => (row.groupRank ? row.group + ' 组 · ' : '') +
+    (row.players ?? standings.filter(s => s.team === row.team).map(s => s.player)).map(name).join(' / ');
+  const byes = rows.some(r => r.byes);
+  const grid = table(['名次', '参赛者', '积分', '局数', '胜 / 平 / 负', '击杀', ...(byes ? ['轮空'] : []), ...(active ? ['晋级'] : [])],
+    rows.map(row => {
+      const status = !active || !active.complete ? '待定' : active.stageIndex === rules.stages.length - 1
+        ? row.rank === 1 ? '冠军' : '—' : row.qualified ? '晋级' : '淘汰';
+      return [row.rank, label(row), rules.series === 'cup' ? '—' : row.points, row.played, [row.wins, row.draws, row.losses].join(' / '),
+        row.score, ...(byes ? [row.byes] : []), ...(active ? [status] : [])];
+    }));
   grid.tHead.rows[0].cells[1].className = 'names';
   for (const [i, row] of Array.from(grid.tBodies[0].rows).entries()) {
     row.cells[1].className = 'names';
     if (rows[i].rank === 1) row.className = 'leader';
   }
-  const phaseGrid = active && table(['名次', '参赛者', '胜 / 平 / 负', '积分', '轮空', '晋级'],
-    active.rows.map(row => [row.rank, (row.groupRank ? row.group + ' 组 · ' : '') + row.players.map(name).join(' / '),
-      [row.wins, row.draws, row.losses].join(' / '), row.points, row.byes,
-      active.stageIndex === rules.stages.length - 1 ? active.complete && row.rank === 1 ? '冠军' : '—' :
-        active.complete ? row.qualified ? '晋级' : '淘汰' : '待定']));
-  element('standings').replaceChildren(...(stages ? phaseGrid ? [phaseGrid] : [] : [grid]));
+  const history = melee && placementHistory(rows, label);
+  element('standings').replaceChildren(...(rows.length ? [grid] : []), ...(history ? [history] : []));
   element('totals').replaceChildren(scoreboard(selected !== undefined ? '阶段统计' : simulation.incomplete ? '累计统计' : '全届最终统计',
     visible, match.players.map(p => p.name), request, game => '/' + match.id + '/' + API.replays + '/' + simulation.id + '/' + game.replayId,
     id => selected === undefined || visible.some(g => g.players.includes(id))));
@@ -230,9 +282,14 @@ export function renderSeries(match, simulation, later) {
     const winners = game.players.filter((_, i) => game.teams[i] === game.winnerTeam).map(name);
     const part = { upper: '胜者组', lower: '败者组', final: '决赛', reset: '决胜局' }[game.bracket];
     head.append(node('strong', '', [(game.index + 1), game.stage, game.group && game.group + ' 组', part,
-      stages && '第 ' + game.round + ' 轮', game.title].filter(Boolean).join(' · ')),
+      stages && '第 ' + game.round + ' 轮', game.table && '第 ' + game.table + ' 场', game.title].filter(Boolean).join(' · ')),
       node('strong', 'ok', winners.length ? winners.join(' / ') + ' 胜' : '平局'));
     card.append(head, node('p', 'minor', game.map + ' · ' + reason(game) + ' · ' + game.tick + ' 帧 · 种子 ' + game.seed));
+    if (new Set(game.teams).size > 2) {
+      const phase = rules.stages?.[game.stageIndex];
+      card.append(placementLine(game, name, phase?.placementPoints ?? rules.placementPoints,
+        phase ? !['single', 'double'].includes(phase.system) : rules.series !== 'cup'));
+    }
     const report = node('details');
     report.append(node('summary', '', '查看阵容与战损'));
     const wrap = node('div', 'scroll');

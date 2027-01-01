@@ -14,7 +14,8 @@ test("形式、系列、人数和规则边界正确校验", () => {
   assert.deepEqual(Object.keys(RA2_SERIES), ["single", "league", "cup", "stages"]);
   for (const [format, count] of [["duel", 2], ["melee", 8], ["pairs", 8], ["team2", 4], ["team3", 6], ["team4", 8]]) assert.equal(ra2RosterError(base(format), count), null);
   assert.match(ra2RosterError(base("team2"), 6), /需要4名/);
-  assert.match(ra2RosterError(base("pairs", "league"), 6), /首局都需要8名/);
+  assert.equal(ra2RosterError(base("pairs", "league"), 6), null);
+  assert.match(ra2RosterError(base("pairs", "league"), 7), /6 或 8/);
   assert.equal(ra2RosterError(base("team2", "league", 2), 8), null);
   assert.equal(ra2RosterError(base("melee", "league", 5), 7), null);
   assert.match(ra2RosterError(base("melee", "league", 1), 4), /2至5轮/);

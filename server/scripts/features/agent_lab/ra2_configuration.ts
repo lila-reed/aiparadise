@@ -6,6 +6,8 @@ import {
   RA2_COUNTRIES, RA2_GAME, RA2_MAX_SEATS, RA2_OPPONENTS, RA2_RANDOM_POSITION, RA2_TOOLS,
 } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
 import { RA2_FORMATS, RA2_SERIES, ra2RosterError } from '../../../resources/scripts/common/games/ra2/ra2_tournament.js';
+import { STAGE_SYSTEMS, stageCapacity } from '../../../resources/scripts/common/games/ra2/ra2_stages.js';
+import { MAX_PLACEMENT_POINTS } from '../../../resources/scripts/common/games/ra2/ra2_melee.js';
 
 const keys = <T extends object>(value: T) => Object.keys(value) as (keyof T & string)[];
 const SEED = z.int().min(0).max(MAX_MATCH_SEED);
@@ -13,13 +15,15 @@ const MAP = z.string().regex(/^[a-zA-Z0-9_:.-]{1,160}$/);
 const MAP_POOL = z.array(MAP).min(1).max(512).refine(value => new Set(value).size === value.length);
 export const RA2_MODS = z.array(z.string().regex(/^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$/).max(96))
   .max(64).refine(value => new Set(value).size === value.length);
+const PLACEMENT_POINTS = z.array(z.int().min(0).max(MAX_PLACEMENT_POINTS)).min(3).max(RA2_MAX_SEATS);
 const STAGE = z.strictObject({
   name: z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u),
-  system: z.enum(['league', 'groups', 'swiss', 'single', 'double']),
-  teamSize: z.literal([1, 2, 3, 4]), melee: z.boolean().default(false),
+  system: z.enum(keys(STAGE_SYSTEMS)),
+  teamSize: z.literal([1, 2, 3, 4]), melee: z.boolean().optional(),
+  teamsPerGame: z.int().min(3).max(RA2_MAX_SEATS).optional(), placementPoints: PLACEMENT_POINTS.optional(),
   rounds: z.int().min(1).max(12).default(1), groups: z.int().min(1).max(6).default(1),
   advance: z.int().min(0).max(MAX_REPLAY_PLAYERS).default(0), maps: MAP_POOL, mods: RA2_MODS.default([]),
-});
+}).transform(stage => ({ ...stage, melee: stage.melee ?? stage.system === 'ranking' }));
 const SLOT = z.strictObject({
   country: z.enum(keys(RA2_COUNTRIES)), position: z.int().min(RA2_RANDOM_POSITION).lt(RA2_MAX_SEATS),
 });
@@ -29,6 +33,7 @@ export const RA2_REVIEW_KIND_LIMIT = 64;
 export const RA2_RULE_SCHEMA = z.strictObject({
   format: z.enum(keys(RA2_FORMATS)), series: z.enum(keys(RA2_SERIES)), rounds: z.int().min(1).max(5),
   maps: MAP_POOL, mods: RA2_MODS.optional(), stages: z.array(STAGE).min(1).max(12).optional(),
+  placementPoints: PLACEMENT_POINTS.optional(),
   slots: z.array(SLOT).max(MAX_REPLAY_PLAYERS).default([]),
 }).refine(r => (r.series === 'stages') === Boolean(r.stages), '请选择完整的多阶段赛程');
 export const RA2_REMATCH_SCHEMA = z.strictObject({
@@ -78,8 +83,8 @@ export function ra2MapError(rules: Ra2Rules, maps: Ra2Map[], mods: Ra2Mod[] = []
   let count = rules.slots.length;
   for (const stage of rules.stages ?? [undefined]) {
     const selected = stage ? stage.mods : rules.mods ?? [];
-    const needed = stage ? stage.melee ? Math.ceil(count / (stage.system === 'groups' ? stage.groups : 1) / stage.teamSize)
-      * stage.teamSize : stage.teamSize * 2 : rules.format === 'melee' ? count : RA2_FORMATS[rules.format].maxPlayers;
+    const needed = stage ? stageCapacity(stage, count)
+      : rules.format === 'melee' || rules.format === 'pairs' ? count : RA2_FORMATS[rules.format].maxPlayers;
     for (const id of selected) {
       if (!mods.some(m => m.id === id)) return '对战服务没有可用的 MOD ' + id;
     }
@@ -99,26 +104,43 @@ export function ra2MapError(rules: Ra2Rules, maps: Ra2Map[], mods: Ra2Mod[] = []
 
 /** 每席只获得公开的本场规则，不附带其他选手的输入、对话或代码。 */
 export function ra2CompetitionPrompt(raw: object, count: number, index: number, ticks: number) {
-  const { format, series, rounds, maps, slots, stages, mods } = ra2RulesFor(raw, count);
+  const { format, series, rounds, maps, slots, stages, mods, placementPoints } = ra2RulesFor(raw, count);
   const { country, position } = slots[index];
   const group = RA2_FORMATS[format];
   const pool = (ids: string[]) => ids.length <= 12 ? ids.join('、') : ids.slice(0, 12).join('、') + '等 ' + ids.length + ' 张';
   const extra = stages ? stages.flatMap(stage => stage.mods) : mods ?? [];
   const modInfo = extra.length ? '按实际可用的 v.available、价格和队列决策。MOD 可能改变基础版单位和科技。' +
     (extra.includes('ww:yr') ? '尤里复仇中还可能出现 yuricountry，尤里阵营可从 yapowr、yabrck、yarefn、yaweap 等可用项目开始。' : '') : '';
+  const isMelee = stages ? stages.some(s => s.melee) : ['melee', 'pairs'].includes(format);
+  const scoring = (points?: number[]) => points
+    ? '各名次依次得 ' + points.join('/') + ' 分，并列取所占名次最低分' : '每领先一队得 1 分';
+  const seat = '你是第 ' + (index + 1) + ' 席，' + RA2_COUNTRIES[country] + '，' +
+    (position < 0 ? '随机出生位' : '出生位 ' + (position + 1)) + '。';
+  let entrants = count;
   const overview = stages ? [
-    '按以下阶段比赛，使用同一份交卷。你是第 ' + (index + 1) + ' 席，' + RA2_COUNTRIES[country] + '，每局最多 ' + ticks + ' 帧。',
-    ...stages.map((s, i) => '阶段 ' + (i + 1) + '，' + s.system + '，每队 ' + s.teamSize + ' 人，' +
-      (s.melee ? '混战' : '两队对战') + '，地图 ' + pool(s.maps) + '，MOD ' + (s.mods.join('、') || '原版')),
+    '按以下阶段比赛，使用同一份交卷。' + seat + '每局最多 ' + ticks + ' 帧。',
+    ...stages.map((s, i) => {
+      const teams = stageCapacity(s, entrants) / s.teamSize;
+      const elimination = s.system === 'single' || s.system === 'double';
+      const mode = !s.melee ? '两队对战' : '最多 ' + teams + ' 队混战，' +
+        (elimination ? '同组前半数晋级，奇数向上取整' : scoring(s.placementPoints));
+      entrants = s.advance || entrants;
+      return '阶段 ' + (i + 1) + '，' + STAGE_SYSTEMS[s.system] + (elimination ? '' : ' ' + s.rounds + ' 轮') +
+        '，每队 ' + s.teamSize + ' 人，' + mode + (s.advance ? '，晋级 ' + s.advance + ' 人' : '') +
+        '，地图 ' + pool(s.maps) + '，MOD ' + (s.mods.join('、') || '原版');
+    }),
   ] : [
     '本场为红色警戒 2 ' + group.name + ' · ' + RA2_SERIES[series] + '。报名 ' + count + ' 席，' +
       (series === 'cup' ? '逐轮淘汰至决赛' : rounds + ' 轮') + '，每局最多 ' + ticks + ' 帧。',
-    '每队 ' + group.teamSize + ' 席。你是第 ' + (index + 1) + ' 席，' + RA2_COUNTRIES[country] + '，' +
-      (position < 0 ? '随机出生位' : '出生位 ' + (position + 1)) + '。地图池 ' + pool(maps) + '。',
+    '每队 ' + group.teamSize + ' 席。' + seat + '地图池 ' + pool(maps) + '。',
+    ...(isMelee ? [series === 'cup' ? '混战前半数晋级，奇数向上取整。' : scoring(placementPoints)] : []),
     '附加 MOD ' + (mods?.join('、') || '无'),
   ];
   return [...overview, modInfo,
-    '实际参战和队伍编号以每局 v.player、v.team、v.starts 为准。测试是对强力 Bot 的独立单挑。',
+    '实际参战和队伍编号以每局 v.player、v.team、v.starts 为准。',
+    isMelee ? '混战按整队最后一员的出局顺序排名，同队共享积分。同分比胜场、击杀。敌人可来自多队，按当前局面选择目标，避免误攻搭档。' +
+      '混战阶段的 test_bot 按该阶段最大阵容训练，你是 1 号，其余各席含搭档均为强力 Bot。对照报告含队伍、名次和得分。非混战阶段训练仍是单挑。'
+      : '测试是对强力 Bot 的独立单挑。',
     '首次通过后提交保底，再选一局用 read_ra2_replay 复盘并迭代。训练打平或战败仍能通过运行测试，需凭战绩和战场表现选择提交。保留最后两步给提交和确认交卷。',
   ].join('\n');
 }
@@ -136,7 +158,7 @@ export function registerRa2Agent(catalog: GameCatalog) {
     query: { type: 'string', minLength: 1, maxLength: 120 },
   }, ['query']);
   catalog.tools[RA2_TOOLS.review] = readTool(RA2_TOOLS.review,
-    '读取本任务 test_bot 返回的 replayId。overview 看经济和存量，events 看生产、战损、拒单等，commands 看双方输入。positions 看不早于 fromTick 的首个采样帧内单位坐标和生命值。按 player 筛选（0 全部、1 自己、2 对手）。kind 填 * 表示全部，events 和 commands 支持 availableKinds 列出的类型，如 unit:destroyed、order:attack。fromTick、offset 从 0 起，用 nextOffset 翻页。', {
+    '读取本任务 test_bot 返回的 replayId。overview 看经济和存量，events 看生产、战损、拒单等，commands 看各席输入。positions 看不早于 fromTick 的首个采样帧内单位坐标和生命值。按 player 筛选（0 全部、1 自己、2 至 8 看实际席号，同队为搭档）。kind 填 * 表示全部，events 和 commands 支持 availableKinds 列出的类型，如 unit:destroyed、order:attack。fromTick、offset 从 0 起，用 nextOffset 翻页。', {
       replayId: { type: 'string' }, section: { type: 'string', enum: RA2_REVIEW_SECTIONS },
       player: { type: 'integer', minimum: 0, maximum: RA2_MAX_SEATS }, kind: { type: 'string', maxLength: RA2_REVIEW_KIND_LIMIT },
       fromTick: { type: 'integer', minimum: 0 }, offset: { type: 'integer', minimum: 0 },
