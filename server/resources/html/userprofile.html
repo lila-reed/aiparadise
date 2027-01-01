@@ -86,13 +86,36 @@
       <section id="models" role="tabpanel" aria-labelledby="models-tab" hidden>
         <section id="model-routes" hidden>
           <h2>模型连接</h2>
-          <p class="model-help">从上到下尝试，自动跳过不支持的接口。Codex 订阅仅通过 Codex SDK 调用。未登录的订阅不可新增，登录后刷新页面即可。模型填 default 时由 Codex 自动选择。</p>
+          <p class="model-help">按顺序尝试可用连接。Codex 订阅仅通过 Codex SDK 调用，可填 default。SuperGrok 支持聊天和两种 SDK，请填写 Grok 模型名。</p>
+          <p class="model-help">只用 xAI 订阅额度时，请仅绑定 SuperGrok。排在它前面的 API Key 会优先使用，排在它后面的 API Key 会跳过。</p>
           <ol class="connection-list" id="route-list"></ol>
           <form id="route-form" class="user-profile-editor">
             <label for="route-provider">服务商</label>
             <select id="route-provider" required></select>
+            <div id="route-key-field" hidden>
+              <label for="route-key">查询和测试用密钥</label>
+              <select id="route-key"></select>
+              <small>仅影响本页查询和测试。实际调用仍按密钥添加顺序尝试。</small>
+            </div>
+            <div id="route-actions"></div>
+            <small id="route-query-status" role="status"></small>
+            <div id="route-choices" hidden>
+              <label for="route-choice">快速选择</label>
+              <input type="search" id="route-filter" placeholder="搜索模型名" aria-label="搜索模型名" autocomplete="off" hidden>
+              <select id="route-choice"></select>
+              <div id="route-pages" hidden>
+                <button type="button" id="route-prev">上一页</button>
+                <small id="route-page" role="status"></small>
+                <button type="button" id="route-next">下一页</button>
+              </div>
+            </div>
             <label for="route-model">模型名</label>
-            <input id="route-model" required maxlength="200" spellcheck="false">
+            <input id="route-model" required maxlength="200" spellcheck="false" placeholder="手动输入或查询后选择">
+            <div id="route-test">
+              <button id="route-probe" type="button" class="user-action-button">测试连接</button>
+              <small>发送一次短请求，可能消耗余额或订阅额度。</small>
+            </div>
+            <small id="route-probe-result" role="status"></small>
             <button type="submit">添加模型</button>
           </form>
           <p id="route-message" role="status">添加、移除和调整顺序后自动保存。</p>

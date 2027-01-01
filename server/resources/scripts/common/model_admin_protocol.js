@@ -1,6 +1,7 @@
 /** 后台连接管理资源。 */
 export const MODEL_ADMIN = Object.freeze({
   root: '/api/manager/models', keys: 'keys', users: 'users', devices: 'devices', subscriptions: 'subscriptions',
+  superGrok: 'supergrok', balance: 'balance', modelList: 'model-list',
   speech: 'speech', speechUsers: 'speech-users', speechVoices: 'speech-voices', speechPreview: 'speech-preview', asr: 'asr',
   voiceDesign: 'voice-design', voiceClone: 'voice-clone',
 });

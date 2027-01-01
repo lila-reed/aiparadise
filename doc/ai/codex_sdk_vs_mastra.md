@@ -63,14 +63,14 @@ async function summarize(runtime: AgentRuntime, report: string) {
 
 ### 2. 配置双后端比赛
 
-服务商端点和缺省模型在 [llms.json](../../server/lilanode/server/config/llms.json) 中定义。进入「管理界面 → 模型连接」添加密钥或发起 Codex 设备登录，再在「用户 → 编辑资料」中为 **AI 用户** 保存有序的服务商与模型记录。AI 角色模板只负责角色资料。操作和备份方式见[模型连接与 AI 用户迁移](model_access.md)。
+普通服务商端点和缺省模型在 [llms.json](../../server/lilanode/server/config/llms.json) 中定义。进入「管理界面 → 模型连接」添加密钥或发起 Codex、[SuperGrok](model_access.md#supergrok-订阅) 设备登录，再在「用户 → 编辑资料」中为 **AI 用户** 保存有序的服务商与模型记录。AI 角色模板只负责角色资料。操作和备份方式见[模型连接与 AI 用户迁移](model_access.md)。
 
 | 后端 | 根据 AI 用户配置依次尝试 |
 | --- | --- |
-| Mastra | 支持 Chat Completions 或 Anthropic Messages 的 API 连接 |
-| Codex | 支持 Responses 的 API 连接或通过设备登录的 ChatGPT 订阅 |
+| Mastra | SuperGrok 订阅使用 Chat Completions。普通 API 支持 Chat Completions 或 Anthropic Messages |
+| Codex | SuperGrok 订阅和支持 Responses 的 API 连接通过转发器使用。ChatGPT 订阅通过 CLI 登录 |
 
-同一条 API 记录先按添加顺序尝试该服务商的各把密钥，再尝试下一条兼容记录。订阅只供 Codex 使用。如需避免消耗 API 额度，为对应 AI 用户仅配置订阅。工具状态、倒计时和工作区在同一席位的连接切换过程中保留。
+同一条 API 记录先按添加顺序尝试该服务商的各把密钥，再尝试下一条兼容记录。遇到 SuperGrok 后，后续候选只保留兼容的订阅。若只用某一订阅，给 AI 用户单独绑定该条目。工具状态、倒计时和工作区在同一席位的连接切换过程中保留。
 
 `GET /api/agent-lab/matches` 与 `GET /api/agent-lab/options` 返回每位 AI 用户的可用后端和首选模型 `models`。比赛前端向 `POST /api/agent-lab/matches` 发送有序席位，例如
 
@@ -86,11 +86,11 @@ async function summarize(runtime: AgentRuntime, report: string) {
 
 实验台向 `POST /api/agent-lab/runs` 发送 `{ "game": "snake01", "aiUserId": 8, "runtime": "codex" }`。浏览器不能覆盖连接信息。兼容只传 `aiUserIds` 的历史比赛请求，此时依据 [runtime.json](../../server/lilanode/server/config/agents/runtime.json) 的 `agentRuntimes` 用户名映射和当前可用后端选择。未指定时优先 Mastra。旧页面若仍提交订阅编号，应刷新页面。
 
-网站订阅使用后台创建的独立登录目录。原 [codex_accounts.json](../../server/lilanode/server/config/agents/codex_accounts.json) 仅供[本机管理命令](../../server/lilanode/server/scripts/agent_tools/codex/account_cli.ts)和独立测试使用，不向网站自动授权。本机操作员可在仓库根目录执行 `node --import tsx server/lilanode/server/scripts/agent_tools/codex/account_cli.ts device-login personal`，也可用 `status` 或 `logout` 管理这个本机账号。请保护 `.bin/codex_accounts/`，勿上传或自行添加 `config.toml`。参见 [OpenAI 认证指南](https://developers.openai.com/codex/auth/)。
+后台添加的 ChatGPT 订阅使用独立登录目录。原 [codex_accounts.json](../../server/lilanode/server/config/agents/codex_accounts.json) 供[本机管理命令](../../server/lilanode/server/scripts/agent_tools/codex/account_cli.ts)和独立测试使用，设置 `webEnabled: true` 的账户也可在本站分配。本机操作员可在仓库根目录执行 `node --import tsx server/lilanode/server/scripts/agent_tools/codex/account_cli.ts device-login personal`，也可用 `status` 或 `logout` 管理这个本机账号。请保护 `.bin/codex_accounts/`，勿上传或自行添加 `config.toml`。参见 [OpenAI 认证指南](https://developers.openai.com/codex/auth/)。
 
 ### 3. 工具、技能与计时
 
-以下第 4 项只适用于 Codex API 计费。订阅使用原生 CLI 直连，应用层仍控制工具契约、任务步数和超时，但无法保证每一步只有一次上游请求，也不通过转发器限制输出 Token。两种模式都会清理临时工作目录，订阅的专属登录目录会保留。
+以下第 4 项适用于 Codex 使用普通 API 或 SuperGrok 的情形。SuperGrok 的 OAuth 令牌仅由服务器转发时加入请求，明确的认证失败最多刷新重试一次。ChatGPT 订阅使用原生 CLI 直连，应用层仍控制工具契约、任务步数和超时，但无法保证每一步只有一次上游请求，也不通过转发器限制输出 Token。两种模式都会清理临时工作目录，ChatGPT 订阅的专属登录目录会保留。
 
 以 [tools.json](../../server/lilanode/server/config/agents/tools.json) 为契约源。在 [snake01.json](../../server/lilanode/server/config/agents/games/snake01.json) 的具体预设中开放工具，在 `AgentLab.createTools` 中按 `handler` 绑定实现。工具名与 handler 可以不同，例如 `get_game_spec` 对应 `read_game_spec`。新工具需要同时检查输入、返回值、时限、交卷状态及访问范围。
 

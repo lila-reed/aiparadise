@@ -8,7 +8,7 @@
 
 ## AI 与 Agent
 
-- [模型连接、账号与密钥管理](ai/model_access.md) · [AI 用户默认语音](ai/model_access.md#默认语音) · [千问语音识别](ai/model_access.md#千问语音识别)
+- [模型连接、账号与密钥管理](ai/model_access.md) · [查询可用模型](ai/model_access.md#查询可用模型) · [余额与订阅额度](ai/model_access.md#余额与订阅额度) · [SuperGrok 订阅](ai/model_access.md#supergrok-订阅) · [AI 用户默认语音](ai/model_access.md#默认语音) · [千问语音识别](ai/model_access.md#千问语音识别)
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
 - [Agent 运行时计划](ai/agent_runtime_plan.md) · [Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
 - [编程实验台与比赛](ai/agent-draft/README.md) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)

@@ -423,8 +423,11 @@ class AgentLab {
       const subscriptionRuntimes: SeatRuntime[] = [];
       for (const backend of Object.values(AGENT_RUNTIME)) {
         const candidate = this.agents.candidates(user.id, backend)[0];
-        if (candidate?.subscription) subscriptionRuntimes.push(backend);
-        if (candidate) models[backend] = candidate.subscription ? 'Codex 订阅 · ' + candidate.model : candidate.model;
+        if (!candidate) continue;
+        const label = candidate.subscription ? 'Codex 订阅 · '
+          : candidate.provider.startsWith(LLM_CONSTANTS.subscriptionPrefix.superGrok) ? 'SuperGrok 订阅 · ' : '';
+        if (label) subscriptionRuntimes.push(backend);
+        models[backend] = label + candidate.model;
       }
       const runtime = this.preferredRuntime(user, models);
       const model = models[runtime];
@@ -815,7 +818,8 @@ class AgentLab {
           const run = this.sqlite.agentRuns.findAgentRun(input.id, owner, id);
           return {
             ...profile, runtime: input.runtime ?? 'mastra', model: run?.model.slice(run.model.indexOf(MODEL_ID_SEPARATOR) + 1) ?? input.model.name,
-            subscription: run?.model.startsWith('codex:') ?? Boolean(input.codexAccount),
+            subscription: run ? Object.values(LLM_CONSTANTS.subscriptionPrefix).some(prefix => run.model.startsWith(prefix))
+              : Boolean(input.codexAccount) || input.model.provider.startsWith(LLM_CONSTANTS.subscriptionPrefix.superGrok),
             runId: input.id, status: run?.status ?? AGENT_RUN_STATUS.interrupted, error: run?.error,
             countdown: this.readCountdown(input, run),
           };

@@ -89,7 +89,7 @@ export function bindSearchAdmin() {
     const body = { entryId: entry.id, provider: entry.settings.provider };
     if (body.provider === 'codex') {
       const { providers } = await managerRequest(MODEL_ADMIN.root);
-      const account = providers.find(item => item.subscription && item.available);
+      const account = providers.find(item => item.subscription && item.id.startsWith('codex:') && item.available);
       if (!account) throw new Error('请先在「模型连接」中登录 Codex 订阅。');
       body.accountId = account.id.slice('codex:'.length);
       body.model = account.defaultModel;

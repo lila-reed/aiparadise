@@ -27,10 +27,10 @@
       </section>
       <section id="models-panel" class="manager-panel" hidden>
         <h2>模型连接</h2>
-        <p class="model-help">所有管理员共同维护。添加连接后，请到「用户 → 编辑资料」为 AI 用户指定模型和尝试顺序。</p>
+        <p class="model-help">点击「查询模型」可搜索、复制模型名或填入测试框。请到「用户 → 编辑资料」为 AI 用户指定模型和尝试顺序。查询不会调用模型，「测试连接」会发起一次短请求。</p>
         <article class="connection-card">
           <h3>服务商 API Key</h3>
-          <p class="model-help">同一服务商按添加顺序尝试。保存后无法查看密钥。填写模型名可发起一次短请求，可能消耗少量额度。</p>
+          <p class="model-help">同一服务商按添加顺序尝试，保存后无法查看密钥。这里的 xAI Grok 使用 API 余额。控制台链接不会携带密钥，请核对登录账户。</p>
           <form id="key-form" class="connection-fields" autocomplete="off">
             <label>服务商<select id="key-provider" required></select></label>
             <label>API Key<input id="new-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
@@ -40,7 +40,7 @@
         </article>
         <article class="connection-card">
           <h3>Codex 订阅</h3>
-          <p class="model-help">仅支持 Codex Agent。登录后，使用绑定 AI 用户的任务会消耗该账户的额度。仅在可信站点授权。</p>
+          <p class="model-help">通过 Codex SDK 使用 ChatGPT 订阅。登录后，使用绑定 AI 用户的任务会消耗该账户的额度。仅在可信站点授权。</p>
           <form hidden id="device-form" class="connection-fields">
             <label>账户别名<input id="subscription-name" required maxlength="64" placeholder="例如，比赛专用"></label>
             <button class="user-action-button" type="submit">登录并添加</button>
@@ -49,12 +49,25 @@
             <p id="device-state" role="status"></p>
             <div id="device-instructions" hidden>
               <a id="device-url" target="_blank" rel="noopener noreferrer">前往 OpenAI 授权 ↗</a>
-              <p>在打开的页面输入一次性验证码，切勿向他人分享。</p>
-              <strong id="device-code"></strong>
+              <p>在任意设备上打开授权页，输入下方一次性验证码。请保留本页，切勿分享验证码。</p>
+              <div class="device-code-row">
+                <strong id="device-code"></strong>
+                <button id="device-copy" type="button" class="user-action-button">复制验证码</button>
+                <span id="device-copy-status" role="status"></span>
+              </div>
             </div>
             <button id="device-cancel" type="button" class="user-action-button">取消登录</button>
           </div>
           <ul id="subscription-list" class="connection-list"></ul>
+        </article>
+        <article class="connection-card">
+          <h3>xAI · SuperGrok 订阅</h3>
+          <p class="model-help">使用 xAI 账号授权，无需 API Key。聊天、Mastra 和 Codex SDK 可用。测试和已绑定 AI 用户的请求会消耗你的订阅额度，额外用量受 xAI 账户设置控制。</p>
+          <form id="grok-form" class="connection-fields" autocomplete="off">
+            <label>账户别名<input id="grok-name" required maxlength="64" placeholder="例如，Grok 编程"></label>
+            <button class="user-action-button" type="submit">登录 SuperGrok</button>
+          </form>
+          <ul id="grok-list" class="connection-list"></ul>
         </article>
         <p id="model-message" role="status"></p>
       </section>
@@ -200,6 +213,25 @@
         <article class="manager-action-card"><div><h3>服务器停机</h3><p>停止接受新的 HTTP 请求并结束服务器进程。</p></div><button id="shutdown-server" class="danger-button" type="button">服务器停机</button></article>
       </section>
     </main>
+    <dialog id="model-directory" aria-labelledby="model-directory-title">
+      <header>
+        <h2 id="model-directory-title">可用模型</h2>
+        <button type="button" class="user-action-button" id="model-directory-close">关闭</button>
+      </header>
+      <p id="model-directory-source"></p>
+      <input type="search" id="model-directory-filter" aria-label="搜索模型名" placeholder="搜索模型名" autocomplete="off" autofocus>
+      <div class="directory-info">
+        <span id="model-directory-count" role="status"></span>
+        <span id="model-directory-message" role="status"></span>
+      </div>
+      <ul id="model-directory-rows" aria-label="模型列表"></ul>
+      <footer id="model-directory-pager">
+        <button type="button" id="model-directory-prev" class="user-action-button">上一页</button>
+        <span id="model-directory-page"></span>
+        <button type="button" id="model-directory-next" class="user-action-button">下一页</button>
+      </footer>
+      <p class="model-help">列表来自此连接，具体调用权限和协议支持以服务商为准。填入测试框不会发送请求或修改 AI 用户绑定。</p>
+    </dialog>
 
   </body>
 </html>

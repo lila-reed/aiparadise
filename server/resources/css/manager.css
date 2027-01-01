@@ -88,10 +88,30 @@ th,.readonly-profile dt { color: #806d78; }
 .connection-list button:last-child { background: #fff0ed; color: #962e1f; }
 #device-progress { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: #eff6ee; }
 #device-progress a { color: #246139; font-weight: bold; }
-#device-code { display: block; margin: 10px 0; font: 700 1.6rem monospace; letter-spacing: .08em; }
+.device-code-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+#device-copy { margin: 0; }
+#device-copy-status { font-size: .88rem; color: #285a40; }
+#device-code { display: block; margin: 10px 0; font: 700 1.6rem monospace; letter-spacing: .08em; overflow-wrap: anywhere; user-select: all; }
+#models-panel [inert] { opacity: .65; }
+#model-message:empty { display: none; }
 #model-routes input, #model-routes select { min-width: 0; width: 100%; }
 #model-routes .connection-list span { flex-basis: 100%; }
 #model-routes form { margin: 12px 0; }
+#route-form :is(#route-key-field, #route-choices):not([hidden]) { display: grid; gap: 8px; min-width: 0; }
+#route-actions, #route-test, #route-pages:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#route-pages { justify-content: space-between; }
+#route-form #route-pages button { min-height: 32px; font-size: .85rem; color: #843b59; background: #f7e8ef; padding: 4px 10px; }
+#route-form .user-action-button { font-size: .86rem; min-height: 34px; padding: 6px 10px; }
+#route-form button { margin: 0; }
+#route-form button:disabled { cursor: default; }
+#route-form small { color: #806d78; line-height: 1.55; overflow-wrap: anywhere; }
+#route-form #route-probe-result { color: #285a40; }
+#route-form .probe-failed, #route-form #route-probe-result.probe-failed { color: #a13933; }
+#route-form small:empty { display: none; }
+#route-form #route-probe { color: #843b59; background: #f7e8ef; }
+#route-form #route-probe:hover { background: #f0d6e2; }
+#route-test small { flex: 1 1 180px; }
+#route-actions .balance-action { font-weight: 700; border-radius: 7px; }
 @media (max-width: 700px) {
   .manager-page { grid-template-columns: minmax(0, 1fr); }
   .manager-sidebar { gap: 4px; }
@@ -112,8 +132,43 @@ th,.readonly-profile dt { color: #806d78; }
 #device-form[hidden] { display: none; }
 #search-settings > .connection-fields { margin-top: 14px; }
 #search-settings .connection-fields { margin-bottom: 12px; }
-#key-list input, #subscription-list input { width: 11rem; max-width: 100%; padding: 8px; border: 1px solid #d9c3cd; border-radius: 7px; font: inherit; }
+#models-panel .connection-list input { width: 11rem; max-width: 100%; padding: 8px; border: 1px solid #d9c3cd; border-radius: 7px; font: inherit; }
 .connection-list .probe-failed { color: #a13933; }
+:is(#models-panel, #route-actions) .balance-action {
+  display: inline-flex; align-items: center; min-height: 34px; box-sizing: border-box;
+  margin: 0; padding: 6px 10px; font-size: .86rem; text-decoration: none; background: #e8f2ec; color: #285a40;
+}
+:is(#models-panel, #route-actions) .balance-action:hover { background: #d6e9dd; }
+:is(#models-panel, #route-actions) .directory-action, #model-directory button:first-of-type { background: #f7e8ef; color: #843b59; }
+:is(#models-panel, #route-actions) .directory-action:hover, #model-directory button:first-of-type:hover { background: #f0d6e2; }
+#model-directory {
+  width: min(640px, 94vw); max-height: 90dvh; padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #f0d6e2; border-radius: 14px; color: #412f39; box-shadow: 0 18px 64px #3c193633;
+}
+#model-directory[open] { display: flex; flex-direction: column; gap: 12px; }
+#model-directory::backdrop { background: #30162266; }
+#model-directory :is(header, footer, .directory-info, li) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+#model-directory footer[hidden] { display: none; }
+#model-directory :is(h2, p, ul, button) { margin: 0; }
+#model-directory h2 { font-size: 1.25rem; }
+#model-directory button { flex: none; }
+#model-directory button:disabled, #models-panel .directory-action:disabled { opacity: .55; cursor: default; }
+#model-directory-source { font-weight: 600; overflow-wrap: anywhere; }
+#model-directory-filter { width: 100%; padding: 9px 12px; border: 1px solid #dfc4d0; border-radius: 7px; font: inherit; }
+#model-directory .directory-info, #model-directory footer { font-size: .9rem; color: #704b5c; }
+#model-directory-rows { min-height: 50px; max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0; }
+#model-directory li { padding: 8px 2px; border-top: 1px solid #f2e6ec; }
+#model-directory code { flex: 1; min-width: 0; font-size: .91rem; overflow-wrap: anywhere; user-select: all; }
+:is(#models-panel, #route-actions) .balance-result {
+  order: 1; flex: 1 1 100%; padding: 8px 12px; background: #f5f8f6; border-radius: 7px;
+  white-space: pre-line; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+#models-panel .balance-result:empty { display: none; }
+@media (max-width: 700px) {
+  #models-panel .connection-list li > span { flex-basis: 100%; }
+}
 #speech-settings .connection-fields { margin-top: 14px; }
 #speech-settings :is(input, select) { width: 100%; border-color: #e5c7d2; }
 #speech-profile h2 { margin: 0; font-size: 1.1rem; }

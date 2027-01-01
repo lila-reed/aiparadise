@@ -1,6 +1,6 @@
 /** 在仓库根目录执行一致的结构检查、类型检查和本机离线回归。 */
 const { spawnSync } = require('node:child_process');
-const { readdirSync } = require('node:fs');
+const { globSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -32,4 +32,5 @@ const tests = readdirSync(path.join(ROOT, TEST_DIRECTORY))
   .filter(name => /\.test\.(js|ts)$/.test(name) || OFFLINE_TESTS.includes(name))
   .map(name => path.join(TEST_DIRECTORY, name));
 run('--import', 'tsx', '--test', '--test-concurrency=' + TEST_CONCURRENCY,
-  ...tests, 'server/resources/scripts/common/games/snake01/test/snakeGame.test.js');
+  ...tests, ...globSync('server/lilanode/server/scripts/{model_access,sqlite}/*.test.ts', { cwd: ROOT }),
+  'server/resources/scripts/common/games/snake01/test/snakeGame.test.js');

@@ -12,7 +12,8 @@ import type { LLMChat, LLMChatMessage, LLMChatSettings, LLMChatStore } from '../
 import { getLogManager } from '../../../lilanode/server/scripts/utility/log_manager.js';
 import type { UnifiedMessage } from '../../../lilanode/server/scripts/llm_apis/chat.js';
 import type { LLMConfig, LLMProtocol, LLMProviderConfig } from '../../../lilanode/server/scripts/llm_apis/config.js';
-import { routeCandidates, resolveCandidateKey, DEFAULT_SUBSCRIPTION_MODEL, SUBSCRIPTION_PREFIX } from '../../../lilanode/server/scripts/model_access/model_routes.js';
+import { routeCandidates, resolveCandidateKey, DEFAULT_SUBSCRIPTION_MODEL } from '../../../lilanode/server/scripts/model_access/model_routes.js';
+import { getSuperGrok, SUPERGROK_PREFIX } from '../../../lilanode/server/scripts/model_access/supergrok.js';
 import { isChatGptLoggedIn } from '../../../lilanode/server/scripts/agent_tools/codex/accounts.js';
 import { createCodexRuntime } from '../../../lilanode/server/scripts/agent_tools/codex/runtime.js';
 
@@ -243,8 +244,7 @@ export class LLMChatService {
   private async candidates(userId: number, checks = new Map<string, Promise<boolean>>()) {
     const db = getSqliteManager();
     if (db.findUserById(userId)?.role !== EUserRole.AIAgent) return [];
-    const candidates = db.models.listRoutes(userId).flatMap(route =>
-      routeCandidates(this.catalog, [route], route.provider.startsWith(SUBSCRIPTION_PREFIX) ? 'codex' : 'chat'));
+    const candidates = routeCandidates(this.catalog, db.models.listRoutes(userId), 'chat', { includeCodexChat: true });
     const available = await Promise.all(candidates.map(({ subscription }) => {
       if (!subscription) return true;
       const check = checks.get(subscription.id) ?? this.checkLogin(subscription.id);
@@ -341,6 +341,9 @@ export class LLMChatService {
           const account = candidate.subscription;
           if (account) {
             complete = messages => this.replyWithSubscription(account.id, candidate.model, messages, signal);
+          } else if (candidate.provider.startsWith(SUPERGROK_PREFIX)) {
+            const client = getSuperGrok().client(candidate, 'completions', signal, settings.aiUserId);
+            complete = messages => client.complete(messages, parameters);
           } else {
             const provider = this.catalog.listProviders().find(({ id }) => id === candidate.provider);
             if (!provider) continue;
