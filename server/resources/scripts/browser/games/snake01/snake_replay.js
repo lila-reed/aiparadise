@@ -65,6 +65,9 @@ export class SnakeReplayPage {
     this.speedSelect.addEventListener("change", () => this.applySpeed());
   }
 
+  /** 可由独立复盘文件提供内嵌图片。 */
+  imageUrl(file) { return IMAGE_ROOT + "/" + file; }
+
   /** 按指定尺寸建立棋盘背景。 */
   createBoard(width, height) {
     if (this.boardWidth === width && this.boardHeight === height) {
@@ -92,9 +95,8 @@ export class SnakeReplayPage {
         cell.className = isWall ? "game-cell wall-cell" : "game-cell floor-cell";
         cell.setAttribute("role", "gridcell");
         cell.setAttribute("aria-label", isWall ? "墙" : `空地 ${x}, ${y}`);
-        cell.style.backgroundImage = `url("${IMAGE_ROOT}/${isWall
-          ? "wall1.png"
-          : `floor${(x + y) % 2 + 1}.png`}")`;
+        const tile = isWall ? "wall1.png" : `floor${(x + y) % 2 + 1}.png`;
+        cell.style.backgroundImage = `url("${this.imageUrl(tile)}")`;
         this.cells.set(`${x},${y}`, cell);
         fragment.append(cell);
       }
@@ -302,7 +304,7 @@ export class SnakeReplayPage {
       }
       if (item.image === previous?.image && item.label === previous.label) continue;
       const image = document.createElement("img");
-      image.src = `${IMAGE_ROOT}/${item.image}`;
+      image.src = this.imageUrl(item.image);
       image.alt = item.label;
       image.className = item.className;
       image.draggable = false;

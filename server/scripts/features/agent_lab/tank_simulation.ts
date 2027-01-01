@@ -5,6 +5,8 @@ import { TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_en
 import { TANK_FORMATS, tankFixtures, tankStandings } from '../../../resources/scripts/common/games/tank/tank_tournament.js';
 import { tankCompetitionPrompt, TANK_MODE_SCHEMA, TANK_REMATCH_SCHEMA, TANK_RULE_SCHEMA, TANK_SIMULATION_SCHEMA, type TankRules } from './tank_configuration.js';
 import { runSimulationWorker, type CompetitionBot, type MatchPlayerIdentity } from './simulation_worker.js';
+import { playTankArena, readTankArenaReplay } from './tank_arena.js';
+import type { ArenaFixture, ArenaResult, ArenaSeat } from './arena_types.js';
 
 const WORKER_URL = new URL('./tank_bot_worker.mjs', import.meta.url);
 const GAME_URL = new URL('../../../resources/scripts/common/games/tank/', import.meta.url);
@@ -119,6 +121,11 @@ export function createTankRuntime(input: unknown) {
       practice(settings, source, TANK_MODE_SCHEMA.parse(mode), BENCHMARK_ARENAS[seed % BENCHMARK_ARENAS.length], seed, signal, candidate),
     simulateMatch: (bots: CompetitionBot[], _api: string, raw: unknown, ticks: number, seed: number, signal: AbortSignal) =>
       competition(settings, bots, TANK_RULE_SCHEMA.parse(raw), ticks, seed, signal),
+    /** 分阶段赛程按归档的队伍、地图和源码快照执行一局。 */
+    playArena: (raw: unknown, seats: ArenaSeat[], fixture: ArenaFixture, signal: AbortSignal): Promise<ArenaResult> =>
+      playTankArena(settings, raw, seats, fixture, signal),
+    /** 回放分析只返回原生播放器重建的有限公开窗口。 */
+    readArenaReplay: readTankArenaReplay,
     addReplayIdentity: (json: string) => json,
   };
 }

@@ -100,6 +100,15 @@ button {
   gap: 5px;
 }
 
+#challenge, #challenge select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#challenge[hidden], #challenge [hidden] { display: none; }
+#challenge a { color: #a13269; font-size: .86rem; }
+#challenge small { color: #765464; }
+
 .setting-field label {
   color: #654655;
   font-size: 0.88rem;

@@ -76,6 +76,10 @@ export function createTankGame({ seed = 1, teams, maxTicks = TANK_RULES.maxTicks
       powerTicks: 0,
       kills: 0,
       deaths: 0,
+      // 赛后复盘用的物理事件，不进入 Bot 的视图，也不影响输入录像。
+      shots: 0,
+      firstShot: null,
+      fatalHit: null,
       spawnShieldTicks: TANK_RULES.spawnShieldTicks,
       forfeited: false,
     })),
@@ -139,6 +143,9 @@ function fireTank(tank, state) {
     && shell.y <= TANK_RULES.height - TANK_RULES.bulletRadius
     && !state.walls.some((wall) => circleTouchesWall(shell.x, shell.y, TANK_RULES.bulletRadius, wall)));
   if (shells.length === 0) return false;
+  // 状态帧序号在本轮末递增。散射计一次，炮口被完全挡住不算开火。
+  tank.shots += 1;
+  tank.firstShot ??= state.tick + 1;
   for (const shell of shells) {
     state.bullets.push({
       id: state.nextBulletId++,
@@ -228,6 +235,7 @@ function moveBullets(state, pendingDeaths) {
           tank.powerTicks = 0;
         } else {
           pendingDeaths.add(tank.id);
+          tank.fatalHit = { owner: bullet.owner, bounces: bullet.bounces };
           const owner = state.tanks[bullet.owner];
           if (owner && owner.team !== tank.team) owner.kills += 1;
         }
@@ -400,4 +408,15 @@ export function forfeitTank(state, id) {
   if (!tank) throw new RangeError("未知坦克座位。");
   if (!state.result) tank.forfeited = true;
   return state;
+}
+
+/** 取自实际致命弹，区分同帧击杀、自伤与误伤。复盘对外座位从 1 起。 */
+export function tankBattleHighlights(state) {
+  return state.tanks.map(tank => {
+    const hit = tank.fatalHit;
+    const firstShot = tank.firstShot;
+    if (!hit) return { firstShot, reason: tank.forfeited ? 'botFailed' : 'survived' };
+    const reason = hit.owner === tank.id ? 'selfHit' : state.tanks[hit.owner].team === tank.team ? 'allyHit' : 'enemyHit';
+    return { firstShot, reason, shooterSeat: hit.owner + 1, ricochets: hit.bounces };
+  });
 }

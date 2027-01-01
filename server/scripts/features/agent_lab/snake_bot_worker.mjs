@@ -93,6 +93,24 @@ function loadBot(quickJS, source, interfaceSource, settings, seed) {
   };
 }
 
+/** 为真人对战保留一个 Bot 实例，通过结构化消息接收本帧快照。 */
+function startController(quickJS, data) {
+  const bot = loadBot(quickJS, data.source, data.interfaceSource, data.settings, data.seed);
+  try { bot.start(data.seat + FIRST_BOT_PLAYER_NUMBER); }
+  catch { bot.close(); throw new Error('Bot 注册失败'); }
+  parentPort.on('message', message => {
+    if (!Number.isSafeInteger(message?.requestId) || typeof message.snapshot !== 'string') return;
+    try {
+      const command = bot.direction(message.snapshot);
+      parentPort.postMessage({ requestId: message.requestId, ok: true, command });
+    } catch {
+      parentPort.postMessage({ requestId: message.requestId, ok: false });
+      bot.close();
+    }
+  });
+  parentPort.postMessage({ ready: true });
+}
+
 /** 可信游戏适配器。候选端收到的数据与引擎状态隔离。 */
 class SandboxedBot extends ISnakeGameBot {
   constructor(sandbox) {
@@ -195,11 +213,12 @@ function runMatch(quickJS, data, { seed, mode, seat }, includeReplay) {
 }
 
 /** 推进可信游戏引擎并导出实际执行到的所有回合。 */
-function playGame(game, maxTurns, deadline = Infinity) {
+function playGame(game, maxTurns, deadline = Infinity, progress) {
   game.start();
   while (!game.isGameOver && game.turnCount < maxTurns && performance.now() < deadline) {
     try { game.advanceTurn(); }
     catch (error) { throw new Error(renderAgentText(SNAKE_FEEDBACK.turnError, { turn: game.turnCount + 1, message: error.message })); }
+    if (progress && (game.turnCount === 1 || game.turnCount % 16 === 0)) progress();
   }
   return game.exportReplayDataset();
 }
@@ -231,15 +250,18 @@ function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTu
   try {
     for (const [index, { source, playerId }] of bots.entries()) {
       let sandbox;
-      try {
-        const candidate = loadBot(quickJS, source, interfaceSource, matchSettings, (seed + index) >>> 0);
-        sandboxes.push(candidate);
-        candidate.start(index + FIRST_BOT_PLAYER_NUMBER);
-        sandbox = candidate;
-      } catch (error) {
-        failures.set(playerId, describeBotError(error));
+      if (source !== null) {
+        try {
+          const candidate = loadBot(quickJS, source, interfaceSource, matchSettings, (seed + index) >>> 0);
+          sandboxes.push(candidate);
+          candidate.start(index + FIRST_BOT_PLAYER_NUMBER);
+          sandbox = candidate;
+        } catch (error) {
+          failures.set(playerId, describeBotError(error));
+        }
       }
-      new SnakeGameBotContainer(new CompetitionBot(sandbox, playerId, failures)).registerToGame(game, playerId);
+      const bot = source === null ? new SnakeGameBotExample() : new CompetitionBot(sandbox, playerId, failures);
+      new SnakeGameBotContainer(bot).registerToGame(game, playerId);
     }
     const turnBudget = bots.length * matchSettings.turnTimeoutMs;
     const reserve = Math.min(settings.workerTimeoutMs / 2, turnBudget + REPLAY_EXPORT_MARGIN_MS);
@@ -248,6 +270,71 @@ function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTu
     const summary = summarizeGame(game, replay);
     return { summary: { seed, ...summary, timeLimitReached: summary.truncated && game.turnCount < maxTurns,
       botFailures: Object.fromEntries(failures) }, replay };
+  } finally {
+    for (const sandbox of sandboxes) sandbox.close();
+  }
+}
+
+/** 在同一 Snake01 引擎中运行一个真实排名赛场次。 */
+function runArena(quickJS, { seats, interfaceSource, settings, rules, fixture }) {
+  const { teams, seed } = fixture;
+  const configuration = Object.assign(new SnakeGameConfiguration(), settings, rules);
+  const spawnPoints = createSnakeSeats(configuration.width, configuration.height, seats.length);
+  configuration.players = seats.map((seat, index) => new SnakePlayerDefinition(
+    seat.playerId, spawnPoints[index].position, spawnPoints[index].direction,
+    seat.username, seat.nickname,
+  ));
+  const failures = new Map();
+  const game = new SnakeGame(configuration, new CompetitionRules(failures), new RandomBeanGenerator(seed));
+  const scale = Math.sqrt((rules.width * rules.height) / (settings.width * settings.height));
+  const matchSettings = { ...settings, turnTimeoutMs: settings.turnTimeoutMs * Math.max(1, scale) };
+  const sandboxes = [];
+  try {
+    for (const [index, seat] of seats.entries()) {
+      let sandbox = null;
+      if (seat.source !== null) {
+        try {
+          sandbox = loadBot(quickJS, seat.source, interfaceSource, matchSettings, (seed + index) >>> 0);
+          sandboxes.push(sandbox);
+          sandbox.start(index + FIRST_BOT_PLAYER_NUMBER);
+        } catch (error) {
+          failures.set(seat.playerId, describeBotError(error));
+        }
+      }
+      const bot = seat.source === null ? new SnakeGameBotExample()
+        : new CompetitionBot(sandbox, seat.playerId, failures);
+      new SnakeGameBotContainer(bot).registerToGame(game, seat.playerId);
+    }
+    const budget = seats.filter(seat => seat.source !== null).length * matchSettings.turnTimeoutMs;
+    const reserve = Math.min(settings.workerTimeoutMs / 2, budget + REPLAY_EXPORT_MARGIN_MS);
+    const deadline = workerStartedAt + settings.workerTimeoutMs - reserve;
+    const counters = () => game.players.map(player => ({
+      kills: player.eliminatedPlayers, beans: player.beansEaten, length: player.length,
+      survival: player.survivalTurns, health: player.health, alive: Number(player.isAlive),
+    }));
+    const replay = playGame(game, settings.maxTurns, deadline, () =>
+      parentPort.postMessage({ stats: { tick: game.turnCount, stats: counters() } }));
+    const stats = counters();
+    if (!game.isGameOver && game.turnCount < settings.maxTurns) throw new Error('对局超过执行时限，未将截断录像计为赛果');
+    const lastStates = replay.turns.at(-1)?.players ?? replay.players;
+    const survivors = new Set(lastStates.filter(player => player.isAlive).map(player => player.playerId));
+    const eliminationTurns = new Map();
+    for (const turn of replay.turns) for (const event of turn.playerTurns) {
+      if (event.wasEliminated && !eliminationTurns.has(event.playerId)) eliminationTurns.set(event.playerId, turn.turnNumber);
+    }
+    const rankKeys = seats.map(seat => survivors.has(seat.playerId)
+      ? Number.POSITIVE_INFINITY : eliminationTurns.get(seat.playerId) ?? 0);
+    // 并列占用对应位置，两人并列第一时下一位为第三。
+    const ranks = rankKeys.map(key => 1 + rankKeys.filter(other => other > key).length);
+    const firstTeams = [...new Set(teams.filter((_, index) => ranks[index] === 1))];
+    return {
+      summary: {
+        winnerTeam: firstTeams.length === 1 ? firstTeams[0] : null,
+        ranks, scores: stats.map(item => item.kills), stats, tick: game.turnCount,
+        botFailures: Object.fromEntries(failures),
+      },
+      replay,
+    };
   } finally {
     for (const sandbox of sandboxes) sandbox.close();
   }
@@ -286,11 +373,17 @@ function benchmark(quickJS, data) {
 try {
   const quickJS = await getQuickJS();
   const data = workerData;
+  if (data.operation === 'controller') {
+    startController(quickJS, data);
+  } else {
   let value;
-  if (data.operation === MATCH_OPERATION.benchmark) value = benchmark(quickJS, data);
+  if (data.operation === 'arena') value = runArena(quickJS, data);
+  else if (data.operation === MATCH_OPERATION.benchmark) value = benchmark(quickJS, data);
   else if (data.operation === MATCH_OPERATION.competition) value = runCompetition(quickJS, data);
   else value = runMatch(quickJS, data, data.match, true);
   parentPort.postMessage({ ok: true, value });
+  }
 } catch (error) {
-  parentPort.postMessage({ ok: false, error: describeBotError(error) });
+  if (workerData.operation === 'controller') parentPort.postMessage({ ready: false });
+  else parentPort.postMessage({ ok: false, error: describeBotError(error) });
 }

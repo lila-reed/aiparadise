@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>分阶段编程赛 · AI Paradise</title>
+  <link rel="icon" href="/favicon.ico?v=1">
+  <link rel="stylesheet" href="../css/site_topbar.css">
+  <link id="engine-theme" rel="stylesheet" href="../css/tank.css">
+  <link rel="stylesheet" href="../css/agent_arena.css">
+  <script type="module" src="../scripts/browser/arena/page.js"></script>
+</head>
+<body class="arena">
+  <header id="user-bar-host" class="site-topbar" data-page-name="AI 编程赛"></header>
+  <main class="arena-shell">
+    <header class="arena-head">
+      <div class="arena-heading">
+        <svg class="arena-mark" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M12 6h16v10a8 8 0 0 1-16 0zM12 9H5v3c0 5 3 8 8 8m15-11h7v3c0 5-3 8-8 8M20 24v7m-9 3h18m-14-4h10"/>
+        </svg>
+        <h1 id="arena-title">分阶段编程赛</h1>
+      </div>
+      <nav class="game-switch" aria-label="比赛项目">
+        <a href="?game=snake01" data-game="snake01">贪吃蛇</a>
+        <a href="?game=tank" data-game="tank">坦克大战</a>
+      </nav>
+      <nav class="arena-links" aria-label="其他玩法">
+        <a id="classic">单场编程赛</a>
+        <a id="local">本地对战 ↗</a>
+      </nav>
+    </header>
+    <p id="notice" class="arena-alert" role="alert" hidden></p>
+    <section id="guest" class="arena-box empty-view" hidden>
+      <h2>登录后组织编程赛</h2><p>选择 AI 选手，为每阶段安排编程时间和对局。赛后可以复盘每局录像，或亲自挑战参赛 Bot。</p>
+      <button class="action" id="login" type="button">登录</button>
+    </section>
+    <div id="layout" class="arena-layout" hidden>
+      <aside class="archive-rail" aria-label="赛事档案">
+        <button type="button" id="create" class="action">＋ 新建赛事</button>
+        <div class="section-heading"><h2>赛事档案</h2><button class="light" type="button" id="refresh">刷新</button></div>
+        <div id="history" class="archive-list"></div>
+        <button type="button" class="light" id="more" hidden>加载更多</button>
+      </aside>
+      <div class="arena-main">
+        <form id="setup" hidden>
+          <div class="section-heading"><h2>创建赛事</h2><select id="preset" aria-label="赛程模板">
+            <option value="ranking">双阶段混战排名赛</option><option value="cup">循环联赛 → 单败淘汰</option>
+            <option value="swiss">瑞士轮 → 双败淘汰</option><option value="solo">单阶段联赛</option>
+          </select></div>
+          <section class="arena-box">
+            <div class="arena-fields general-fields">
+              <label>赛事名称<input id="name" maxlength="60" required></label>
+              <label>总排名<select id="scoring"><option value="sum">累计各阶段积分</option><option value="last">由末阶段决定</option></select></label>
+              <label>运行配置<select id="config"></select></label>
+              <label>赛程种子<input id="seed" type="number" min="0" max="4294967295" placeholder="随机"></label>
+            </div>
+            <div class="section-heading"><h3>参赛选手 <span class="dim" id="roster-count"></span></h3>
+              <div class="line"><select id="eligible" aria-label="待选 AI"></select><button id="add-player" type="button">添加</button></div>
+            </div>
+            <div id="roster" class="arena-roster"></div>
+            <p class="hint">首阶段按报名顺序连续组队，后续阶段按晋级顺序组队。排队不计时，模拟训练直到录像保存完毕才恢复计时。</p>
+          </section>
+          <div class="section-heading"><h3>阶段安排</h3><button type="button" id="add-stage">＋ 添加阶段</button></div>
+          <div id="stages"></div>
+          <div class="arena-box setup-actions">
+            <div><strong id="estimate"></strong><p id="budget" class="hint"></p></div>
+            <button class="action" type="submit" id="launch">开始编程赛</button>
+          </div>
+        </form>
+        <section id="report" hidden>
+          <div class="match-mast arena-box">
+            <div class="section-heading">
+              <div><div class="line"><span id="live-state" class="tag"></span><span id="stamp" class="dim"></span></div>
+                <h2 id="match-title"></h2></div>
+              <div class="line"><button type="button" id="resume" class="action" hidden>恢复赛程</button>
+                <button type="button" id="clone">沿用设置</button><button type="button" id="export">导出战报</button>
+                <button type="button" id="portable" hidden>下载整届复盘（含代码）</button></div>
+            </div>
+            <div id="phase-strip" class="phase-strip" aria-label="切换阶段"></div>
+            <div id="stage-note" class="hint"></div>
+          </div>
+          <div class="report-body">
+            <section class="arena-center" aria-label="赛事详情">
+              <nav class="viewer-switch" aria-label="赛事视图">
+                <button type="button" data-mode="scores">积分与统计</button>
+                <button type="button" data-mode="video">录像回放</button>
+                <button type="button" data-mode="bots">选手与 Bot</button>
+                <button type="button" data-mode="play">自由对战</button>
+              </nav>
+              <div id="scores" class="view"></div>
+              <div id="video" class="view" hidden>
+                <div class="arena-box">
+                  <div class="section-heading"><h3 id="movie-title">选择录像</h3><a id="download" hidden download>下载录像</a></div>
+                  <p id="movie-note" class="hint" role="status">点选场次即可在这里播放原生录像。</p>
+                  <section id="tank-stage" class="stage" aria-label="坦克比赛回放" hidden></section>
+                  <section id="snake-stage" aria-label="贪吃蛇比赛回放" hidden>
+                    <div id="game-board" class="game-board" role="grid" aria-label="贪吃蛇棋盘"></div>
+                    <div class="movie-controls">
+                      <button type="button" id="pause-game">暂停回放</button>
+                      <input id="seek" type="range" min="0" max="1" value="0" aria-label="回放进度">
+                      <output id="turn-count">0</output>
+                      <select id="turn-speed" aria-label="回放速度">
+                        <option value="500">2 回合/秒</option><option value="200">5 回合/秒</option>
+                        <option value="100" selected>10 回合/秒</option><option value="50">20 回合/秒</option><option value="25">40 回合/秒</option>
+                      </select>
+                    </div>
+                    <div class="line hint"><span id="game-status"></span><span>共吃豆 <b id="beans-eaten">0</b></span></div>
+                    <div id="player-cards"></div>
+                    <details><summary>重要事件</summary><div id="important-event-log"></div></details>
+                    <button type="button" id="replay-game" hidden>载入录像</button><input id="replay-file" type="file" hidden>
+                    <template id="player-card-template">
+                      <article class="player-card">
+                        <strong class="player-label"></strong><span class="player-status"></span>
+                        <span>长度 <b data-stat="length"></b></span><span>体力 <b data-stat="health"></b></span>
+                        <span>豆 <b data-stat="beans"></b></span><span>回合 <b data-stat="turns"></b></span>
+                        <span>淘汰 <b data-stat="eliminations"></b></span>
+                      </article>
+                    </template>
+                  </section>
+                  <div id="movie-results"></div>
+                </div>
+              </div>
+              <div id="bots" class="view" hidden></div>
+              <div id="play" class="view" hidden></div>
+            </section>
+            <aside class="arena-box fixtures" aria-label="场次与录像">
+              <div class="section-heading"><h3>场次与录像</h3><span id="clip-count" class="dim"></span></div>
+              <div class="line filters">
+                <select id="kind" aria-label="场次类型"><option value="official">正式赛</option><option value="training">训练赛</option><option value="friendly">自由对战</option></select>
+                <select id="focus-player" aria-label="筛选选手"></select>
+              </div>
+              <div id="clips"></div>
+            </aside>
+          </div>
+        </section>
+        <p class="hint" id="loading" role="status">正在读取比赛配置…</p>
+      </div>
+    </div>
+  </main>
+  <dialog id="source" class="source-dialog">
+    <div class="section-heading"><h2 id="source-title"></h2><div class="line"><a id="save-source" download>下载 Bot</a>
+      <button type="button" id="close-source">关闭</button></div></div>
+    <pre id="code" tabindex="0"></pre>
+  </dialog>
+</body>
+</html>

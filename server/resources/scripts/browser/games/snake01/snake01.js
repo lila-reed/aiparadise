@@ -3,6 +3,7 @@ import { createSnakeSeats, findSnakeRuleError, SNAKE_RULE_FIELDS } from "../../.
 import { MAX_REPLAY_PLAYERS } from "../../../common/match_protocol.js";
 import { SNAKE01_MATCH } from "../../../common/games/snake01/snake_match_protocol.js";
 import { SnakeReplayPage } from "./snake_replay.js";
+import { ArenaChallenge } from "../../arena/challenge.js";
 
 const MIN_PLAYER_COUNT = 1;
 const MAX_PLAYER_COUNT = MAX_REPLAY_PLAYERS;
@@ -188,12 +189,13 @@ class Snake01Page extends SnakeReplayPage {
           ? "W A S D"
           : type === PLAYER_TYPE_LOCAL_TWO
             ? "方向键"
-            : "机器人";
+            : index === this.challengerSeat ? this.challenge.selected.nickname : "机器人";
       cards[index].querySelector(".player-controls").textContent = controlText;
     }
   }
 
   setSettingsDisabled(disabled) {
+    this.challenge.lock(disabled);
     for (const input of this.settingsInputs) {
       input.disabled = disabled;
     }
@@ -219,16 +221,32 @@ class Snake01Page extends SnakeReplayPage {
     this.replayFileInput.disabled = true;
   }
 
-  startGame() {
-    if (this.hasStarted) {
+  get challengerSeat() {
+    return this.challenge?.selected ? this.playerTypeSelects.findIndex(select => select.value === PLAYER_TYPE_BOT) : -1;
+  }
+
+  async startGame() {
+    if (this.hasStarted || this.startButton.disabled) {
       return;
     }
 
+    const revision = ++this.replayRevision;
     let configuration;
     try {
+      this.challenge.validate();
       configuration = this.buildConfigurationFromSettings();
+      if (this.challenge.selected) {
+        this.startButton.disabled = this.replayButton.disabled = this.replayFileInput.disabled = true;
+        this.setSettingsDisabled(true);
+        await this.challenge.open(this.challengerSeat, crypto.getRandomValues(new Uint32Array(1))[0]);
+        if (revision !== this.replayRevision) return;
+      }
       this.createGame(configuration);
     } catch (error) {
+      if (revision !== this.replayRevision) return;
+      this.challenge.close();
+      this.startButton.disabled = this.replayButton.disabled = this.replayFileInput.disabled = false;
+      this.setSettingsDisabled(false);
       this.settingsError.textContent = error.message;
       return;
     }
@@ -245,6 +263,34 @@ class Snake01Page extends SnakeReplayPage {
     this.speedSelect.disabled = false;
     this.startTimer();
     this.updateStatus();
+  }
+
+  /** 同步结算前取得参赛 Bot 的方向。暂停期间保留已算好的这一步，不重复决策。 */
+  async advanceTurn() {
+    const output = this.output;
+    const seat = this.challengerSeat;
+    if (this.isReplayMode || seat < 0 || !output?.players[seat]?.isAlive) return super.advanceTurn();
+    if (this.deciding) return;
+    this.deciding = true;
+    try {
+      if (this.readyTurn !== output.turnCount) {
+        const { players, beans, width, height, turnCount, beansGenerated, beansEaten } = output;
+        const direction = await this.challenge.decide({ players, beans, width, height, turnCount, beansGenerated, beansEaten });
+        if (this.output !== output) return;
+        this.challengeInput.setDirection(direction);
+        this.readyTurn = turnCount;
+      }
+      if (this.isRunning) super.advanceTurn();
+      if (!output.players[seat].isAlive) this.challenge.close();
+    } catch (error) {
+      if (this.output !== output) return;
+      this.stopTimer();
+      this.challenge.close();
+      this.pauseButton.disabled = true;
+      this.status.textContent = error.message;
+    } finally {
+      if (this.output === output) this.deciding = false;
+    }
   }
 
   handleKeyDown(event) {
@@ -293,6 +339,11 @@ class Snake01Page extends SnakeReplayPage {
       } else if (selectedType === PLAYER_TYPE_LOCAL_TWO) {
         this.player2Input.setDirection(playerDefinition.initialDirection);
         this.game.registerInput(playerDefinition.playerId, this.player2Input);
+      } else if (index === this.challengerSeat) {
+        this.challengeInput = new KeyboardSnakeGameInput({}, playerDefinition.initialDirection);
+        this.game.registerInput(playerDefinition.playerId, this.challengeInput);
+        this.readyTurn = -1;
+        this.deciding = false;
       } else {
         const bot = new SnakeGameBotContainer(new SnakeGameBotExample());
         this.botRegistrations.push(bot.registerToGame(this.game, playerDefinition.playerId));
@@ -353,6 +404,19 @@ class Snake01Page extends SnakeReplayPage {
     this.player1Input = new WasdSnakeGameInput(INITIAL_PLAYER_ONE_DIRECTION);
     this.player2Input = new ArrowKeySnakeGameInput(INITIAL_PLAYER_TWO_DIRECTION);
     this.inputControllers = [this.player1Input, this.player2Input];
+    this.challenge = new ArenaChallenge("snake01", () => {
+      if (this.challenge.selected && this.playerTypeSelects.length === 1) {
+        this.playerCountSelect.value = "2";
+        this.updatePlayerSetup();
+        this.playerTypeSelects[0].value = PLAYER_TYPE_LOCAL_ONE;
+      }
+      if (this.challenge.direct && this.challenge.selected) {
+        this.challenge.direct = false;
+        for (const [key, value] of Object.entries(this.challenge.selected.rules)) this.ruleInputs[key].value = String(value);
+        this.previewBoardDimensions(this.readRules());
+      }
+      this.updatePlayerControlLabels();
+    });
 
     this.startButton.addEventListener("click", () => this.startGame());
     this.exportButton.addEventListener("click", () => this.showReplayExport());
@@ -419,6 +483,9 @@ class Snake01Page extends SnakeReplayPage {
     const localSeat = this.playerTypeSelects.findIndex((select) => select.value !== PLAYER_TYPE_BOT);
     const configuration = Object.assign(new SnakeGameConfiguration(), rules);
     configuration.players = createSnakeSeats(rules.width, rules.height, count).map(({ position, direction }, index) => {
+      if (index === this.challengerSeat) {
+        return new SnakePlayerDefinition(PLAYER_ID_PREFIX + (index + 1), position, direction, undefined, this.challenge.selected.nickname);
+      }
       const isBot = this.playerTypeSelects[index].value === PLAYER_TYPE_BOT;
       return new SnakePlayerDefinition(`${PLAYER_ID_PREFIX}${index + 1}`, position, direction,
         isBot ? SNAKE01_MATCH.systemBotUsername : index === localSeat ? this.localUser.username : undefined,
@@ -430,6 +497,7 @@ class Snake01Page extends SnakeReplayPage {
   /** 结束当前本机局或回放，恢复配置面板。 */
   resetToSetup() {
     ++this.replayRevision;
+    this.challenge.close();
     for (const registration of this.botRegistrations) registration.cancel();
     this.botRegistrations = [];
     this.clearGame();
@@ -458,6 +526,7 @@ class Snake01Page extends SnakeReplayPage {
 
   /** 已结束的本机游戏开放录像导出，并提示胜负。 */
   onPlaybackEnd() {
+    this.challenge.close();
     this.exportButton.disabled = !this.output.isGameOver;
     if (!this.isReplayMode) {
       const winner = this.output.players.find((player) => player.isWinner);

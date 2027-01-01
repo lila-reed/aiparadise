@@ -99,6 +99,8 @@ h2 .symbol, h3 .symbol { color: var(--amber); width: 20px; height: 20px; }
 .panel-head + fieldset, .briefing .panel-head { border-bottom: 1px solid var(--line); }
 .briefing .panel-head { padding-bottom: 12px; }
 .field { display: grid; gap: 9px; margin-top: 18px; }
+#challenge { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#challenge small { color: var(--muted); line-height: 1.5; }
 .label { display: block; font-weight: 600; }
 .choice { display: flex; gap: 4px; padding: 4px; border: 1px solid #303c44; border-radius: 9px; background: #11191e; }
 .choice button { flex: 1; min-height: 34px; padding: 5px 6px; color: #a5b4bd; font-size: 13px; border-color: transparent; background: transparent; border-radius: 6px; }

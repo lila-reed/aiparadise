@@ -2,7 +2,8 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 import { openBotSandbox } from './bot_sandbox.mjs';
 import TankBot from '../../../resources/scripts/common/games/tank/tank_bot.js';
-import { TankMatch } from '../../../resources/scripts/common/games/tank/tank_match.js';
+import { TankMatch, tankCommand } from '../../../resources/scripts/common/games/tank/tank_match.js';
+import { tankBattleHighlights, TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
 
 /** 限时范围包括构造、属性读取与序列化。只有这四个标量能通过沙箱边界。 */
 const HARNESS = `
@@ -22,7 +23,7 @@ export function decide(snapshot) {
 }`;
 
 /** 每局每车独立初始化。装载失败与运行时失败走同一条可回放的弃权路径。 */
-function createController(quickJS, source, settings, seed) {
+function createController(quickJS, source, settings, seed, strict = false) {
   if (source === null) return new TankBot();
   try {
     const sandbox = openBotSandbox(quickJS, { modules: new Map([['bot.js', source]]), harness: HARNESS, settings, seed });
@@ -38,22 +39,50 @@ function createController(quickJS, source, settings, seed) {
       },
     };
   } catch (error) {
+    if (strict) throw new Error('Bot 初始化失败');
     return { decide() { throw error; } };
   }
 }
 
+/** 为真人对战保留一个 Bot 实例，通过结构化消息接收本帧快照。 */
+function startController(quickJS, data) {
+  const bot = createController(quickJS, data.source, data.settings, (data.seed + data.seat) >>> 0, true);
+  parentPort.on('message', message => {
+    if (!Number.isSafeInteger(message?.requestId) || typeof message.snapshot !== 'string') return;
+    try {
+      const command = tankCommand(bot.decide(JSON.parse(message.snapshot)));
+      parentPort.postMessage({ requestId: message.requestId, ok: true, command });
+    } catch {
+      parentPort.postMessage({ requestId: message.requestId, ok: false });
+      bot.close?.();
+    }
+  });
+  parentPort.postMessage({ ready: true });
+}
+
 /** 可信引擎收集同帧操作，执行所有碰撞和胜负判定。源码仅进入 QuickJS。 */
-async function simulate({ seats, options, settings }) {
+async function simulate({ seats, options, settings, operation }) {
   const quickJS = await getQuickJS();
   const controllers = seats.map(({ source }, id) => createController(quickJS, source, settings, (options.seed + id) >>> 0));
   try {
     const match = new TankMatch(options, seats, controllers);
     const { state } = match;
-    while (!state.result) match.step();
+    const deathTicks = state.tanks.map(() => 0);
+    while (!state.result) {
+      const alive = state.tanks.map(tank => tank.alive);
+      match.step();
+      for (const tank of state.tanks) if (alive[tank.id] && !tank.alive) deathTicks[tank.id] = state.tick;
+      if (operation === 'arena' && (state.tick === 1 || state.tick % (TANK_RULES.tickRate * 3) === 0)) {
+        parentPort.postMessage({ stats: { tick: state.tick, stats: state.tanks.map(tank => ({
+          kills: tank.kills, shots: tank.shots, alive: Number(tank.alive), survival: deathTicks[tank.id] || state.tick,
+        })) } });
+      }
+    }
     return {
       summary: {
         ...state.result, kills: state.tanks.map(tank => tank.kills), survivors: state.tanks.map(tank => tank.alive),
-        botFailures: match.failures,
+        deathTicks: deathTicks.map(tick => tick || state.tick), shots: state.tanks.map(tank => tank.shots), botFailures: match.failures,
+        ...(operation === 'arena' && { highlights: tankBattleHighlights(state) }),
       },
       replay: match.exportReplay(),
     };
@@ -63,7 +92,13 @@ async function simulate({ seats, options, settings }) {
 }
 
 try {
-  parentPort.postMessage({ ok: true, value: await simulate(workerData) });
+  if (workerData.operation === 'controller') {
+    const quickJS = await getQuickJS();
+    startController(quickJS, workerData);
+  } else {
+    parentPort.postMessage({ ok: true, value: await simulate(workerData) });
+  }
 } catch (error) {
-  parentPort.postMessage({ ok: false, error: String(error?.message ?? error).slice(0, 500) });
+  if (workerData.operation === 'controller') parentPort.postMessage({ ready: false });
+  else parentPort.postMessage({ ok: false, error: String(error?.message ?? error).slice(0, 500) });
 }

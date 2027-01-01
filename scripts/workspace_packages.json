@@ -4,6 +4,7 @@
   "@types/ws": "8.18.2",
   "better-sqlite3": "13.2.0",
   "dashscope-sdk-nodejs": "file:vendor/dashscope-sdk-nodejs-0.1.0.tgz",
+  "esbuild": "0.28.2",
   "git": "0.1.5",
   "md5": "2.3.0",
   "quickjs-emscripten": "0.32.0",

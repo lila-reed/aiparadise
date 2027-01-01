@@ -75,9 +75,12 @@ class BattleSounds {
 
 /** 本地驾驶、纯 Bot 观战、服务器录像共用同一个战场、时间轴和播控。 */
 export class TankStage {
-  constructor(host, { readControls, onChange, onSelect } = {}) {
+  constructor(host, { readControls, onChange, onSelect, beforeStep, onStepError } = {}) {
     this.host = host;
     this.readControls = readControls;
+    this.beforeStep = beforeStep;
+    this.onStepError = onStepError;
+    this.generation = 0;
     this.onChange = onChange;
     this.onSelect = onSelect;
     this.audio = new BattleSounds();
@@ -171,6 +174,7 @@ export class TankStage {
 
   stopClock() {
     cancelAnimationFrame(this.frame);
+    this.generation++;
     this.running = false;
   }
 
@@ -191,18 +195,34 @@ export class TankStage {
   /** 显示帧率与逻辑帧率分离。后台标签页暂停，不追赶长时间积压的输入。 */
   play() {
     this.stopClock();
+    const generation = this.generation;
     this.running = true;
     this.preview = false;
     let previous = performance.now();
     let elapsed = 0;
-    const animate = now => {
+    const animate = async now => {
       elapsed += Math.min(now - previous, MAX_FRAME_MS) * Number(this.refs.speed.value);
       previous = now;
       if (elapsed >= STEP_MS) {
         while (elapsed >= STEP_MS && !this.finished) {
           elapsed -= STEP_MS;
           if (this.replay) this.match.step();
-          else this.match.step(this.readControls?.());
+          else {
+            // 只有参赛 Bot 需要远端决策。切换录像或暂停后，迟到的帧不能再推动引擎。
+            const decision = this.beforeStep?.(this.match);
+            if (decision) {
+              try { await decision; }
+              catch (error) {
+                if (this.generation === generation) {
+                  this.pause();
+                  this.onStepError?.(error);
+                }
+                return;
+              }
+              if (this.generation !== generation) return;
+            }
+            this.match.step(this.readControls?.());
+          }
           this.audio.play(this.renderer.advance(this.match.state));
         }
         if (this.finished) { this.pause(); return; }
@@ -220,7 +240,8 @@ export class TankStage {
     const { state, players } = this.match;
     refs.condition.textContent = preview ? '待命' : finished ? '已结束' : !running ? '暂停' : replay ? '录像' : '交战中';
     this.host.dataset.live = String(running);
-    refs.overlay.hidden = preview || running;
+    // 暂停查看录像或逐帧拖动时让出战场中央，底部控制条仍可继续播放。
+    refs.overlay.hidden = preview || running || (replay && !finished);
     refs.expand.hidden = !document.fullscreenEnabled || preview;
     refs.transport.hidden = preview;
     const label = finished ? replay ? '重新播放' : '回看本局' : running ? '暂停' : '继续';

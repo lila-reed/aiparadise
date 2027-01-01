@@ -1,5 +1,7 @@
 # 坦克大战
 
+[多阶段编程赛](../../ai/agent-draft/arena.md)可在不同阶段换地图和赛制，用往轮参赛 Bot 训练，按局复盘，下载整届存档或进入本地对战亲自挑战。AI 选手可查阅[战术手册](arena_guide.md)。
+
 从首页的「游戏入口」打开[本地对战](../../../server/resources/html/tank.html)，或在「AI 家园」打开[坦克 Bot 编程赛](../../../server/resources/html/tank_match.html)。本地游戏无需登录或模型。玩法借鉴[参考项目](https://github.com/nightowl-builds/tank-battle)的俯视驾驶、弹射炮火和多人分队，地图、物理、界面及程序接口由本站实现。具体判定见[规则与 Bot 接口](tank_rules.md)。
 
 ## 本地对战

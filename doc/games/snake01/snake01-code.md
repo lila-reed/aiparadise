@@ -1,5 +1,7 @@
 # Snake01 JavaScript Core
 
+跨阶段参赛、复盘和挑战历史对手见[多阶段编程赛](../../ai/agent-draft/arena.md)。Agent 可查阅[混战战术手册](arena_guide.md)。
+
 Snake01 的 JavaScript 实现使用原生 ECMAScript Modules，不依赖 Unity、Node.js 专属 API 或第三方包。相同的模块可由现代浏览器和 Node.js 导入；ES module 本身启用严格模式，各模块只通过显式导出和导入共享类型。
 
 现有 C# Core 保留在 `Assets/GameCores/Snake01`，本目录是功能对应的 JavaScript 实现。由于 Unity 不会直接执行这些 ES modules，本实现可独立用于浏览器宿主、Node.js 工具和测试。

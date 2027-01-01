@@ -43,6 +43,15 @@
         },
         {
           "plugin": "agent_lab",
+          "path": "/html/agent_arena.html",
+          "icon": "🥇",
+          "title": "贪吃蛇与坦克 · 多阶段赛事",
+          "description": "自定赛程和积分，观看跨阶段训练与回放，亲自挑战选手 Bot",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "agent_lab",
           "path": "/html/snake01.match.html",
           "icon": "🏁",
           "title": "贪吃蛇比赛场",

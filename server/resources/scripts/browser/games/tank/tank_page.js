@@ -1,5 +1,6 @@
 import { initializeUserBar } from '../../auth/user-bar.js';
-import { createTankGame, TANK_RULES } from '../../../common/games/tank/tank_engine.js';
+import { createTankGame, tankView, TANK_RULES } from '../../../common/games/tank/tank_engine.js';
+import { ArenaChallenge } from '../../arena/challenge.js';
 import TankBot from '../../../common/games/tank/tank_bot.js';
 import { TankMatch, tankReplayGames } from '../../../common/games/tank/tank_match.js';
 import { TANK_ARENAS } from '../../../common/games/tank/tank_protocol.js';
@@ -36,7 +37,9 @@ const guide = element('guide');
 const keys = new Set();
 const taps = new Set();
 const touches = new Map();
-const stage = new TankStage(element('stage'), { readControls, onChange: updatePanel });
+const stage = new TankStage(element('stage'), { readControls, onChange: updatePanel, beforeStep, onStepError });
+const challenge = new ArenaChallenge('tank', () => { if (stage.preview) preview(); });
+let challenger;
 const touchPad = element('touch-pad');
 let mouseTarget;
 let arena = 'canal';
@@ -155,6 +158,7 @@ function randomize() {
 function updatePanel() {
   releaseControls();
   const { preview, running, replay, finished } = stage;
+  if (finished || replay) challenge.close();
   element('options').disabled = !preview;
   element('reset').hidden = preview;
   element('import').disabled = running;
@@ -168,11 +172,34 @@ function updatePanel() {
     preview ? humans ? '开始对战' : '开始观战' : finished ? replay ? '重新播放' : '再来一局' : running ? '暂停' : '继续');
   element('setup-hint').textContent = replay ? '可选择局次，拖动进度条定位，或下载当前一局。'
     : humans === 3 ? '第三位玩家用鼠标指向驾驶，左键开火、右键使用道具。'
-    : humans ? '最后存活的一方获胜。小心反弹的炮弹和友军火力。' : '所有车辆由系统 Bot 操控。可调整倍速，也可随时下载录像。';
+    : humans ? '最后存活的一方获胜。小心反弹的炮弹和友军火力。' : '所有车辆由 Bot 操控。可调整倍速，也可随时下载录像。';
+}
+
+/** 每到决策帧只请求一次，暂停、继续可复用相同帧的结果。 */
+function beforeStep({ state }) {
+  const agent = challenger;
+  if (!agent || state.tick % TANK_RULES.decisionTicks) return;
+  if (!state.tanks[agent.id].alive) {
+    if (challenge.path) challenge.close();
+    return;
+  }
+  if (state.tick !== agent.tick) {
+    agent.tick = state.tick;
+    agent.pending = challenge.decide(tankView(state, agent.id)).then(command => { agent.command = command; });
+  }
+  return agent.pending;
+}
+
+function onStepError(error) {
+  preview();
+  element('notice').textContent = error.message;
+  element('notice').hidden = false;
 }
 
 /** 以同样的种子生成缩略图和战场，切换设置不消耗游戏时间。 */
 function preview() {
+  challenge.close();
+  challenger = null;
   formation.options[0].disabled = humans === 3;
   if (humans === 3 && formation.value === '0') formation.value = String(FORMATIONS.findIndex(([, teams]) => new Set(teams).size === 3 && teams.length === 3));
   const teams = FORMATIONS[Number(formation.value)][1];
@@ -194,7 +221,17 @@ function preview() {
     return human ? { playerId: 'human-' + human, nickname: '玩家 ' + human }
       : { playerId: 'bot-' + id, nickname: CALLSIGNS[id] };
   });
-  stage.load(new TankMatch(options, players, teams.map((_, id) => seats.includes(id) ? null : new TankBot())), true);
+  const controllers = teams.map((_, id) => seats.includes(id) ? null : new TankBot());
+  if (challenge.selected) {
+    const id = teams.findIndex((team, i) => !seats.includes(i) && team !== teams[seats[0]]);
+    if (id >= 0) {
+      const agent = challenger = { id, tick: -1 };
+      controllers[id] = { decide: () => agent.command };
+      players[id].nickname = challenge.selected.nickname;
+      challenge.hint.textContent = '对手为 ' + challenge.selected.nickname + '。暂停超过 90 秒需重新开局。';
+    } else challenge.hint.textContent = '请调整对战阵型，给玩家 1 留一个机器人对手。';
+  }
+  stage.load(new TankMatch(options, players, controllers), true);
   selectChoice(drivers, humans);
   selectChoice(element('arenas'), arena);
   for (const button of element('arenas').children) {
@@ -215,15 +252,26 @@ for (const button of drivers.children) {
   button.onclick = () => { humans = Number(button.dataset.value); preview(); };
 }
 formation.replaceChildren(...FORMATIONS.map(([name], i) => new Option(name, i)));
-formation.value = '1';
+formation.value = challenge.direct ? '0' : '1';
 formation.onchange = cooperate.onchange = seed.oninput = preview;
 element('random').onclick = () => { randomize(); preview(); };
 element('reset').onclick = () => { if (!seed.checkValidity()) randomize(); preview(); };
 element('open-guide').onclick = () => { if (stage.running) stage.pause(); guide.showModal(); };
-start.onclick = () => {
+start.onclick = async () => {
   if (stage.preview || (stage.finished && !stage.replay)) {
     if (!seed.reportValidity()) return;
     if (stage.finished) preview();
+    try {
+      challenge.validate();
+      if (challenge.selected) {
+        element('options').disabled = element('import').disabled = start.disabled = true;
+        await challenge.open(challenger?.id ?? -1, stage.match.state.seed);
+        if (!challenge.path) return;
+      }
+    } catch (error) {
+      onStepError(error);
+      return;
+    } finally { start.disabled = false; }
     stage.play();
   } else stage.toggle();
   if (stage.running) {

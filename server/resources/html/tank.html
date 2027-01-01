@@ -24,6 +24,7 @@
       <nav aria-label="游戏功能">
         <button type="button" id="open-guide" class="subtle"><span data-icon="book"></span>玩法说明</button>
         <a href="tank_match.html" class="subtle" data-plugin="agent_lab" hidden><span data-icon="trophy"></span>AI 编程赛</a>
+        <a href="agent_arena.html?game=tank" class="subtle" data-plugin="agent_lab" hidden>多阶段比赛</a>
       </nav>
     </div>
     <p class="notice" role="alert" id="notice" hidden></p>
@@ -63,6 +64,12 @@
             <select id="formation"></select>
           </div>
           <label id="cooperate-row" hidden><input type="checkbox" id="cooperate">玩家 1 和玩家 2 并肩作战</label>
+          <div class="field" id="challenge" hidden>
+            <label class="label" for="challenge-match">挑战参赛 Bot</label>
+            <select id="challenge-match"></select>
+            <select id="challenge-version" aria-label="参赛 Bot 版本" hidden></select>
+            <small id="challenge-hint" role="status"></small>
+          </div>
           <div class="field">
             <span class="label">战场地图</span>
             <div class="map-options" id="arenas" role="group" aria-label="战场地图"></div>

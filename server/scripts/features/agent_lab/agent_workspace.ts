@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import toolFeedback from '../../../lilanode/server/config/agents/tool_feedback.json' with { type: 'json' };
@@ -14,6 +14,7 @@ const FINAL_FILE = 'final_bot.js';
 const TEMP_EXTENSION = '.tmp';
 const MAX_REPLAY_BYTES = 12 * 1024 * 1024;
 const MAX_METADATA_BYTES = 2 * 1024 * 1024;
+const MAX_ARENA_BYTES = 64 * 1024 * 1024;
 const WORK_LOG_FILE = 'events.jsonl';
 const HASH_ALGORITHM = 'sha256';
 const HASH_ENCODING = 'hex';
@@ -23,7 +24,7 @@ const INVALID_REPLAY_ID = '对局 ID 无效';
 const REPLAY_VERSION_FIELD = 'formatVersion';
 
 /** 比赛组和单局模拟使用的固定元数据文件名。 */
-type MatchMetadataFile = 'match.json' | 'latest_simulation.json' | 'simulation.json';
+type MatchMetadataFile = 'match.json' | 'latest_simulation.json' | 'simulation.json' | 'arena.json' | 'index.json';
 
 /** 一批模拟中单局回放的保存参数。 */
 interface ReplayArtifact {
@@ -58,6 +59,20 @@ class AgentWorkspace {
   /** 创建指向已验证目录的工作区。 */
   private constructor(private readonly directory: string, private readonly maxSourceBytes: number) {}
 
+  /** 只遍历指定宿主目录下的真实 UUID 子目录，不跟随目录链接。 */
+  public static async list(directoryName: string) {
+    if (!AGENT_ID_PATTERN.test(directoryName)) throw new Error('工作区标识无效');
+    try {
+      const base = await this.requireDirectory(BIN_DIRECTORY);
+      const root = await this.requireDirectory(join(base, directoryName), base);
+      return (await readdir(root, { withFileTypes: true })).filter(item => item.isDirectory() && isArtifactId(item.name))
+        .map(item => item.name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === FILE_NOT_FOUND) return [];
+      throw error;
+    }
+  }
+
   /** 创建 `.bin` 下的私有任务目录，或安全地重新打开已有目录。 */
   public static async open(directoryName: string, runId: string, maxSourceBytes: number, create = false): Promise<AgentWorkspace> {
     if (!isArtifactId(runId) || !AGENT_ID_PATTERN.test(directoryName)) throw new Error('工作区标识无效');
@@ -89,12 +104,14 @@ class AgentWorkspace {
 
   /** 保存可独立查阅的比赛元数据。 */
   public writeMetadata(name: MatchMetadataFile, value: object): Promise<void> {
-    return this.writeArtifact(name, JSON.stringify(value, null, 2));
+    const json = name === 'arena.json' ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+    if (name === 'arena.json' && Buffer.byteLength(json) > MAX_ARENA_BYTES) throw new Error('赛事档案超过容量限制');
+    return this.writeArtifact(name, json);
   }
 
   /** 读取并解码固定名称的比赛元数据。 */
   public async readMetadata<T>(name: MatchMetadataFile): Promise<T> {
-    return JSON.parse(await this.readArtifact(name, MAX_METADATA_BYTES)) as T;
+    return JSON.parse(await this.readArtifact(name, name === 'arena.json' ? MAX_ARENA_BYTES : MAX_METADATA_BYTES)) as T;
   }
 
   /** 将可分页查询的工作记录同步归档为逐行 JSON。 */
