@@ -219,10 +219,14 @@ function main() {
       const packageDirectory = stagedPackages.get(name);
       const output = runNpm(['pack', '--offline', '--ignore-scripts', '--json', '--pack-destination', tarballsDir], packageDirectory);
       const packed = JSON.parse(output);
-      if (!Array.isArray(packed) || packed.length !== 1 || !packed[0].filename) {
+      // npm pack --json 可能返回单元素数组，也可能返回以包名为键的对象。
+      const entry = Array.isArray(packed) ? packed[0] : packed?.[name];
+      const filename = entry?.filename;
+      if (typeof filename !== 'string' || Object.keys(packed).length !== 1 ||
+          !filename.endsWith('.tgz') || path.basename(filename) !== filename) {
         fail(`npm pack 未返回预期结果: ${name}`);
       }
-      tarballs.push(path.join(tarballsDir, packed[0].filename));
+      tarballs.push(path.join(tarballsDir, filename));
     }
 
     const dependencies = Object.fromEntries(manifests.map((manifest) => [manifest.name, manifest.version]));
