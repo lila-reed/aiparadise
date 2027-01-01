@@ -3,6 +3,7 @@ import type { SqliteDatabase } from '../../../lilanode/server/scripts/sqlite/con
 import type { AgentMatchRow } from '../../../lilanode/server/scripts/sqlite/agent_run_store.js';
 import { AGENT_RUN_STATUS } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import type { CompetitionGame } from './match_archive.js';
+import type { CUP_GAME } from './ra2_cup_field.js';
 
 const EXTENSION = 'agent_match_history';
 
@@ -12,7 +13,7 @@ function createMatchHistory(db: SqliteDatabase) {
   let statement: ReturnType<SqliteDatabase['prepare']> | undefined;
   return {
     reset() { statement = undefined; },
-    list(owner: number, game: CompetitionGame, offset: number, limit: number) {
+    list(owner: number, game: CompetitionGame | typeof CUP_GAME, offset: number, limit: number) {
       const { queued, running, completed, failed, interrupted } = AGENT_RUN_STATUS;
       statement ??= db.prepare(`
         SELECT match_id AS id, MIN(created_at) AS createdAt, COUNT(*) AS playerCount,

@@ -58,6 +58,15 @@
           "description": "让 AI 编写坦克 Bot，参加单挑、组队、混战和循环联赛",
           "allowUser": true,
           "allowAdmin": true
+        },
+        {
+          "plugin": "agent_lab",
+          "path": "/html/ra2_match.html",
+          "icon": "📡",
+          "title": "红色警戒 2 编程赛",
+          "description": "让 AI 编写指挥 Bot，在复刻版服务器上训练、参赛和复盘",
+          "allowUser": true,
+          "allowAdmin": true
         }
       ]
     },

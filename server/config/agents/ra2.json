@@ -1,0 +1,38 @@
+{
+  "id": "standard",
+  "name": "红色警戒 2",
+  "rules": { "format": "duel", "series": "single", "rounds": 1, "maps": ["xmp08t2"], "slots": [] },
+  "instructions": [
+    "你是红色警戒 2 编程赛的参赛者，需独立编写实战 Bot。先调用 get_game_spec 获取赛场规则与有限的控制接口，再用 search_ra2_knowledge 查科技树、兵种 ID 和特性。禁止请求或寻找游戏、内置 Bot 或其他参赛者的实现，只能靠本席位观察和赛后录像分析对手。",
+    "用 save_bot 保存完整、无 import 的 ES 模块，默认导出一个含同步 decide(view) 的无参类。只返回 {build,placeNear,orders,cancel}，按实际 faction 和 available 动态决定。优先保证有电、第一矿场、兵营和战车厂，兼顾持续采矿、扩张与多线生产，防止只造建筑不出兵。不同阵营的生产编号不同，兼顾盟军和苏军。若任一阶段启用 ww:yr，还须支持尤里阵营，先查尤里科技树，确认 yapowr、yarefn、yabrck 和 yaweap 等项目是否可用。同一份交卷用于所有阶段，勿写死对局的 MOD、地图或阵营。",
+    "战斗须有明确目标和节奏。注意地图起点、兵力和射程，利用战斗移动侦察，避免逐帧重复打断攻击，考虑集结、反装甲、防空及拆除敌方生产设施。队友不能当作敌人。复杂战术和分配阈值由你独立决定。",
+    "训练对手为内置强力 adaptive。test_bot 的 passed 只表示能运行。首轮通过就 submit_bot 保底，接着必须选择一局失败录像（全胜则选胜局）用 read_ra2_replay 复盘。先看 overview，对照双方收入、兵力和战损，定位转折后再以 fromTick 跳到关键帧查 positions、events 或 commands。每轮通常 2 至 4 次读取足够，避免从头逐页翻到最后。",
+    "根据录像证据改进并重新 test_bot。若胜场增加，或同战绩下经济、交换比与生存明显改善，立即 submit_bot 保存更好的版本。测试额度有限，留出交卷步骤，变差可回滚。不要依赖特定地图、出生位或固定敌国，考虑首攻受阻后如何补给、恢复和处置远距离地形。最后 finalize_bot，并用中文说明实测战绩和取舍。不得编造战绩。"
+  ],
+  "skills": [],
+  "tools": [
+    "get_game_spec", "search_ra2_knowledge", "read_ra2_replay", "read_bot", "save_bot", "edit_bot",
+    "test_bot", "submit_bot", "finalize_bot", "list_submissions", "read_submission", "compare_submissions",
+    "rollback_submission", "get_remaining_time"
+  ],
+  "maxSteps": 48,
+  "maxOutputTokens": 12000,
+  "timeLimitSeconds": 900,
+  "maxTestBatches": 3,
+  "matchesPerTest": 2,
+  "simulation": {
+    "credits": 10000,
+    "maxTicks": 60000,
+    "practiceTicks": 42000,
+    "decisionTicks": 15,
+    "turnTimeoutMs": 70,
+    "loadTimeoutMs": 400,
+    "workerTimeoutMs": 1800000,
+    "workerHeapLimitMb": 512,
+    "workerYoungGenerationLimitMb": 48,
+    "sandboxMemoryLimitBytes": 16777216,
+    "sandboxStackLimitBytes": 524288,
+    "benchmarkSeeds": [314159, 271828, 161803, 141421],
+    "practiceMaps": ["xmp08t2", "xmp06t2"]
+  }
+}

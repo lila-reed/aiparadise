@@ -5,11 +5,13 @@ import { AgentWorkspace } from './agent_workspace.js';
 import { FILE_NOT_FOUND } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_constants.js';
 import type { GameAgentInput } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_manager.js';
 import type { MatchResult } from './simulation_worker.js';
+import { RA2_GAME } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
 
 /** 目录由受信任的游戏 ID 选择，兼容已有 Snake01 归档。 */
 const MATCH_DIRECTORIES = {
   [SNAKE01_MATCH.gameId]: 'snake01_matches',
   [TANK_GAME]: 'tank_matches',
+  [RA2_GAME]: 'ra2_matches',
 } as const;
 export type CompetitionGame = keyof typeof MATCH_DIRECTORIES;
 const MATCH_FILE = 'match.json';
@@ -66,7 +68,9 @@ type MatchSimulation = {
   seed: number;
   /** 上一次成功模拟。只串联同场提交，旧归档和首场均可缺省。 */
   previousId?: string;
-} & ({ summary: MatchResult['summary']; error?: never } | { error: string; summary?: never });
+  /** 长赛程中途可查阅已经完成的局，和上次完整战报分开标识。 */
+  incomplete?: boolean;
+} & ({ summary: MatchResult['summary']; error?: string } | { error: string; summary?: never });
 
 /** 管理一场比赛的元数据、选手工作区及模拟产物。 */
 class MatchArchive {
@@ -89,22 +93,39 @@ class MatchArchive {
   /** 返回比赛中指定席位的工作区。 */
   public openPlayer(runId: string) { return this.workspace.openChild(runId); }
 
-  /** 创建单独的模拟子目录，失败和成功均可追溯。 */
-  public async createSimulation(keepHistory = false) {
-    const previousId = keepHistory ? (await this.readLatestSimulation())?.id : undefined;
-    const id = randomUUID();
-    const directory = await this.workspace.openChild(id, true);
+  /** 在锁定本次模拟后重新核对最新进度，续赛只能沿用原目录和历史链。 */
+  public async createSimulation(keepHistory = false, resumeId?: string) {
+    const latest = keepHistory ? await this.readLatestSimulation() : null;
+    const resume = resumeId && latest?.id === resumeId && latest.incomplete && latest.summary ? latest : undefined;
+    if (resumeId && !resume) throw new Error('赛程已变更，请重新读取本场比赛');
+    const previousId = resume ? resume.previousId : latest?.id;
+    const id = resume?.id ?? randomUUID();
+    const directory = await this.workspace.openChild(id, !resume);
+    const createdAt = resume?.createdAt ?? new Date().toISOString();
+    let progress = resume?.summary;
+    /** 先保存场次索引，最后更新比赛页指向的记录。 */
+    const persist = async (simulation: MatchSimulation) => {
+      await directory.writeMetadata(SIMULATION_FILE, simulation);
+      if (simulation.summary) await this.workspace.writeMetadata(LATEST_FILE, simulation);
+      return simulation;
+    };
     return {
       id,
+      resumed: resume?.summary && { workspace: directory, summary: resume.summary },
+      /** 长赛程按局归档，避免把数十份原生录像拼成一个超大 JSON。 */
+      saveGame: (gameId: string, replay: object) => directory.writeReplay(gameId, replay),
+      checkpoint: async (seed: number, summary: MatchResult['summary']) => {
+        progress = summary;
+        await persist({ id, createdAt, seed, previousId, summary, incomplete: true });
+      },
       finish: async (seed: number, result: MatchResult | Error) => {
-        const metadata = { id, seed, createdAt: new Date().toISOString(), previousId };
-        const simulation: MatchSimulation = result instanceof Error
-          ? { ...metadata, error: result.message }
-          : { ...metadata, summary: result.summary };
-        if (!(result instanceof Error)) await directory.writeReplay(id, result.replay);
-        await directory.writeMetadata(SIMULATION_FILE, simulation);
-        if (simulation.summary) await this.workspace.writeMetadata(LATEST_FILE, simulation);
-        return simulation;
+        const metadata = { id, seed, createdAt, previousId };
+        if (result instanceof Error) {
+          return progress ? persist({ ...metadata, summary: progress, error: result.message, incomplete: true })
+            : persist({ ...metadata, error: result.message });
+        }
+        await directory.writeReplay(id, result.replay);
+        return persist({ ...metadata, summary: result.summary });
       },
     };
   }
@@ -128,6 +149,14 @@ class MatchArchive {
   public async readSimulation(id: string) {
     const directory = await this.workspace.openChild(id);
     return directory.readMetadata<MatchSimulation>(SIMULATION_FILE);
+  }
+
+  /** 先检查模拟记录中的场次归属，禁止用选手目录或其他赛程的 ID 替换。 */
+  public async openGame(id: string, replayId: string) {
+    const simulation = await this.readSimulation(id);
+    const games = simulation.summary?.games;
+    if (!Array.isArray(games) || !games.some(game => game.replayId === replayId)) return null;
+    return this.workspace.openChild(id);
   }
 }
 

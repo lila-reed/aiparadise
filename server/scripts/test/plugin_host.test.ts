@@ -97,7 +97,8 @@ for (const minimal of [true, false]) {
       assert.equal((await fetch(base + '/html/voice_studio.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       assert.equal(paths.includes('/html/snake01.match.html'), !minimal);
       assert.equal(paths.includes('/html/tank_match.html'), !minimal);
-      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html', '/html/tank_match.html'];
+      assert.equal(paths.includes('/html/ra2_match.html'), !minimal);
+      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html', '/html/tank_match.html', '/html/ra2_match.html'];
       const pageGroups = portal.groups.filter((group: { entries: { path: string }[] }) =>
         group.entries.some(entry => publicAIPagePaths.includes(entry.path)));
       assert.equal(pageGroups.length, minimal ? 0 : 1, 'AI directory, agent lab and match page share one portal group');
@@ -119,7 +120,7 @@ for (const minimal of [true, false]) {
         ...publicAIPagePaths]) {
         assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
       }
-      for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options', '/api/agent-lab/tank-matches']) {
+      for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options', '/api/agent-lab/tank-matches', '/api/agent-lab/ra2-matches', '/api/agent-lab/ra2-cups']) {
         const response = await fetch(base + path);
         assert.equal(response.status, minimal ? 404 : 401, path);
         await response.body?.cancel();

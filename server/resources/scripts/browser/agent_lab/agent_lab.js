@@ -3,6 +3,7 @@ import { AGENT_EVENT, AGENT_LAB_API, AGENT_RUN_STATUS, HTTP_METHOD, HTTP_STATUS,
 import { initializeUserBar, renderUserBar } from '../auth/user-bar.js';
 import { onAuthSuccess } from '../auth/auth_dialog.js';
 import { TANK_GAME, TANK_TEST_MODES } from '../../common/games/tank/tank_protocol.js';
+import { RA2_GAME, RA2_OPPONENTS, RA2_REPLAY_EXTENSION } from '../../common/games/ra2/ra2_protocol.js';
 
 const OPTIONS_PATH = `/${AGENT_LAB_API.options}`;
 const RUNS_PATH = `/${AGENT_LAB_API.runs}`;
@@ -52,7 +53,7 @@ view.seed.max = String(MAX_MATCH_SEED);
 function showTestModes(gameId) {
   if (view.mode.dataset.game === gameId) return;
   view.mode.dataset.game = gameId;
-  const modes = gameId === TANK_GAME ? TANK_TEST_MODES
+  const modes = gameId === RA2_GAME ? RA2_OPPONENTS : gameId === TANK_GAME ? TANK_TEST_MODES
     : { [MATCH_MODE.solo]: '单人测试', [MATCH_MODE.duel]: '双人测试 · 对阵系统 Bot' };
   view.mode.replaceChildren(...Object.entries(modes).map(([value, name]) => new Option(name, value)));
 }
@@ -75,15 +76,31 @@ function runPath(id, ...segments) {
 
 /** 为历史记录和当前结果生成每局的下载链接。 */
 function showReplayDownloads(list, runId, matches) {
-  list.replaceChildren(...matches.map(({ id, seed }, index) => {
+  list.replaceChildren(...matches.map(({ replayId, id = replayId, seed }, index) => {
     const item = document.createElement('li');
     const link = document.createElement('a');
     link.href = `${AGENT_LAB_API.root}${runPath(runId, AGENT_LAB_API.tests, id)}`;
-    link.download = `${view.mode.dataset.game ?? SNAKE01_MATCH.gameId}-${id}${REPLAY_FILE_EXTENSION}`;
+    const gameId = view.mode.dataset.game ?? SNAKE01_MATCH.gameId;
+    link.download = `${gameId}-${id}${gameId === RA2_GAME ? RA2_REPLAY_EXTENSION : REPLAY_FILE_EXTENSION}`;
     link.textContent = `下载第 ${index + 1} 局回放（种子 ${seed}）`;
     item.append(link);
+    if (gameId === RA2_GAME) {
+      const review = document.createElement('a');
+      review.href = 'ra2_match.html?' + new URLSearchParams({ run: runId, replay: id });
+      review.target = '_blank';
+      review.rel = 'noopener';
+      review.textContent = '查看复盘 ↗';
+      item.append(' · ', review);
+    }
     return item;
   }));
+}
+
+/** 只显示对局摘要，较大的原生录像按需下载。 */
+function showSimulation(runId, matches) {
+  view.matchJson.textContent = JSON.stringify(matches.map(({ summary }) => summary), null, JSON_INDENT);
+  showReplayDownloads(view.replayDownloads, runId, matches);
+  view.match.hidden = false;
 }
 
 /** 判断任务状态是否还需要轮询。 */
@@ -128,6 +145,8 @@ async function loadOptions() {
   aiUser.replaceChildren(new Option('选择 AI 用户', ''));
   for (const { id, matchesPerTest } of data.games) matchesPerTestByGame.set(id, matchesPerTest);
   game.replaceChildren(...data.games.map((entry) => new Option(entry.name, entry.id)));
+  const requestedGame = new URL(location.href).searchParams.get('game');
+  if (data.games.some(entry => entry.id === requestedGame)) game.value = requestedGame;
   for (const user of data.aiUsers) {
     const option = new Option(user.available ? user.name : `${user.name}（不可用）`, user.id);
     option.disabled = !user.available;
@@ -197,10 +216,18 @@ function appendEvent(event) {
   heading.textContent = `${localTime} · ${label}${data.toolName ? ` · ${data.toolName}` : ''}`;
   body.textContent = typeof text === 'string' ? text : JSON.stringify(data, null, JSON_INDENT);
   if (typeof text === 'string') lastText = { type, node: body };
-  if (type === AGENT_EVENT.simulation && data.id) {
+  if ((type === AGENT_EVENT.simulation && data.id) || (type === AGENT_EVENT.benchmark && data.matches?.[0]?.replayId)) {
     const list = document.createElement('ul');
     showReplayDownloads(list, selected, data.matches ?? [data]);
     row.append(list);
+  }
+  if (view.mode.dataset.game === RA2_GAME) {
+    if (type === AGENT_EVENT.simulationStart) view.match.hidden = true;
+    if (type === AGENT_EVENT.simulation) {
+      showSimulation(selected, data.matches ?? [data]);
+      showNotice();
+    }
+    if (type === AGENT_EVENT.simulationError) showNotice(data.message);
   }
   details.append(heading, body);
   row.prepend(details);
@@ -233,12 +260,13 @@ async function refreshRun(id) {
     view.deliverable.hidden = run.status !== AGENT_RUN_STATUS.completed;
     const matchesPerTest = matchesPerTestByGame.get(run.game) ?? 1;
     view.simulate.hidden = matchesPerTest < 1;
-    view.simulateButton.textContent = `运行 ${matchesPerTest} 局模拟`;
+    view.simulateButton.textContent = data.simulating ? '联机对战中…' : `运行 ${matchesPerTest} 局模拟`;
+    view.simulateButton.disabled = Boolean(data.simulating || simulating);
     const running = isRunActive(run.status);
     if (running) active = true;
     else if (active) await loadRuns();
     updateLaunch();
-    if (data.hasMore || running || active || simulating) schedule(id, data.hasMore ? 0 : POLL_MS);
+    if (data.hasMore || running || active || simulating || data.simulating) schedule(id, data.hasMore ? 0 : POLL_MS);
   } catch (error) {
     if (selected === id) {
       showNotice(error.message);
@@ -344,6 +372,7 @@ view.simulate.addEventListener('submit', async (event) => {
   const id = selected;
   if (!id || simulating) return;
   simulating = true;
+  let background = false;
   view.simulateButton.disabled = true;
   view.match.hidden = true;
   showNotice('正在模拟对局…');
@@ -351,15 +380,17 @@ view.simulate.addEventListener('submit', async (event) => {
   try {
     const data = await api(runPath(id, AGENT_LAB_API.tests), { mode: view.mode.value, ...(seed === '' ? {} : { seed: Number(seed) }) });
     if (selected !== id) return;
-    const matches = data.matches ?? [data];
-    view.matchJson.textContent = JSON.stringify(matches.map(({ summary }) => summary), null, JSON_INDENT);
-    showReplayDownloads(view.replayDownloads, id, matches);
-    view.match.hidden = false;
+    if (data.running) {
+      background = true;
+      showNotice('对战在后台运行，完成后可从任务记录下载各局录像。');
+      return;
+    }
+    showSimulation(id, data.matches ?? [data]);
     showNotice();
   } catch (error) { if (selected === id) showNotice(error.message); }
   finally {
     simulating = false;
-    view.simulateButton.disabled = false;
+    view.simulateButton.disabled = background && selected === id;
     if (selected) schedule(selected, 0);
   }
 });

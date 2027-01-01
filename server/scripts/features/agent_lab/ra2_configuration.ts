@@ -1,0 +1,148 @@
+import { z } from 'zod';
+import configuration from '../../../config/agents/ra2.json' with { type: 'json' };
+import type { GameCatalog, GameDefinition } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_configuration.js';
+import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from '../../../resources/scripts/common/match_protocol.js';
+import {
+  RA2_COUNTRIES, RA2_GAME, RA2_MAX_SEATS, RA2_OPPONENTS, RA2_RANDOM_POSITION, RA2_TOOLS,
+} from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
+import { RA2_FORMATS, RA2_SERIES, ra2RosterError } from '../../../resources/scripts/common/games/ra2/ra2_tournament.js';
+
+const keys = <T extends object>(value: T) => Object.keys(value) as (keyof T & string)[];
+const SEED = z.int().min(0).max(MAX_MATCH_SEED);
+const MAP = z.string().regex(/^[a-zA-Z0-9_:.-]{1,160}$/);
+const MAP_POOL = z.array(MAP).min(1).max(512).refine(value => new Set(value).size === value.length);
+export const RA2_MODS = z.array(z.string().regex(/^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$/).max(96))
+  .max(64).refine(value => new Set(value).size === value.length);
+const STAGE = z.strictObject({
+  name: z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u),
+  system: z.enum(['league', 'groups', 'swiss', 'single', 'double']),
+  teamSize: z.literal([1, 2, 3, 4]), melee: z.boolean().default(false),
+  rounds: z.int().min(1).max(12).default(1), groups: z.int().min(1).max(6).default(1),
+  advance: z.int().min(0).max(MAX_REPLAY_PLAYERS).default(0), maps: MAP_POOL, mods: RA2_MODS.default([]),
+});
+const SLOT = z.strictObject({
+  country: z.enum(keys(RA2_COUNTRIES)), position: z.int().min(RA2_RANDOM_POSITION).lt(RA2_MAX_SEATS),
+});
+export const RA2_SLOT = { country: '?', position: RA2_RANDOM_POSITION } as const;
+export const RA2_REVIEW_SECTIONS = ['overview', 'events', 'commands', 'positions'] as const;
+export const RA2_REVIEW_KIND_LIMIT = 64;
+export const RA2_RULE_SCHEMA = z.strictObject({
+  format: z.enum(keys(RA2_FORMATS)), series: z.enum(keys(RA2_SERIES)), rounds: z.int().min(1).max(5),
+  maps: MAP_POOL, mods: RA2_MODS.optional(), stages: z.array(STAGE).min(1).max(12).optional(),
+  slots: z.array(SLOT).max(MAX_REPLAY_PLAYERS).default([]),
+}).refine(r => (r.series === 'stages') === Boolean(r.stages), '请选择完整的多阶段赛程');
+export const RA2_REMATCH_SCHEMA = z.strictObject({
+  rules: RA2_RULE_SCHEMA.optional(), seed: SEED.optional(), resumeId: z.uuid().optional(),
+}).refine(body => !body.resumeId || (body.rules === undefined && body.seed === undefined), '续赛不能修改规则或种子');
+export const RA2_MODE_SCHEMA = z.enum(keys(RA2_OPPONENTS));
+export type Ra2Rules = z.infer<typeof RA2_RULE_SCHEMA>;
+
+/** 服务端预算。报名参数和 Agent 工具都不能提供路径、端口、指令上限或游戏包。 */
+export const RA2_SIMULATION_SCHEMA = z.strictObject({
+  credits: z.int().positive().max(1000000), maxTicks: z.int().positive(), practiceTicks: z.int().positive(),
+  decisionTicks: z.int().min(15), turnTimeoutMs: z.int().positive(), loadTimeoutMs: z.int().positive(),
+  workerTimeoutMs: z.int().positive(), workerHeapLimitMb: z.int().positive(), workerYoungGenerationLimitMb: z.int().positive(),
+  sandboxMemoryLimitBytes: z.int().positive(), sandboxStackLimitBytes: z.int().positive(),
+  benchmarkSeeds: z.array(SEED).min(1), practiceMaps: z.array(MAP).min(1),
+});
+export type Ra2Simulation = z.infer<typeof RA2_SIMULATION_SCHEMA>;
+
+/** 未指定的全体席位统一随机；指定时必须与报名顺序逐一对应。 */
+export function ra2RulesFor(raw: unknown, count: number): Ra2Rules {
+  const rules = RA2_RULE_SCHEMA.parse(raw);
+  if (rules.stages) {
+    rules.maps = rules.stages[0].maps;
+    rules.mods = rules.stages[0].mods;
+  }
+  if (!rules.slots.length) rules.slots = Array.from({ length: count }, () => ({ ...RA2_SLOT }));
+  return rules;
+}
+
+/** 联赛允许多组队伍使用同一张小图，每一对报名者都有机会相遇。 */
+export function ra2EntryError(raw: unknown, count?: number) {
+  if (count === undefined) return null;
+  const rules = ra2RulesFor(raw, count);
+  const issue = ra2RosterError(rules, count);
+  if (issue) return issue;
+  if (rules.slots.length !== count) return '国家和出生位配置必须与报名人数相同';
+  const fixed = rules.slots.map(s => s.position).filter(p => p !== RA2_RANDOM_POSITION);
+  return new Set(fixed).size === fixed.length ? null : '指定的出生位重复，请选择不同位置或随机';
+}
+
+/** 由双方联机握手取得的地图信息。不把 MOD 路径、摘要或本地安装详情返回浏览器。 */
+export interface Ra2Map { id: string; title: string; players: number; requiredMods?: string[] }
+export interface Ra2Mod { id: string; version: string; requires?: string[] }
+
+/** 所有候选地图都必须能容纳该赛程的最大一局与指定出生位。 */
+export function ra2MapError(rules: Ra2Rules, maps: Ra2Map[], mods: Ra2Mod[] = []) {
+  let count = rules.slots.length;
+  for (const stage of rules.stages ?? [undefined]) {
+    const selected = stage ? stage.mods : rules.mods ?? [];
+    const needed = stage ? stage.melee ? Math.ceil(count / (stage.system === 'groups' ? stage.groups : 1) / stage.teamSize)
+      * stage.teamSize : stage.teamSize * 2 : rules.format === 'melee' ? count : RA2_FORMATS[rules.format].maxPlayers;
+    for (const id of selected) {
+      if (!mods.some(m => m.id === id)) return '对战服务没有可用的 MOD ' + id;
+    }
+    if (rules.slots.some(s => s.country === 'yuricountry') && !selected.includes('ww:yr')) return '指定尤里国家需要在每个阶段启用 ww:yr';
+    for (const id of stage?.maps ?? rules.maps) {
+      const map = maps.find(m => m.id === id);
+      if (!map) return '对战服务没有可用的地图 ' + id;
+      if (map.players < needed) return map.title + ' 最多支持 ' + map.players + ' 个席位';
+      if (rules.slots.some(s => s.position >= map.players)) return map.title + ' 没有指定的出生位';
+      const missing = map.requiredMods?.filter(m => !selected.includes(m));
+      if (missing?.length) return map.title + ' 需要启用 ' + missing.join('、');
+    }
+    if (stage?.advance) count = stage.advance;
+  }
+  return null;
+}
+
+/** 每席只获得公开的本场规则，不附带其他选手的输入、对话或代码。 */
+export function ra2CompetitionPrompt(raw: object, count: number, index: number, ticks: number) {
+  const { format, series, rounds, maps, slots, stages, mods } = ra2RulesFor(raw, count);
+  const { country, position } = slots[index];
+  const group = RA2_FORMATS[format];
+  const pool = (ids: string[]) => ids.length <= 12 ? ids.join('、') : ids.slice(0, 12).join('、') + '等 ' + ids.length + ' 张';
+  const extra = stages ? stages.flatMap(stage => stage.mods) : mods ?? [];
+  const modInfo = extra.length ? '按实际可用的 v.available、价格和队列决策。MOD 可能改变基础版单位和科技。' +
+    (extra.includes('ww:yr') ? '尤里复仇中还可能出现 yuricountry，尤里阵营可从 yapowr、yabrck、yarefn、yaweap 等可用项目开始。' : '') : '';
+  const overview = stages ? [
+    '按以下阶段比赛，使用同一份交卷。你是第 ' + (index + 1) + ' 席，' + RA2_COUNTRIES[country] + '，每局最多 ' + ticks + ' 帧。',
+    ...stages.map((s, i) => '阶段 ' + (i + 1) + '，' + s.system + '，每队 ' + s.teamSize + ' 人，' +
+      (s.melee ? '混战' : '两队对战') + '，地图 ' + pool(s.maps) + '，MOD ' + (s.mods.join('、') || '原版')),
+  ] : [
+    '本场为红色警戒 2 ' + group.name + ' · ' + RA2_SERIES[series] + '。报名 ' + count + ' 席，' +
+      (series === 'cup' ? '逐轮淘汰至决赛' : rounds + ' 轮') + '，每局最多 ' + ticks + ' 帧。',
+    '每队 ' + group.teamSize + ' 席。你是第 ' + (index + 1) + ' 席，' + RA2_COUNTRIES[country] + '，' +
+      (position < 0 ? '随机出生位' : '出生位 ' + (position + 1)) + '。地图池 ' + pool(maps) + '。',
+    '附加 MOD ' + (mods?.join('、') || '无'),
+  ];
+  return [...overview, modInfo,
+    '实际参战和队伍编号以每局 v.player、v.team、v.starts 为准。测试是对强力 Bot 的独立单挑。',
+    '首次通过后提交保底，再选一局用 read_ra2_replay 复盘并迭代。训练打平或战败仍能通过运行测试，需凭战绩和战场表现选择提交。保留最后两步给提交和确认交卷。',
+  ].join('\n');
+}
+
+/** 仅为本站注册检索与本任务录像工具，沿用公共运行时的倒计时和工具校验。 */
+export function registerRa2Agent(catalog: GameCatalog) {
+  if (catalog.games.has(RA2_GAME)) return;
+  const game: GameDefinition = structuredClone(configuration);
+  const readTool = (handler: string, description: string, properties: object, required: string[]) => ({
+    handler, description, allowAfterTimeout: false,
+    inputSchema: { type: 'object' as const, properties, required, additionalProperties: false },
+    outputSchema: { type: 'object' as const, properties: { report: { type: 'string' } }, required: ['report'] },
+  });
+  catalog.tools[RA2_TOOLS.knowledge] = readTool(RA2_TOOLS.knowledge, '搜索基础版国家、兵种、数值、科技树、克制和常用战术，支持中文与单位 ID。', {
+    query: { type: 'string', minLength: 1, maxLength: 120 },
+  }, ['query']);
+  catalog.tools[RA2_TOOLS.review] = readTool(RA2_TOOLS.review,
+    '读取本任务 test_bot 返回的 replayId。overview 看经济和存量，events 看生产、战损、拒单等，commands 看双方输入。positions 看不早于 fromTick 的首个采样帧内单位坐标和生命值。按 player 筛选（0 全部、1 自己、2 对手）。kind 填 * 表示全部，events 和 commands 支持 availableKinds 列出的类型，如 unit:destroyed、order:attack。fromTick、offset 从 0 起，用 nextOffset 翻页。', {
+      replayId: { type: 'string' }, section: { type: 'string', enum: RA2_REVIEW_SECTIONS },
+      player: { type: 'integer', minimum: 0, maximum: RA2_MAX_SEATS }, kind: { type: 'string', maxLength: RA2_REVIEW_KIND_LIMIT },
+      fromTick: { type: 'integer', minimum: 0 }, offset: { type: 'integer', minimum: 0 },
+    }, ['replayId', 'section']);
+  if (!game.tools.every(id => Object.hasOwn(catalog.tools, id))) throw new Error('红警编程赛工具未注册');
+  if (![game.maxSteps, game.maxOutputTokens, game.maxTestBatches, game.matchesPerTest, game.timeLimitSeconds]
+    .every(n => Number.isSafeInteger(n) && n > 0) || game.matchesPerTest > 4) throw new Error('红警编程赛预算无效');
+  catalog.games.set(RA2_GAME, new Map([[game.id, game]]));
+}

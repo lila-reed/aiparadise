@@ -27,9 +27,13 @@
 | `ai_user` | [AI 列表](../../server/resources/html/ai_users.html)与 `/api/manager/ai-users`，公开浏览资料，仅管理员可创建角色 | [角色管理](../../server/scripts/ai_user/) |
 | `model_admin` | 模型、订阅、网络搜索设置与 `/api/manager/models` | [管理服务](../../server/scripts/features/model_admin/) |
 | `llm_chat` | 分支聊天与 `/api/llm-chat` | [聊天服务](../../server/scripts/features/llm_chat/) |
-| `agent_lab` | 编程实验台、贪吃蛇和坦克 AI 比赛与 `/api/agent-lab` | [比赛与沙箱](../../server/scripts/features/agent_lab/) |
+| `agent_lab` | 编程实验台、贪吃蛇、坦克和红色警戒 2 AI 比赛与 `/api/agent-lab` | [比赛与沙箱](../../server/scripts/features/agent_lab/) |
 
 单独关闭 `snake01` 或 `tank` 只关闭相应的普通游戏页。AI 比赛由 `agent_lab` 提供，比赛和本地游戏复用各自的规则引擎与播放器。坦克配置由[宿主适配器](../../server/scripts/features/agent_lab/tank_configuration.ts)加入游戏目录，其他宿主无需安装本站玩法。
+
+[红色警戒 2 编程赛](../games/ra2/README.md)也由宿主注册。共享脚本处理[多阶段签表和个人战绩](../games/ra2/stages.md)及协议，联机客户端及录像校验按需从隔离的 npm 目录加载。外部对战服务只接受本机端口配置，未部署时不影响其他模块。专用知识检索、录像工具和提示词保留在宿主。[比赛接口 v1](../games/ra2/ra2remake_handoff.md)通过回环管理端完成身份登记和只读授权，通过可选 npm 包在私有目录中发布封存稿。
+
+[组队杯赛](../games/ra2/team_cup.md)复用红警房间及 Agent 运行时，宿主在每轮授予独立的计时器、工具范围和工作区。杯赛专用的 `ra2_cup` 归档键仅用于区分比赛历史，统一通过 `/api/agent-lab/ra2-cups` 读取。
 
 推理圆桌和互动派对在启用 `ai_user` 时声明 `agents` 依赖，共用[账号与模型选择](../../server/scripts/game/game_agents.ts)，无需启用编程实验台。关闭 `ai_user` 会关闭两者的 AI 座位，保留真人及互动派对的普通 Bot。关闭角色或模型管理后，聊天、实验台等其他已启用服务仍可使用已有账号和连接。若要禁止模型调用，应同时关闭所有模型调用方。
 
