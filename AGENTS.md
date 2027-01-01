@@ -34,6 +34,26 @@ node scripts/check_project.cjs
 - 检查命令可单独运行。它检查文档链接、依赖边界和类型，再用临时库及模拟模型跑离线回归。可按需单跑 `node scripts/check_modules.cjs`、`node scripts/check_doc_links.cjs` 和 `node --import tsx --test server/scripts/test/plugin_host.test.ts`。
 - 修改 TypeScript 必须运行 `node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json` 或包含它的完整检查。新增测试可留在 `server/scripts/test/`。仅将确定可离线运行的用例命名为 `*.test.js`、`*.test.ts`。执行旧的 `*_test.ts` 或 `*_live.*` 前先核对其服务、账号和费用。
 
+## AI Paradise 线上部署
+
+用户要求发布时，先在本地运行 `node scripts/check_project.cjs`，提交并推送本次发布的全部提交。用 `git rev-parse HEAD` 与 `git ls-remote origin refs/heads/main` 核对待发布版本。
+
+通过 `ssh Lila_User` 登录。更新脚本同时检查并快进 `~/main_site` 和 `~/aiparadise`，停机前确认两个仓库工作区干净、上游可访问。不要覆盖线上未提交的改动。
+
+在远端主目录依次执行以下三个脚本。也可以从本地用下面这一条命令执行，前一步成功才会继续。
+
+```sh
+ssh Lila_User 'cd ~ && ./stop_web.sh && ./update_web.sh && ./restart_web.sh'
+```
+
+逐步核对标准输出、错误输出和退出码。若停机后更新失败，先核查两个仓库及子模块所处的版本，优先恢复可用服务，排查后再发布。不能把服务恢复当作更新成功。
+
+重启后核对线上提交号和子模块，检查 `aiparadise-web.service` 与 `nginx.service` 均为 `active`，再验证首页、本次变更涉及的页面及接口和本次启动日志。脚本或验收报错时记录具体情况。
+
+```sh
+ssh Lila_User 'cd ~/aiparadise && git rev-parse HEAD && git submodule status && systemctl is-active aiparadise-web.service && systemctl is-active nginx.service && curl -fsS -o /dev/null http://127.0.0.1:3000/'
+```
+
 # lilanode 公共库贡献约定
 
 `server/lilanode/` 由多个项目共用。修改前先判断其他宿主能否独立使用这项能力。仅把可复用的协议、存储、运行时和通用接口放进库中，禁止引入本项目私有逻辑或导入宿主代码。
