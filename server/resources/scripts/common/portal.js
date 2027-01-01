@@ -1,6 +1,14 @@
 /** 首页和静态页面服务共用的配置地址。 */
 export const PORTAL_CONFIG_PATH = '/config/portal.json';
 
+/** 复刻版独立游戏入口，与 AI 比赛服务地址分开配置。 */
+export const RA2_PORTAL = Object.freeze({
+  key: 'ra2remake',
+  endpoint: '/api/manager/ra2remake',
+  defaultUrl: 'https://ra2remake.lila.zone',
+  maxLength: 2048,
+});
+
 /** 入口和页面操作共用当前会话的管理员身份判断。 */
 export function isAdministrator(user) {
   return user?.role === 'super_administrator';

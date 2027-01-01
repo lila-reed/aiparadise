@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { HTTPResponse } from '../../lilanode/server/scripts/contracts/http_response.js';
 import auth from '../../config/auth.json';
+import { RA2_PORTAL } from '../../resources/scripts/common/portal.js';
 import main from '../../config/main.json';
 import { getAdminOperationManager } from './admin_operation_manager.js';
 import { getLoginManager } from './login_manager.js';
@@ -13,7 +14,7 @@ type Action = (request: IncomingMessage) => HTTPResponse | Promise<HTTPResponse>
 export const ACCOUNT_ROOTS = [
   auth.loginPath, auth.registerPath, auth.verifyPath, auth.logoutPath, auth.replayNicknamesPath,
   auth.profilePath, auth.avatarPath, auth.profilePasswordPath, auth.managerLoginPath, auth.managerUsersPath,
-  auth.managerResetDatabasePath, auth.managerShutdownPath,
+  auth.managerResetDatabasePath, auth.managerShutdownPath, RA2_PORTAL.endpoint,
 ];
 
 /** 将账号路由绑定到已初始化的会话服务。 */
@@ -54,6 +55,9 @@ export function accountRoutes(shutdown: () => void) {
       return methods[method](request);
     }
     try {
+      if (path === RA2_PORTAL.endpoint && (method === 'GET' || method === auth.patchMethod)) {
+        return await login.handleExperienceUrl(request);
+      }
       if (path === auth.managerUsersPath && method === 'GET') return login.handleListUsersRequest(request);
       if (path === auth.managerResetDatabasePath && method === auth.requestMethod) return admin.handleResetDatabaseRequest(request);
       const match = userPattern.exec(path);

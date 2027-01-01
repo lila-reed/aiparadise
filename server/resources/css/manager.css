@@ -221,3 +221,7 @@ th,.readonly-profile dt { color: #806d78; }
   #voice-manager header, #voice-manager-content { padding: 16px; }
   #voice-manager .connection-list li > span, #voice-name-form label { flex-basis: 100%; }
 }
+#ra2-portal { display: grid; gap: 12px; margin-bottom: 20px; padding: 18px; border: 1px solid #ecd6df; border-radius: 10px; }
+#ra2-portal label { font-weight: 700; }
+#ra2-url { min-width: 0; width: 100%; padding: 10px; border: 1px solid #d9c3cd; border-radius: 7px; font: inherit; }
+#ra2-status { margin: 0; font-size: .9rem; color: #725963; }

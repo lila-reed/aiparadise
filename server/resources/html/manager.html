@@ -209,6 +209,15 @@
       </section>
       <section id="system-panel" class="manager-panel" hidden>
         <h2>系统操作</h2>
+        <form id="ra2-portal">
+          <label for="ra2-url">红色警戒 2 复刻版体验地址</label>
+          <input id="ra2-url" type="url" required disabled autocomplete="off" aria-describedby="ra2-status">
+          <div>
+            <button class="user-action-button" type="submit" disabled>保存地址</button>
+            <button class="user-action-button" type="button" disabled>恢复默认值</button>
+          </div>
+          <p id="ra2-status" role="status">正在读取体验地址…</p>
+        </form>
         <article class="manager-action-card"><div><h3>清空数据库</h3><p>删除全部用户、登录 Token、模型连接和密钥，随后按配置重新创建初始管理员。</p></div><button id="reset-database" class="danger-button" type="button">清空数据库</button></article>
         <article class="manager-action-card"><div><h3>服务器停机</h3><p>停止接受新的 HTTP 请求并结束服务器进程。</p></div><button id="shutdown-server" class="danger-button" type="button">服务器停机</button></article>
       </section>

@@ -84,6 +84,7 @@ for (const minimal of [true, false]) {
       const portal = await (await fetch(base + '/config/portal.json')).json();
       const paths = portal.groups.flatMap((group: { entries: { path: string }[] }) => group.entries.map(entry => entry.path));
       assert.ok(paths.includes('/html/snake01.html'));
+      assert.ok(paths.includes('https://ra2remake.lila.zone'));
       assert.ok(paths.includes('/html/tank.html'));
       assert.ok(portal.enabledPlugins.includes('tank'));
       assert.equal((await fetch(base + '/html/tank.html', { method: 'HEAD' })).status, 200);
@@ -155,6 +156,7 @@ for (const minimal of [true, false]) {
         });
         assert.equal(ordinaryLogin.status, 200);
         const ordinaryHeaders = { Cookie: ordinaryLogin.headers.get('set-cookie')!.split(';')[0] };
+        assert.equal((await fetch(base + '/api/manager/ra2remake', { method: 'PATCH', headers: ordinaryHeaders })).status, 403);
         assert.equal((await fetch(base + '/api/manager/ai-users', { headers: ordinaryHeaders })).status, 200,
           'ordinary users can read the AI directory');
         assert.equal((await fetch(`${entryUrl}/cartoon-actions`, {
@@ -174,6 +176,19 @@ for (const minimal of [true, false]) {
       });
       assert.equal(login.status, 200);
       const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+      const endpoint = base + '/api/manager/ra2remake';
+      const saveUrl = (url: string) => fetch(endpoint, {
+        method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+      });
+      assert.equal((await fetch(endpoint, { method: 'PATCH' })).status, 403);
+      const custom = 'https://example.org/play?mod=yr#start';
+      assert.equal((await saveUrl(custom)).status, 200);
+      for (const bad of ['javascript:alert(1)', '//example.org', 'https://me:secret@example.org', '']) {
+        assert.equal((await saveUrl(bad)).status, 400);
+      }
+      assert.equal((await (await fetch(endpoint, { headers })).json()).url, custom);
+      const updated = await (await fetch(base + '/config/portal.json')).json();
+      assert.ok(updated.groups.some((group: { entries: { path: string }[] }) => group.entries.some(entry => entry.path === custom)));
       assert.equal((await fetch(base + '/html/voice_studio.html', { headers, method: 'HEAD' })).status, minimal ? 404 : 200);
       assert.equal((await fetch(base + '/lilanode/server/resources/scripts/common/agent_protocol.js')).status, 404);
       const protocol = await fetch(base + '/scripts/common/agent_protocol.js');

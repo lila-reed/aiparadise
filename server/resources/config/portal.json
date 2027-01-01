@@ -85,6 +85,14 @@
       "description": "和朋友一起玩，或独自开启一场冒险",
       "entries": [
         {
+          "external": "ra2remake",
+          "icon": "🚁",
+          "title": "红色警戒 2 复刻版",
+          "description": "在新标签页中体验即时战略对战",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
           "plugin": "snake01",
           "path": "/html/snake01.html",
           "icon": "🐍",

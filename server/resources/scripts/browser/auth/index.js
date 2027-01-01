@@ -24,6 +24,10 @@ function renderGroups(groups, user) {
     for (const entry of entries) {
       const link = entryTemplate.content.firstElementChild.cloneNode(true);
       link.href = entry.path;
+      if (entry.external) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
       link.querySelector('.portal-entry-icon').textContent = entry.icon;
       link.querySelector('strong').textContent = entry.title;
       link.querySelector('.portal-entry-content span').textContent = entry.description;

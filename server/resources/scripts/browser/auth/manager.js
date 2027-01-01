@@ -1,5 +1,6 @@
 import { ADMIN_PLUGIN, enabledPlugins } from './plugins.js';
 import { managerRequest } from './manager_request.js';
+import { RA2_PORTAL } from '../../common/portal.js';
 
 const USERS_ENDPOINT = '/api/manager/users';
 const RESET_ENDPOINT = '/api/manager/reset-database';
@@ -194,6 +195,39 @@ function bindShutdownServer() {
   });
 }
 
+/** 地址公开展示在首页，恢复默认值后仍需显式保存。 */
+function bindExperienceUrl() {
+  const form = document.getElementById('ra2-portal');
+  const input = document.getElementById('ra2-url');
+  const status = document.getElementById('ra2-status');
+  input.maxLength = RA2_PORTAL.maxLength;
+  async function sync(save) {
+    const options = save ? {
+      method: HTTP_METHOD_PATCH, headers: JSON_HEADERS, body: JSON.stringify({ url: input.value.trim() }),
+    } : {};
+    for (const control of form.elements) control.disabled = true;
+    try {
+      const result = await managerRequest(RA2_PORTAL.endpoint, options);
+      input.value = result.url;
+      status.textContent = save ? '地址已保存，刷新首页即可查看。' : '此地址将公开显示在首页的「游戏入口」中。';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      for (const control of form.elements) control.disabled = false;
+    }
+  }
+  form.querySelector('button[type="button"]').addEventListener('click', () => {
+    input.value = RA2_PORTAL.defaultUrl;
+    status.textContent = '已填入默认地址，点击「保存地址」生效。';
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    sync(true);
+  });
+  sync(false);
+}
+
+bindExperienceUrl();
 bindTabs();
 bindResetDatabase();
 bindShutdownServer();

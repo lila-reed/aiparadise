@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { PORTAL_CONFIG_PATH, canAccessEntry } = require('../../resources/scripts/common/portal.js');
+const { PORTAL_CONFIG_PATH, canAccessEntry, RA2_PORTAL } = require('../../resources/scripts/common/portal.js');
+const { experienceUrl } = require('../utility/ra2_portal.ts');
 const { getLogManager } = require('../../lilanode/server/scripts/utility/log_manager.ts');
 
 const LOG_SOURCE_FILE = 'resources.js';
@@ -53,9 +54,14 @@ async function loadPortal(realResourceRoot, host) {
   for (const group of groups) {
     const entries = [];
     for (const entry of group.entries) {
-      if (!/^\/html\/[\w.-]+\.html$/.test(entry.path) ||
+      const external = entry.external === RA2_PORTAL.key;
+      if ((!external && !/^\/html\/[\w.-]+\.html$/.test(entry.path)) ||
         typeof entry.allowUser !== 'boolean' || typeof entry.allowAdmin !== 'boolean') {
         throw new Error(`首页入口路径或权限无效：${entry.path}`);
+      }
+      if (external) {
+        entries.push({ ...entry, get path() { return experienceUrl(); } });
+        continue;
       }
       const file = await fs.promises.realpath(path.join(realResourceRoot, entry.path));
       if (!isWithinRoot(file, realResourceRoot) || pages.has(file)) {
@@ -67,11 +73,11 @@ async function loadPortal(realResourceRoot, host) {
     }
     if (entries.length) visibleGroups.push({ ...group, entries });
   }
-  const content = Buffer.from(JSON.stringify({
+  const manifest = {
     groups: visibleGroups,
     enabledPlugins: host.active.map(plugin => plugin.id),
-  }));
-  return { configPath, content, pages, host };
+  };
+  return { configPath, get content() { return Buffer.from(JSON.stringify(manifest)); }, pages, host };
 }
 
 /** 在文件路径解析完成后对首页配置中的页面执行访问检查。 */
