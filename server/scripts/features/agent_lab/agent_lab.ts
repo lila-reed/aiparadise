@@ -43,6 +43,7 @@ import {
 import { ADAPTIVE_TEAM, CUP_GAME, CUP_RULES, cupSource, type CupEntrant } from './ra2_cup_field.js';
 import { Ra2CupMatch } from './ra2_cup_match.js';
 import { inviteRa2, ra2WebOrigins } from './ra2_admin.mjs';
+import { normalizeRa2Address, ra2TargetStatus, saveRa2Address } from './ra2_target.js';
 import { cupVersions, matchVersions, publications, PUBLICATION, ra2ServiceStatus } from './ra2_publication.js';
 import { CUP_TOOLS, type Ra2CupProgram } from './ra2_cup_program.js';
 import { arenaMetrics, cupMetrics, matchMetrics } from './competition_metrics.js';
@@ -333,6 +334,7 @@ class AgentLab {
   /** 固定对照逐个执行，以免模型同时到达评测步骤时互相影响单回合限时。 */
   private benchmarkTail = Promise.resolve();
   private activeTests = 0;
+  private pendingRa2Requests = 0;
   private shuttingDown = false;
 
   /** 检查各游戏的执行器，并为进程中断的历史任务保留终态。 */
@@ -370,6 +372,26 @@ class AgentLab {
     const { maxRequestBytes, runPageSize } = this.catalog.settings.http;
     try {
       const parts = url.pathname.slice(API_ROOT.length + 1).split('/');
+      if (parts.length === 1 && parts[0] === AGENT_LAB_API.ra2Service) {
+        const denied = getLoginManager().authorizeAdminRequest(request);
+        if (denied) return denied;
+        if (request.method === HTTP_METHOD.get) return response(HTTP_STATUS.ok, ra2TargetStatus());
+        if (request.method !== HTTP_METHOD.post) throw new AgentLabError(HTTP_STATUS.badRequest, '红警服务配置请求无效');
+        const { address } = z.strictObject({ address: z.string().max(256) }).parse(await readJsonBody(request, maxRequestBytes));
+        const changedSession = getLoginManager().authorizeAdminRequest(request);
+        if (changedSession) return changedSession;
+        let normalized: string;
+        try { normalized = normalizeRa2Address(address); }
+        catch (error) { throw new AgentLabError(HTTP_STATUS.badRequest, (error as Error).message); }
+        // 配置是本机共享的，不允许在任务或开赛过程中切换目标。
+        if (this.shuttingDown || this.activeRuns.size || this.pendingRuns.length || this.labOwners.size ||
+          this.matchOwners.size || this.manualTests.size || this.onlineTests.size || this.onlineSeries.size ||
+          this.cups.size || this.changing.size || this.activeTests || this.pendingRa2Requests) {
+          throw new AgentLabError(HTTP_STATUS.conflict, '请等待正在进行的比赛与实验结束后再修改对战服务地址');
+        }
+        saveRa2Address(normalized);
+        return response(HTTP_STATUS.ok, ra2TargetStatus());
+      }
       if (request.method === HTTP_METHOD.get && parts.length === 1 && parts[0] === AGENT_LAB_API.options) {
         return response(HTTP_STATUS.ok, this.options());
       }
@@ -388,11 +410,15 @@ class AgentLab {
         const handle = () => game === RA2_GAME ? this.handleMatch(game, principal.user_id, request, url, parts)
           : this.handleCup(principal.user_id, request, url, parts);
         const id = parts[1];
-        if (request.method !== HTTP_METHOD.post || !id || !isArtifactId(id) || parts[2] === 'invite') return await handle();
-        const key = [principal.user_id, parts[0], id].join('/');
-        if (this.changing.has(key)) throw new AgentLabError(HTTP_STATUS.conflict, '该场比赛正在处理其他操作');
-        this.changing.add(key);
-        try { return await handle(); } finally { this.changing.delete(key); }
+        if (request.method !== HTTP_METHOD.post) return await handle();
+        this.pendingRa2Requests++;
+        try {
+          if (!id || !isArtifactId(id) || parts[2] === 'invite') return await handle();
+          const key = [principal.user_id, parts[0], id].join('/');
+          if (this.changing.has(key)) throw new AgentLabError(HTTP_STATUS.conflict, '该场比赛正在处理其他操作');
+          this.changing.add(key);
+          try { return await handle(); } finally { this.changing.delete(key); }
+        } finally { this.pendingRa2Requests--; }
       }
       if (game) return await this.handleMatch(game, principal.user_id, request, url, parts);
       if (parts[0] === ARENA_ROUTE) return await this.handleArena(principal.user_id, request, url, parts);

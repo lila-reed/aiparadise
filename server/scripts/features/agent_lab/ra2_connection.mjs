@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ra2Intents, ra2View } from './ra2_orders.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { probeRa2, ra2WebOrigins, registerRa2, renewRa2Seat } from './ra2_admin.mjs';
@@ -24,15 +25,58 @@ const PRIVATE_ROOM = { spectators: 'off', defeated: 'team', publicReplay: false 
 export function loadRa2Kit(root) {
   const load = createRequire(join(root, 'package.json'));
   const { serverContent } = load('@ra2remake/server');
-  const { Connection } = load('@ra2remake/client');
+  const { Connection, OnlineSeat } = load('@ra2remake/client');
   const { scanPackages } = load('@ra2remake/engine/apps/headless/packages.js');
   const packages = scanPackages(root);
   const content = serverContent({ root, packages });
   const { mods, maps } = createRa2Catalog(packages, content);
   return {
-    Connection, content, mods, maps, briefing: load('@ra2remake/engine/apps/briefing.js'),
+    Connection, OnlineSeat, clientEntry: load.resolve('@ra2remake/client'),
+    scenario: load('@ra2remake/engine/apps/play.js').scenario,
+    content, mods, maps, briefing: load('@ra2remake/engine/apps/briefing.js'),
     records: load('@ra2remake/engine/apps/records.js'), localMatch: load('@ra2remake/engine/apps/local-match.js').localMatch,
   };
+}
+
+const CLIENT_BUILD_ERROR = '红警联机客户端编译产物过时或接口不兼容，请在 ra2remake 执行 npm run build 并重启两端服务';
+
+/** 开发目录要与实际载入的 dist 一致；隔离 npm 包不包含源码，不依赖文件时间。 */
+export function checkRa2ClientBuild(entry) {
+  const source = join(dirname(entry), '..', 'index.ts');
+  if (!existsSync(source)) return;
+  const stamp = join(dirname(entry), 'build-info.json');
+  if (existsSync(stamp)) {
+    const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+    let actual;
+    try { actual = JSON.parse(readFileSync(stamp, 'utf8')); } catch { throw new Error(CLIENT_BUILD_ERROR); }
+    if (actual?.source !== hash(source) || actual?.output !== hash(entry)) throw new Error(CLIENT_BUILD_ERROR);
+  } else if (statSync(source).mtimeMs > statSync(entry).mtimeMs) {
+    throw new Error(CLIENT_BUILD_ERROR);
+  }
+}
+
+export function requireRa2BatchInput(seat) {
+  if (typeof seat.match?.sendBatch !== 'function') throw new Error(CLIENT_BUILD_ERROR + '（缺少 sendBatch）');
+}
+
+/** 使用真实安装包构造一个本地席位验证接口，不建立房间、调用模型或发送网络指令。 */
+export function verifyRa2BatchInput(kit) {
+  checkRa2ClientBuild(kit.clientEntry);
+  const maps = [...kit.maps.values()];
+  const map = maps.find(m => m.players === 2 && m.mapMod === 'ra2' && m.modes.includes('standard'))
+    ?? maps.find(m => m.players === 2 && m.modes.includes('standard'))
+    ?? maps.find(m => m.modes.includes('standard')) ?? maps[0];
+  if (!map) throw new Error('缺少可用于联机客户端校验的地图');
+  const seats = [{ position: 0, country: 'americans', team: 1 }, { position: 1, country: 'russians', team: 2, bot: 'adaptive' }];
+  const world = kit.content.prepare(ra2Room(map, seats, 42, { credits: 10000 }));
+  const { compiled } = kit.scenario(world.packs, world.id, true);
+  const seat = new kit.OnlineSeat({
+    type: 'begin', room: { id: 'local-probe', seats }, player: 1, hash: compiled.lock.simulationHash,
+    view: { info: { player: 1, economy: {} }, rows: [], nextTick: 0 },
+    rate: 1, grant: { focus: 1, choices: [1], readOnly: false },
+  }, world.packs, world.id, () => {}, () => true);
+  try { requireRa2BatchInput(seat); }
+  finally { seat.match.close(); }
 }
 
 /** 仅向环回地址发起连接。客户端提交实际安装的摘要，服务器返回可共同使用的部分。 */
@@ -63,6 +107,7 @@ function compatible(hello, required, localMods) {
 
 /** 地图下拉框只列出双方均可校验的地图和 MOD，不能根据 /health 中的总数猜测。 */
 export async function discoverRa2(kit, port) {
+  verifyRa2BatchInput(kit);
   const { promise, resolve, reject } = Promise.withResolvers();
   const timer = setTimeout(() => reject(new Error('对战服务握手超时')), 7000);
   const client = connect(kit, port, 'ap_' + randomUUID().slice(0, 20), message => {
@@ -226,6 +271,7 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
     } else if (message.player !== i + 1) throw new Error('联机席位校验失败');
     begun.set(i, { player: message.player });
     const seat = client.bind(message, world.packs, world.id);
+    requireRa2BatchInput(seat);
     // 只计本席从开局起收到的生产通知。断线重连会缺失中间事件，保留经济面板合计，分项待赛后校准。
     const production = options.formal && onStats && seat.output.port.query().nextTick === 0
       ? { structures: 0, units: 0 } : undefined;

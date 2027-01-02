@@ -8,14 +8,14 @@ import configuration from '../../config/agents/ra2.json' with { type: 'json' };
 const require = createRequire(import.meta.url);
 require('tsx/cjs');
 const { createRa2Runtime, RA2_SERVICE, readRa2Review } = require('../features/agent_lab/ra2_simulation.ts');
+const { ra2PackageRoot, setRa2TestTarget } = require('../features/agent_lab/ra2_target.ts');
 const { ra2RulesFor } = require('../features/agent_lab/ra2_configuration.ts');
-const root = resolve(process.env.RA2_PACKAGE_ROOT || '.bin/ra2remake');
+const root = resolve(process.argv[2] || ra2PackageRoot());
 const load = createRequire(join(root, 'package.json'));
 const { startServer } = await import(pathToFileURL(load.resolve('@ra2remake/server')).href);
 const server = await startServer({ root, host: '127.0.0.1', port: 0, database: ':memory:', workers: 1 });
 try {
-  process.env.RA2_PACKAGE_ROOT = root;
-  process.env.RA2_SERVER_PORT = new URL(server.url).port;
+  setRa2TestTarget({ root, port: Number(new URL(server.url).port) });
   const signal = AbortSignal.timeout(180000);
   const discovery = await RA2_SERVICE.availability(signal);
   assert.ok(discovery.available, discovery.message);

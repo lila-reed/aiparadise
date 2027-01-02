@@ -14,7 +14,7 @@ import { reviewRa2 } from '../features/agent_lab/ra2_replay.mjs';
 import { inviteRa2 } from '../features/agent_lab/ra2_admin.mjs';
 
 const AP = fileURLToPath(new URL('../../../', import.meta.url));
-const ROOT = resolve(process.env.RA2_PACKAGE_ROOT || join(AP, '.bin/ra2remake'));
+const ROOT = resolve(process.argv[2] || join(AP, '.bin/ra2remake'));
 const PACKAGE = '@ra2remake/aiparadise-connector';
 const PARENT = 'http://127.0.0.1:3120';
 const settings = configuration.simulation;

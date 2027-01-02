@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { RA2_GAME, RA2_MAX_SEATS, RA2_OPPONENTS, RA2_REPLAY_VERSION, RA2_RESULT } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
@@ -20,11 +18,11 @@ import { reviewCommands } from './ra2_replay.mjs';
 import { searchRa2Knowledge } from './ra2_knowledge.js';
 import { lookupRa2Units } from './ra2_unit_facts.js';
 import type { DecisionTime } from './decision_time.mjs';
+import { ra2Target, ra2PackageRoot } from './ra2_target.js';
+export { ra2PackageRoot };
 
 const WORKER = new URL('./ra2_bot_worker.mjs', import.meta.url);
 const BOT_API = new URL('../../../../doc/games/ra2/bot_api.md', import.meta.url);
-const DEFAULT_ROOT = fileURLToPath(new URL('../../../../.bin/ra2remake', import.meta.url));
-const DEFAULT_PORT = 3021;
 const CHECK_TIMEOUT_MS = 12_000;
 const MAX_STORED_REPLAY = 128 * 1024 * 1024;
 const REJECTED_GROUPS_PER_PLAYER = 3;
@@ -128,16 +126,8 @@ export interface Ra2Progress {
   checkpoint: (seed: number, summary: Record<string, unknown>) => Promise<void>;
 }
 
-/** 与比赛归档无关的部署信息只取本机管理员配置，不接受请求参数。 */
-export function ra2PackageRoot() {
-  return resolve(process.env.RA2_PACKAGE_ROOT || DEFAULT_ROOT);
-}
-
-function endpoint() {
-  const port = Number(process.env.RA2_SERVER_PORT ?? DEFAULT_PORT);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('RA2_SERVER_PORT 必须是有效端口');
-  return { root: ra2PackageRoot(), port };
-}
+/** 部署目标来自已安装 npm 包和本机管理员设置，比赛参数不能控制目标。 */
+const endpoint = ra2Target;
 
 /** 先探活，避免服务离线时启动 Worker、模型请求或消耗任何参赛者额度。 */
 export async function ra2Availability(signal: AbortSignal): Promise<Availability> {
@@ -164,7 +154,7 @@ export async function ra2Availability(signal: AbortSignal): Promise<Availability
       return { available: false, port, maps: [], opponents: [], message: (error as Error).message };
     }
   } catch {
-    return { available: false, port, maps: [], opponents: [], message: '未能连接本机 ra2remake 对战服务，端口 ' + port };
+    return { available: false, port, maps: [], opponents: [], message: '未能连接本机 ra2remake 对战服务，端口 ' + port + '；管理员可在本页手动填写地址' };
   }
 }
 

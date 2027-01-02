@@ -21,13 +21,12 @@
 
 ```powershell
 node scripts/prepare_ra2.cjs "D:/code-cloud/github.com/ra2remake/dev" .bin/ra2-v1
-$env:RA2_PACKAGE_ROOT = (Resolve-Path .bin/ra2-v1).Path
-node server/scripts/test/ra2_connector_live.mjs
+node server/scripts/test/ra2_connector_live.mjs .bin/ra2-v1
 ```
 
 [隔离安装脚本](../../../scripts/prepare_ra2.cjs)会在检测到子模块时额外安装 `@ra2remake/aiparadise-connector`。脚本按清单收集已安装的兼容 MOD、原版和扩展逻辑地图。原游戏 Web 和正式联机服务可采用更完整的地图安装，双方启用的 MOD 和对应地图哈希必须匹配。
 
-生产中也可以在 MOD 目录执行 `npm pack --ignore-scripts`，将同一份本地 tgz 与匹配的 engine 一同安装在 AP、联机服务、游戏 Web。AP 按 Node 的 npm 解析规则先从 `RA2_PACKAGE_ROOT` 再从本项目查找包，验证 `MOD_ID` 与目录接口。没有运行时下载或自动安装。游戏 dev 工作区已可直接扫描本地子模块。Web 必须同步升级 engine、client、view、web，服务和无头比赛端同步升级 engine、server、client。
+生产中也可以在 MOD 目录执行 `npm pack --ignore-scripts`，将同一份本地 tgz 与匹配的 engine 一同安装在 AP、联机服务、游戏 Web。AP 默认按 Node 的 npm 解析规则优先从本项目、默认隔离安装和相邻开发目录发现包，也可以在本机配置文件 `.bin/ra2_service.json` 中显式指定绝对路径 `packageRoot`，验证 `MOD_ID` 与目录接口。没有运行时下载或自动安装。游戏 dev 工作区已可直接扫描本地子模块。Web 必须同步升级 engine、client、view、web，服务和无头比赛端同步升级 engine、server、client。
 
 ### 2. 联机服务
 
@@ -71,8 +70,6 @@ node scripts/serve_ra2_web.mjs "D:/code-cloud/github.com/ra2remake/dev/web"
 
 ```powershell
 $env:PORT = '3120'
-$env:RA2_PACKAGE_ROOT = (Resolve-Path .bin/ra2-v1).Path
-$env:RA2_SERVER_PORT = '3021'
 $env:RA2_ADMIN_PORT = '3022'
 $env:RA2_PARENT_ORIGIN = 'http://127.0.0.1:3120'
 $env:RA2_WEB_ORIGIN = 'http://127.0.0.1:3121'
@@ -80,7 +77,7 @@ $env:AIPARADISE_BOT_DIR = 'D:\private\ra2-bots'
 node server/scripts/main.js
 ```
 
-在[比赛页](../../../server/resources/html/ra2_match.html)登录后重新检测。可核对地图数、身份登记、受邀观战和比赛 Bot 扩展状态。AP 不负责启动或重启游戏服务。正式 HTTPS 部署需使用独立 HTTPS 游戏源、浏览器可访问的 WSS、正确的 WebSocket Upgrade 转发与来源白名单。父页应允许游戏源的 `frame-src`，游戏端允许指定父页的 `frame-ancestors`。代理不能额外阻止该页面嵌入。只向本机 AP 开放管理端口，禁止向用户或反代公开。
+若使用自定义隔离目录 `.bin/ra2-v1`，先在 AP 本机的 `.bin/ra2_service.json` 中写入绝对路径字段 `packageRoot`；默认 3021 端口无需配置，其他本机端口可由超级管理员在[比赛页](../../../server/resources/html/ra2_match.html)填写地址、保存并重新检测。可核对地图数、身份登记、受邀观战和比赛 Bot 扩展状态。AP 不负责启动或重启游戏服务。正式 HTTPS 部署需使用独立 HTTPS 游戏源、浏览器可访问的 WSS、正确的 WebSocket Upgrade 转发与来源白名单。父页应允许游戏源的 `frame-src`，游戏端允许指定父页的 `frame-ancestors`。代理不能额外阻止该页面嵌入。只向本机 AP 开放管理端口，禁止向用户或反代公开。
 
 ## 实际接口与授权
 
@@ -120,7 +117,7 @@ AP 发起者按局获取 `?play=1`。回放仅要求 `RA2_PARENT_ORIGIN`、`RA2_
 
 ## 验收
 
-- 设置 `RA2_PACKAGE_ROOT` 后运行 `node server/scripts/test/ra2_mods_live.mjs`，使用临时服务检查尤里阵营、两类 YR 地图、附加 MOD、旧地图集合及《超级大麻烦》。该联调用例需要本机完整的测试包和地图。
+- 运行 `node server/scripts/test/ra2_mods_live.mjs .bin/ra2-v1`，使用临时服务检查尤里阵营、两类 YR 地图、附加 MOD、旧地图集合及《超级大麻烦》。该联调用例需要本机完整的测试包和地图。
 
 - `node scripts/check_project.cjs` 覆盖离线权限、版本、赛程、训练、录像、类型和依赖边界。MOD 子模块内运行 `node --test test/connector.test.mjs` 检查目录、摘要、撤销及启用条件。
 - [实服验证脚本](../../../server/scripts/test/ra2_connector_live.mjs)使用临时目录、回环随机端口、独立房间子进程和内存库。覆盖动态席、多地图、自由混战、基地车开局、无密钥兼容、错误密钥拒绝、训练房间隔离、同名 2v2、两次掉线重连、只读邀请、录像与终态。测试使用短局合成稿，不请求模型。

@@ -1,6 +1,7 @@
 import { competitionMetrics } from '../../shared/competition_metrics.js';
 import { avatarStack, playerAvatar } from '../../shared/player_card.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
+import { bindRa2ServiceSettings } from './ra2_service_settings.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { RA2_CUP_MAP, RA2_RESULT } from '../../../common/games/ra2/ra2_protocol.js';
 import { button, choose, dateTime, element, node, notify, request, requestCup, teamBadge } from './ra2_ui.js';
@@ -296,6 +297,7 @@ async function start(resume = false, playback) {
 function enter(user) {
   const id = new URL(location.href).searchParams.get('cup');
   loggedIn = Boolean(user);
+  void bindRa2ServiceSettings(user, () => check());
   execution.service();
   execution.reset();
   mods = []; catalog = []; renderMods();

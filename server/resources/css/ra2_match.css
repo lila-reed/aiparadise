@@ -78,6 +78,10 @@ h3 small { font-weight: 500; color: var(--muted); margin-left: 5px; }
 .minor, .hint, .guide p, .guide details { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .hint { margin-top: 6px; }
 .hint:empty { display: none; }
+.service-settings { display: grid; gap: 6px; margin-top: 12px; }
+.service-settings label { display: grid; gap: 4px; font-size: 13px; }
+.service-settings input { width: 100%; min-width: 0; box-sizing: border-box; }
+.service-settings .hint { margin: 0; }
 .formats { margin-top: 11px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; }
 .formats button { display: grid; place-items: center; gap: 5px; padding: 14px 4px 10px; border: 1px solid var(--line); border-radius: 9px; }
 .formats button:hover { border-color: #d58c80; }

@@ -3,6 +3,7 @@ import { roundPlayback } from '../../shared/competition_execution.js';
 import { avatarStack } from '../../shared/player_card.js';
 import { showDraw } from './ra2_draw.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
+import { bindRa2ServiceSettings } from './ra2_service_settings.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { AGENT_LAB_API as API, COMPETITION_STATUS as STATUS } from '../../../common/agent_lab_protocol.js';
 import { RA2_FORMATS, RA2_SERIES, ra2GameCount } from '../../../common/games/ra2/ra2_tournament.js';
@@ -317,6 +318,7 @@ async function enter(user) {
   const id = params.get('match');
   preferences.identify(user);
   loggedIn = Boolean(user);
+  void bindRa2ServiceSettings(user, () => checkServer());
   serviceRevision++;
   historyRevision++;
   seriesRevision++;

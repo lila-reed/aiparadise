@@ -10,6 +10,7 @@ export const AGENT_LAB_API = Object.freeze({
   tankMatches: "tank-matches",
   ra2Matches: "ra2-matches",
   ra2Cups: "ra2-cups",
+  ra2Service: "ra2-service",
   profiles: "profiles",
   history: "history",
   players: "players",

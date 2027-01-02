@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { loadRa2Kit, playRa2 } from '../features/agent_lab/ra2_connection.mjs';
 import { reviewRa2 } from '../features/agent_lab/ra2_replay.mjs';
 
-const root = resolve(process.env.RA2_PACKAGE_ROOT || '.bin/ra2remake');
+const root = resolve(process.argv[2] || '.bin/ra2remake');
 const load = createRequire(join(root, 'package.json'));
 const { startServer } = await import(pathToFileURL(load.resolve('@ra2remake/server')).href);
 const kit = loadRa2Kit(root);

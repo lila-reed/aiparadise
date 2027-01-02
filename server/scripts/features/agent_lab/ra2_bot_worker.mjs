@@ -13,7 +13,7 @@ async function run({ root, port, options, validate }) {
   }
   let kit;
   try { kit = loadRa2Kit(root); }
-  catch { throw new Error('本机缺少配套的 ra2remake 包或地图，请检查 RA2_PACKAGE_ROOT'); }
+  catch { throw new Error('本机缺少配套的 ra2remake 包或地图，请检查 npm 安装或红警本地服务配置'); }
   if (!options) return discoverRa2(kit, port);
   const abort = new AbortController();
   parentPort.once('message', () => abort.abort());

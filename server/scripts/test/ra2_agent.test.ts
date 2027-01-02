@@ -20,7 +20,7 @@ import { ra2RulesFor } from '../features/agent_lab/ra2_configuration.js';
 import { AgentWorkspace, hashSource } from '../features/agent_lab/agent_workspace.js';
 import { MatchArchive, type MatchRecord } from '../features/agent_lab/match_archive.js';
 import { Ra2Intermissions, readRevisions } from '../features/agent_lab/ra2_intermission.js';
-import { createRa2Runtime, ra2Availability, readRa2Review, rejectedRa2Orders, verifyRa2Bot,
+import { createRa2Runtime, readRa2Review, rejectedRa2Orders, verifyRa2Bot,
   type Ra2Recording, type Ra2Service, type PlayedGame } from '../features/agent_lab/ra2_simulation.js';
 import { initializeLoginManager } from '../login/login_manager.js';
 import { initializeUploadManager } from '../utility/upload_manager.js';
@@ -148,18 +148,10 @@ test('录像拒单按席位、帧和序号关联，仅汇总可辨认单位，�
   assert.doesNotMatch(JSON.stringify(groups), /hidden|private|first"|second"/);
 });
 
-test('红警端口配置错误时提示实际配置项，不回退到默认端口', async () => {
-  const previous = process.env.RA2_SERVER_PORT;
-  try {
-    process.env.RA2_SERVER_PORT = '65536';
-    const status = await ra2Availability(new AbortController().signal);
-    assert.equal(status.available, false);
-    assert.equal(status.port, null);
-    assert.match(status.message, /RA2_SERVER_PORT/);
-  } finally {
-    if (previous === undefined) delete process.env.RA2_SERVER_PORT;
-    else process.env.RA2_SERVER_PORT = previous;
-  }
+test('红警手动地址拒绝非法端口和非本机地址', async () => {
+  const { normalizeRa2Address } = await import('../features/agent_lab/ra2_target.js');
+  assert.throws(() => normalizeRa2Address('127.0.0.1:65536'), /本机地址/);
+  assert.throws(() => normalizeRa2Address('http://example.org:3021'), /本机地址/);
 });
 
 test('红警的对照报告、录像翻页和代码隔离仅限本席位实际生成的测试', async t => {
@@ -552,8 +544,9 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
       };
     }
   `);
-  const savedEnv = { RA2_PACKAGE_ROOT: process.env.RA2_PACKAGE_ROOT, AIPARADISE_BOT_DIR: process.env.AIPARADISE_BOT_DIR };
-  process.env.RA2_PACKAGE_ROOT = directory;
+  const { setRa2TestTarget } = await import('../features/agent_lab/ra2_target.js');
+  t.after(setRa2TestTarget({ root: directory, port: 3021 }));
+  const savedEnv = { AIPARADISE_BOT_DIR: process.env.AIPARADISE_BOT_DIR };
   process.env.AIPARADISE_BOT_DIR = join(directory, 'private');
   t.after(() => {
     for (const [name, value] of Object.entries(savedEnv)) {
@@ -595,6 +588,8 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   const token = randomUUID(), outsider = randomUUID();
   db.createLoginSession(token, db.createUser('ra2-owner', EUserRole.OrdinaryUser).id);
   db.createLoginSession(outsider, db.createUser('spectator', EUserRole.OrdinaryUser).id);
+  const administrator = randomUUID();
+  db.createLoginSession(administrator, db.createUser('ra2-administrator', EUserRole.SuperAdministrator).id);
   const seats = ['mastra', 'codex'].map(runtime => {
     const user = db.createUser('ra2-' + runtime, EUserRole.AIAgent, { nickname: runtime, avatarPath: '', aiBaseId: 'deepseek' });
     db.models.setRoutes(user.id, [{ provider: 'deepseek', model: provider.default_model }]);
@@ -621,6 +616,10 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   }
   const payload = { rules: RULES, seats, autoPlay: true };
   await api(ROOT, undefined, 401, 'guest');
+  await api('/' + API.ra2Service, undefined, 403);
+  await api('/' + API.ra2Service, { address: 'localhost:14008' }, 403);
+  assert.equal((await api('/' + API.ra2Service, undefined, 200, administrator)).automaticAddress, 'http://127.0.0.1:3021');
+  await api('/' + API.ra2Service, { address: 'http://example.test:3021' }, 400, administrator);
   assert.equal((await api(ROOT)).server.available, false);
   await api(ROOT, payload, 503);
   await api('/runs', { game: RA2_GAME, ...seats[0] }, 503);

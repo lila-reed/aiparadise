@@ -14,7 +14,9 @@
 node scripts/prepare_ra2.cjs "D:/code-cloud/github.com/ra2remake/dev"
 ```
 
-[准备脚本](../../../scripts/prepare_ra2.cjs)仅读取源目录的已构建包和必要数据，在临时目录中用 npm 离线打包和安装，禁用生命周期脚本。默认生成 `.bin/ra2remake/`，不覆盖已有目录。升级时可用第二个参数指定新的空路径，再将 `RA2_PACKAGE_ROOT` 指向新安装根目录。请保持联机服务和隔离包的协议、规则和地图版本一致。无需把整个开发仓库加入模块路径。
+[准备脚本](../../../scripts/prepare_ra2.cjs)仅读取源目录的已构建包和必要数据，在临时目录中用 npm 离线打包和安装，禁用生命周期脚本。默认生成 `.bin/ra2remake/`，不覆盖已有目录。升级时可用第二个参数指定新的空路径。本站自动优先使用项目已安装的 npm 包，再查找默认的 `.bin/ra2remake` 和相邻的 ra2remake 开发目录；如需固定其他安装位置，在仅服务器本机可编辑的 `.bin/ra2_service.json` 中填写绝对路径字段 `packageRoot`。请保持联机服务和隔离包的协议、规则和地图版本一致。无需把整个开发仓库加入模块路径。
+
+本机开发目录通过红警根目录的无界面服务器启动命令构建时，也会更新已安装的 client 包。赛前探活会检查开发目录中的 client 源码与实际加载的编译产物，并使用真实安装包在内存中构造一个席位检查 sendBatch 接口；此步骤不建房、不调用 AI。若检测到旧版，先在 ra2remake 执行 npm run build 并重启双方服务；隔离安装还需重新准备配套包。
 
 正式运行时使用已启动的本机 ra2remake server。若要单独启动用于测试的隔离服务，可在另一终端从本站根目录执行以下命令。端口应选用本机的空闲端口。此命令将测试库保存在内存中。
 
@@ -26,14 +28,9 @@ $env:SERVER_DATABASE = ":memory:"
 node node_modules/@ra2remake/server/scripts/serve.mjs
 ```
 
-在 AI Paradise 根目录启动本站。下例对应上面的测试端口。正式环境未设置 `RA2_SERVER_PORT` 时默认检查 3021。
+在 AI Paradise 根目录正常启动本站即可。比赛页默认探测本机 3021 端口；若使用上述测试端口，超级管理员在“对战服务”面板填写 `http://127.0.0.1:14008` 并点击“保存并检测”。留空可恢复自动检测。地址持久保存在 `.bin/ra2_service.json`，无需设置环境变量。
 
-```powershell
-$env:RA2_SERVER_PORT = "14008"
-node server/scripts/main.js
-```
-
-本站不启动、重启或关闭外部服务。端口与安装路径均由管理员通过进程环境配置，浏览器和 Agent 不能指定。打开比赛页或点击“重新检测”会访问环回地址的 `/health`，再用官方客户端在 `/battle` 完成握手，检查 `ww:mechanics`、`ww:ra2`、`lab:bots`、强力 Bot 和可用地图的交集。服务或隔离包不可用时，新建任务会在模型调用前被拒绝，仍能查阅本人的战报和录像。其他游戏可以独立运行。
+本站不启动、重启或关闭外部服务。仅超级管理员可设置本机地址，拒绝远程主机、凭据和路径；正在运行比赛或实验时不能修改。包安装路径只由服务器本机管理，不能由比赛参数或网页指定。打开比赛页或点击“重新检测”会访问环回地址的 `/health`，再用官方客户端在 `/battle` 完成握手，检查 `ww:mechanics`、`ww:ra2`、`lab:bots`、强力 Bot 和可用地图的交集。服务或隔离包不可用时，新建任务会在模型调用前被拒绝，仍能查阅本人的战报和录像。其他游戏可以独立运行。
 
 ## 创建比赛
 
@@ -100,7 +97,7 @@ node server/scripts/main.js
 
 ## 独立评估已交卷的 Bot
 
-[联机评测脚本](../../../server/scripts/test/ra2_evaluate_live.ts)只连接本机服务，不读取账号、不启动模型。把 `--bot` 换成需要验证的参赛代码文件路径。使用前先设置与本站一致的 `RA2_SERVER_PORT` 和可选 `RA2_PACKAGE_ROOT`。
+[联机评测脚本](../../../server/scripts/test/ra2_evaluate_live.ts)只连接本机服务，不读取账号、不启动模型。把 `--bot` 换成需要验证的参赛代码文件路径。使用本站已保存的本机对战服务设置及自动发现的 npm 包。
 
 ```powershell
 node --import tsx server/scripts/test/ra2_evaluate_live.ts --bot ./bot.js --seed 920261231 --parallel 2
