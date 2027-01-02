@@ -287,15 +287,17 @@ export function renderSeries(match, simulation, later) {
     : ['melee', 'pairs'].includes(rules.format) && rules.series === 'league';
   if (melee) details.append(node('p', 'hint', (config.placementPoints
     ? '各名次积分从高到低为 ' + config.placementPoints.join(' / ') + '，并列取所占名次最低分。'
-    : '每领先一队得 1 分。') + '同分依次比胜场、击杀。'));
+    : '每领先一队得 1 分。') + (config?.swissWinsRequired ? '每桌按系列赛总分取前半记胜，后半记负。' : '同分依次比胜场、击杀。')));
   const rows = stages ? active?.rows ?? [] : standings.filter((s, i, list) => list.findIndex(other => s.team === other.team) === i);
   const label = row => (row.groupRank ? row.group + ' 组 · ' : '') +
     (row.players ?? standings.filter(s => s.team === row.team).map(s => s.player)).map(name).join(' / ');
+  if (config?.swissWinsRequired) details.append(node('p', 'hint', config.swissWinsRequired + ' 胜晋级，' + config.swissWinsRequired + ' 负淘汰。晋级者负场越少名次越高，同负场并列。'));
   const swiss = rows.some(row => row.swissWins != null);
   const byes = rows.some(r => r.byes);
   const grid = table(['名次', '参赛者', ...(swiss ? ['大场胜负'] : []), '积分', '局数', '胜 / 平 / 负', '击杀', ...(byes ? ['轮空'] : []), ...(active ? ['晋级'] : [])],
     rows.map(row => {
-      const status = !active || !active.complete ? '待定' : active.stageIndex === rules.stages.length - 1
+      const status = config?.swissWinsRequired ? row.qualified ? '晋级' : row.swissLosses >= config.swissWinsRequired ? '淘汰' : '待定'
+        : !active || !active.complete ? '待定' : active.stageIndex === rules.stages.length - 1
         ? row.rank === 1 ? '冠军' : '—' : row.qualified ? '晋级' : '淘汰';
       return [row.rank, label(row), ...(swiss ? [row.swissWins + '-' + row.swissLosses] : []), rules.series === 'cup' ? '—' : row.points, row.played, [row.wins, row.draws, row.losses].join(' / '),
         row.score, ...(byes ? [row.byes] : []), ...(active ? [status] : [])];

@@ -6,7 +6,7 @@ import { STAGE_SYSTEMS } from '../../common/games/shared/tournament_stages.js';
 import { archive, base, block, branch, button, dateText, download, el, game, maps, node, notice, person, request, stateLabel,
   tank, title, unit, timeoutLabels } from './ui.js';
 import { localSpectator } from './spectator.js';
-import { execution, prepareSetup } from './setup.js';
+import { preferences, execution, prepareSetup } from './setup.js';
 import { exhibition, gameTable, playerWork, scores } from './results.js';
 import { jumpMovie, playMovie, stopMovie } from './playback.js';
 
@@ -274,6 +274,7 @@ function renderHeader() {
     match.playback === 'live' ? '实时观战' : '快速模拟', '训练并发上限 ' + (match.trainingConcurrency ?? DEFAULT_TRAINING_CONCURRENCY) + ' 局',
     names, !tank && s.maps.includes('board') && s.rules.width + ' × ' + s.rules.height,
     '单局 ' + (s.turnLimit ?? match.maxTurns) + ' ' + unit, timeoutLabels[s.timeoutRule ?? 'native'],
+    s.swissWinsRequired && s.rounds + ' 轮 · ' + s.swissWinsRequired + ' 胜晋级 / ' + s.swissWinsRequired + ' 负淘汰',
     s.advance && '前 ' + s.advance + ' 人晋级', points].filter(Boolean);
   el('stage-note').textContent = info.join(' · ');
 }
@@ -381,6 +382,7 @@ if (archive) {
   data = { matches: [archive.report] };
   void openMatch(archive.report.id);
 } else void initializeUserBar(async user => {
+  preferences.identify(user);
   el('guest').hidden = Boolean(user);
   el('layout').hidden = !user;
   if (!user || !await loadHistory()) return;

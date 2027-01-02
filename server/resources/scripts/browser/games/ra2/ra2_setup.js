@@ -1,3 +1,4 @@
+import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { executionControls } from '../../shared/competition_execution.js';
 import { roundMaps, seriesEditor } from './ra2_round_editor.js';
 import { editStages, modName, modPicker, newStage, placementEditor, stageSize } from './ra2_stage_editor.js';
@@ -8,6 +9,7 @@ import { mapName, matchFields, modeChoices, partnerEditor, programEditor } from 
 import { packMaps, ra2AllowsMode, ra2ModeError, ra2PoolMode } from '../../../common/games/ra2/ra2_modes.js';
 import { RA2_LIMITS, DEFAULT_OPENING } from '../../../common/games/ra2/ra2_rules.js';
 
+const DEFAULT_MODS = ['ap:connector', 'ww:yr'];
 const FORMAT_LABELS = {
   duel: ['单挑', '1v1'], melee: ['混战排名', '3–8 人'], pairs: ['搭档混战', '3–4 支双人队'],
   team2: ['双人组队', '2v2'], team3: ['三人组队', '3v3'], team4: ['四人组队', '4v4'],
@@ -204,7 +206,7 @@ function render() {
   const chosen = Math.min(maxRounds, Math.max(minRounds, Number(rounds.value)));
   rounds.replaceChildren(...Array.from({ length: maxRounds - minRounds + 1 }, (_, i) => new Option(i + minRounds + ' 轮', i + minRounds)));
   rounds.value = String(chosen);
-  element('capacity').textContent = (format === 'pairs' ? '6 或 8' : min === max ? min : min + '–' + max) + ' 席报名';
+  element('capacity').textContent = (!staged() && format === 'pairs' ? '6 或 8' : min === max ? min : min + '–' + max) + ' 席报名';
   const multi = format === 'melee' || format === 'pairs';
   const detail = series === 'single' ? '所有选手同场对战。' : series === 'league'
     ? multi ? '每轮全员同场，按各轮累计积分排名。' : '每轮各队两两交手，按累计积分排名。'
@@ -339,7 +341,10 @@ function restoreMapPacks() {
   // 旧比赛只保存地图编号，重赛时从已选地图恢复来源。
   function restorePacks(ids, enabled) {
     const packs = ids.map(id => mapById(id)?.sourcePack).filter(Boolean);
-    if (restoreDefault && server.maps.some(map => map.sourcePack === 'ww:official-maps')) packs.push('ww:official-maps');
+    if (restoreDefault) {
+      if (server.maps.some(map => map.sourcePack === 'ww:official-maps')) packs.push('ww:official-maps');
+      for (const id of DEFAULT_MODS) if (server.mods?.some(mod => mod.id === id)) packs.push(id);
+    }
     return [...new Set([...enabled, ...packs])];
   }
   mods = restorePacks(maps, mods);
@@ -359,9 +364,20 @@ export function setOptions(options, login) {
   render();
 }
 
+// 保留简易表单原貌，避免报名时转换为多阶段赛后丢失用户选择。
+export const preferences = competitionPreferences('ra2', () => !locked && server?.available && ({
+  format, series, rounds: Number(rounds.value), maps, mods, stages, simple, team, scoring, automaticMap,
+  players: roster.map(({ id, runtime, country, position }) => ({ id, runtime, country, position })),
+  ...execution.settings(),
+}));
+
 export function editSetup(match, rules, useSubmissions = false) {
   locked = useSubmissions;
-  const settings = rules ?? defaults ?? { format: 'duel', series: 'single', rounds: 1, maps: [] };
+  if (!match && !rules && defaults && preferences.restore(saved => fillSetup(null, saved, true))) return;
+  fillSetup(match, rules ?? defaults ?? { format: 'duel', series: 'single', rounds: 1, maps: [] });
+}
+
+function fillSetup(match, settings, saved = false) {
   execution.reset(settings, locked);
   format = settings.format;
   series = settings.series;
@@ -370,20 +386,21 @@ export function editSetup(match, rules, useSubmissions = false) {
   picking = -1;
   mods = settings.mods?.slice() ?? [];
   stages = structuredClone(settings.stages ?? []);
-  pendingPacks = true;
-  restoreDefault = !match;
+  pendingPacks = !saved;
+  restoreDefault = !match && !saved;
   restoreMapPacks();
-  simple = { drawRules: true, roundRules: true, mapPlan: settings.mapPlan?.slice(), balancedMaps: settings.balancedMaps,
+  simple = saved ? settings.simple : { drawRules: true, roundRules: true, mapPlan: settings.mapPlan?.slice(), balancedMaps: settings.balancedMaps,
     bestOf: settings.bestOf, gameMode: settings.gameMode, maxTicks: settings.maxTicks, timeoutRule: settings.timeoutRule ?? 'draw',
     opening: structuredClone(settings.opening ?? DEFAULT_OPENING), intermission: structuredClone(settings.intermission) };
-  team = {};
-  scoring = settings.placementPoints ? { [format]: { placementPoints: settings.placementPoints.slice() } } : {};
-  automaticMap = !match;
-  roster = match ? match.players.map((p, index) => {
+  team = saved ? settings.team : {};
+  scoring = saved ? settings.scoring : settings.placementPoints ? { [format]: { placementPoints: settings.placementPoints.slice() } } : {};
+  automaticMap = saved ? settings.automaticMap : !match;
+  const players = saved ? settings.players : match?.players ?? [];
+  roster = players.map((p, index) => {
     const user = users.find(u => u.id === p.id);
-    return { ...p, ...settings.slots[index], id: locked || user ? p.id : undefined,
+    return { ...p, ...settings.slots?.[index], id: locked || user ? p.id : undefined,
       runtime: locked || user?.models[p.runtime] ? p.runtime : user?.runtime };
-  }) : [];
+  });
   while (roster.length < limits().min) addSeat();
   element('setup-title').textContent = locked ? '用已交卷的 Bot 重赛' : '创建比赛';
   element('back').hidden = !match;
@@ -503,4 +520,5 @@ element('map-apply').onclick = () => {
   picking = -1;
   picker.close();
   render();
+  preferences.save();
 };

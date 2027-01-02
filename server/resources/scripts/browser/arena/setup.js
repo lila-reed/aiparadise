@@ -1,13 +1,14 @@
+import { competitionPreferences } from '../shared/competition_preferences.js';
 import { localExecution } from '../shared/competition_execution.js';
 import { partnerEditor, programEditor } from '../shared/tournament_rules.js';
-import { seriesEditor, roundMaps } from '../shared/tournament_rounds.js';
-import { individualScore, stageRoundLimit, rankingGames } from '../../common/games/shared/tournament_rounds.js';
+import { swissEditor, seriesEditor, roundMaps } from '../shared/tournament_rounds.js';
+import { individualScore, stageRoundLimit, rankingGames, swissOptions } from '../../common/games/shared/tournament_rounds.js';
 import { snakeBoardRules } from '../../common/games/snake01/snake_boards.js';
 import { ARENA_LIMITS as LIMITS, arenaStage, arenaError } from '../../common/games/shared/arena.js';
 import { stageCapacity, stagedGameCount, STAGE_SYSTEMS } from '../../common/games/shared/tournament_stages.js';
 import { placementScale } from '../../common/games/shared/tournament_melee.js';
 import { findSnakeRuleError, SNAKE_RULE_FIELDS } from '../../common/games/snake01/snake_rules.js';
-import { block, button, capacity, detail, el, input, label, maps, node, notice, request, select, tank, title, unit, timeoutLabels } from './ui.js';
+import { block, button, capacity, detail, el, game, input, label, maps, node, notice, request, select, tank, title, unit, timeoutLabels } from './ui.js';
 
 let options, seats, stages, launched, busy = false;
 const config = () => options.configurations.find(item => item.id === el('config').value);
@@ -129,7 +130,9 @@ function stageEditor(stage, index, players, inherited) {
   const knockout = ['single', 'double'].includes(stage.system);
   const group = stage.system === 'groups';
   const ranking = stage.system === 'ranking';
-  const split = stage.melee && (ranking || stage.system === 'swiss');
+  const swiss = stage.system === 'swiss';
+  if (!swiss) delete stage.swissWinsRequired;
+  const split = stage.melee && (ranking || swiss);
   const name = input(stage.name ?? '', text => { stage.name = text.trim() || undefined; }, undefined, undefined, stageName(index));
   name.maxLength = 36;
   const heading = block('section-heading', block('line', node('span', 'number', String(index + 1).padStart(2, '0')), name),
@@ -143,6 +146,7 @@ function stageEditor(stage, index, players, inherited) {
   };
   const fields = block('arena-fields',
     label('赛制', select(STAGE_SYSTEMS, stage.system, system => {
+      if (swiss) stage.advance = 0;
       stage.system = system;
       stage.melee = system === 'ranking';
       stage.groups = system === 'groups' ? 2 : 1;
@@ -161,7 +165,7 @@ function stageEditor(stage, index, players, inherited) {
   });
   teamSize.disabled = Boolean(inherited);
   fields.append(label('每队人数', teamSize));
-  if (!knockout) {
+  if (!knockout && !swiss) {
     const rounds = input(stage.rounds, v => { stage.rounds = v; estimate(); }, 1, ranking ? 256 : 12);
     rounds.onchange = () => { if (rounds.validity.valid) drawStages(); };
     fields.append(label('轮数', rounds));
@@ -184,16 +188,25 @@ function stageEditor(stage, index, players, inherited) {
     groups.onchange = () => { delete stage.placementPoints; drawStages(); };
     fields.append(label('分组数', groups));
   }
-  if (index < stages.length - 1) {
+  if (!swiss && index < stages.length - 1) {
     const advance = input(stage.advance / unitSize, v => { stage.advance = v * unitSize; estimate(); }, 0, Math.floor(players / unitSize));
     advance.onchange = () => { if (advance.validity.valid) drawStages(); };
     fields.append(label((unitSize === 1 ? '晋级人数' : '晋级队数') + '（0 全员）', advance));
   }
   if (split) {
-    const sizes = { all: '所有队伍同场' };
+    const sizes = ranking && players <= capacity ? { all: '所有队伍同场' } : {};
     for (let n = 3; n < teams && n * stage.teamSize <= capacity; n++) {
-      if (teams % n === 0) sizes['split' + n] = n + ' 队一场 · 整分';
+      if (teams % n === 0 && (ranking || swissOptions(teams, n).length)) sizes['split' + n] = n + ' 队一场 · 整分';
       if (ranking) sizes['sample' + n] = n + ' 队一场 · 随机抽选';
+    }
+    if (!Object.keys(sizes).length) sizes.all = '无法整分';
+    if (!Object.hasOwn(sizes, stage.sampleTeams ? 'sample' + stage.sampleTeams : stage.teamsPerGame ? 'split' + stage.teamsPerGame : 'all')) {
+      delete stage.teamsPerGame;
+      delete stage.sampleTeams;
+      delete stage.placementPoints;
+      const first = Object.keys(sizes).find(key => key.startsWith('split'));
+      if (first) stage.teamsPerGame = Number(first.slice(5));
+      else if (ranking && players > capacity) stage.sampleTeams = Math.floor(capacity / stage.teamSize);
     }
     const size = stage.sampleTeams ? 'sample' + stage.sampleTeams : stage.teamsPerGame ? 'split' + stage.teamsPerGame : 'all';
     fields.append(label('每局队数', select(sizes, size, value => {
@@ -209,6 +222,7 @@ function stageEditor(stage, index, players, inherited) {
       estimate();
     }, 1, 256)));
   }
+  if (swiss) fields.append(swissEditor(stage, index, players, drawStages));
   if (ranking) fields.append(label('出生位', select({ rotate: '轮换位置', draw: '每轮抽签' }, stage.rotateSeats ? 'rotate' : 'draw',
     v => { stage.rotateSeats = v === 'rotate'; })));
   const size = stageCapacity(stage, players);
@@ -231,7 +245,7 @@ function stageEditor(stage, index, players, inherited) {
     label('超时判定', select(timeoutLabels, stage.timeoutRule ?? 'native', v => { stage.timeoutRule = v; })));
   const names = seats.map(seat => options.aiUsers.find(u => u.id === seat.aiUserId)?.name);
   const card = block('arena-box phase-editor', heading, fields);
-  if (index === stages.length - 1) card.append(node('p', 'hint', unitSize === 1 ? '最终决出 1 名冠军。' : '最终决出 1 支冠军队。'));
+  if (!swiss && index === stages.length - 1) card.append(node('p', 'hint', unitSize === 1 ? '最终决出 1 名冠军。' : '最终决出 1 支冠军队。'));
   if (knockout || stage.system === 'swiss') card.append(seriesEditor(stage, stage.system, index, drawStages, estimate));
   else for (const key of ['swissBestOf', 'swissSeed', 'bestOf']) delete stage[key];
   if (stage.system === 'single') card.append(node('p', 'hint', '单败参赛和晋级签位数都须为 2 的整数次方。'));
@@ -254,7 +268,7 @@ function drawStages() {
     return editor;
   }));
   const canSum = stages.every(s => (!s.advance || s.advance === seats.length) && (s.teamSize === 1 || individualScore(s))
-    && ['league', 'ranking', 'swiss'].includes(s.system));
+    && ['league', 'ranking'].includes(s.system));
   el('scoring').querySelector('[value=sum]').disabled = !canSum;
   if (!canSum) el('scoring').value = 'last';
   el('add-stage').disabled = stages.length >= LIMITS.maxStages;
@@ -296,19 +310,33 @@ function defaults() {
   preset();
 }
 
+export const preferences = competitionPreferences(game, () => stages && ({
+  ...execution.settings(), preset: el('preset').value, configId: el('config').value,
+  name: el('name').value, seed: el('seed').value, scoring: el('scoring').value,
+  stages: stages.map(serialize), entrants: seats,
+}));
+
 export function prepareSetup(data, onStarted, match) {
   options = data;
-  execution.reset(match);
   launched = onStarted;
   el('config').replaceChildren(...data.configurations.map(c => new Option(c.name + ' · ' + c.maxTurns + (tank ? ' 帧' : ' 回合'), c.id)));
-  if (match) {
-    el('name').value = match.name;
-    el('seed').value = match.seed;
-    if (data.configurations.some(c => c.id === match.configId)) el('config').value = match.configId;
-    el('scoring').value = match.scoring;
-    stages = structuredClone(match.stages).map(editable);
-    seats = match.entrants.map(({ aiUserId, runtime }) => ({ aiUserId, runtime }));
-  } else defaults();
+  if (match) return fillSetup(match);
+  if (!preferences.restore(fillSetup)) {
+    execution.reset();
+    defaults();
+    roster();
+  }
+}
+
+function fillSetup(match) {
+  execution.reset(match);
+  el('preset').value = match.preset ?? 'ranking';
+  el('name').value = match.name;
+  el('seed').value = match.seed;
+  if (options.configurations.some(c => c.id === match.configId)) el('config').value = match.configId;
+  el('scoring').value = match.scoring;
+  stages = structuredClone(match.stages).map(editable);
+  seats = match.entrants.map(({ aiUserId, runtime }) => ({ aiUserId, runtime }));
   roster();
 }
 

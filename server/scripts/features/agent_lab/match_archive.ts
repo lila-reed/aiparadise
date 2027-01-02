@@ -35,6 +35,8 @@ interface MatchPlayer {
 
 /** 比赛创建后保留的规则、发起人及参赛席位。 */
 interface MatchRecord {
+  /** 首次开赛复用编程前的抽签。独立重赛仍可另选种子。 */
+  openingSeed?: number;
   /** 本地对战的启动策略，旧档仍可手动重赛。 */
   execution?: import('./competition_execution.js').ExecutionSettings;
   /** 比赛 ID。 */

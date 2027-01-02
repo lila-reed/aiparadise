@@ -77,6 +77,7 @@ body.arena[data-game="tank"] {
 .arena-shell .arena-box > p:not(:first-child) { margin-top: 10px; }
 .empty-view { max-width: 620px; margin: 12vh auto; padding: 32px; }
 .arena-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(160px,100%),1fr)); }
+.arena-fields .swiss-choice { grid-column: span 2; }
 .arena-fields label { display: flex; flex-direction: column; gap: 6px; color: var(--dim); font-size: 13px; }
 .arena-fields label :is(input,select) { width: 100%; font-size: 14px; }
 .general-fields { grid-template-columns: 1.5fr 1fr 1.05fr .75fr; }

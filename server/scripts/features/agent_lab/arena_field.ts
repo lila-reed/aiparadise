@@ -1,7 +1,9 @@
+import { prepareSwissStages } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
 import { drawFields, roundFields } from './tournament_fields.js';
 import { SNAKE_BOARDS, snakeBoardRules } from '../../../resources/scripts/common/games/snake01/snake_boards.js';
 import { z } from 'zod';
 import { AGENT_RUNTIME, MAX_MATCH_SEED, MAX_REPLAY_PLAYERS, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
+import { MAX_TOURNAMENT_PLAYERS } from '../../../resources/scripts/common/match_protocol.js';
 import { ARENA_LIMITS, arenaError } from '../../../resources/scripts/common/games/shared/arena.js';
 import { stageCapacity, STAGE_SYSTEMS } from '../../../resources/scripts/common/games/shared/tournament_stages.js';
 import { TANK_ARENAS, TANK_GAME, TANK_MAX_SEATS } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
@@ -36,7 +38,7 @@ const STAGE = CODING.extend({
 export const ARENA_ENTRY = z.strictObject({
   ...EXECUTION_FIELDS,
   name: z.string().trim().min(1).max(60), scoring: z.enum(['last', 'sum']),
-  seats: z.array(SEAT).min(2).max(MAX_REPLAY_PLAYERS),
+  seats: z.array(SEAT).min(2).max(MAX_TOURNAMENT_PLAYERS),
   // 所有新报名都启用轮次与抽签规则。读取老档直接使用已保存的阶段，不走报名协议。
   stages: z.array(STAGE).min(1).max(ARENA_LIMITS.maxStages).transform(stages => {
     let fixed = false;
@@ -48,6 +50,9 @@ export const ARENA_ENTRY = z.strictObject({
     return stages;
   }),
   configId: z.string().max(64).optional(), seed: ARENA_SEED.optional(),
+}).transform(input => {
+  prepareSwissStages(input.stages, input.seats.length);
+  return input;
 });
 export type ArenaEntry = z.infer<typeof ARENA_ENTRY>;
 export type ArenaStage = z.infer<typeof STAGE>;

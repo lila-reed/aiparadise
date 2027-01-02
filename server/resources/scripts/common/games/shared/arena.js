@@ -1,10 +1,10 @@
 import { individualScore } from './tournament_rounds.js';
-import { MAX_REPLAY_PLAYERS } from '../../match_protocol.js';
+import { MAX_TOURNAMENT_PLAYERS } from '../../match_protocol.js';
 import { stagedError, stagedStandings } from './tournament_stages.js';
 
 /** 两种离线比赛使用相同的入口、预算范围和赛制。单局席位上限由游戏传入。 */
 export const ARENA_ROUTE = 'arenas';
-export const ARENA_LIMITS = Object.freeze({ minMinutes: 1, maxMinutes: 120, minutes: 20, maxStages: 12, maxPlayers: MAX_REPLAY_PLAYERS });
+export const ARENA_LIMITS = Object.freeze({ minMinutes: 1, maxMinutes: 120, minutes: 20, maxStages: 12, maxPlayers: MAX_TOURNAMENT_PLAYERS });
 
 /** 每阶段独立编程，默认一圈轮遍所有出生位。 */
 export function arenaStage(count, maps, rules = {}) {
@@ -22,7 +22,7 @@ export function arenaError(stages, count, maxSeats, scoring) {
   if (issue) return issue;
   if (scoring === 'sum' && stages.some(s => s.teamSize !== 1 && !individualScore(s) || s.advance && s.advance !== count && !(s.roundRules && s === stages.at(-1) && s.advance === 1) ||
       !['league', 'ranking', 'swiss'].includes(s.system))) {
-    return '累计积分要求全员参加各阶段个人联赛、排名赛或瑞士轮。缩减阵容、团队积分或淘汰时请选择末阶段定名次。';
+    return '累计积分要求全员参加各阶段个人联赛或混战排名积分赛。瑞士轮、团队积分或淘汰时请选择末阶段定名次。';
   }
   return null;
 }
@@ -55,10 +55,15 @@ export function arenaStandings(stages, count, seed, games, maxSeats, scoring, th
   } else {
     // 晋级队占据前排，后续被筛掉的选手保留最后参赛阶段的名次；同一队员同名次。
     let rank = 1;
-    for (const { rows } of tables.slice().reverse()) for (const row of rows) {
-      const fresh = row.players.filter(player => !totals[player].rank);
-      for (const player of fresh) totals[player].rank = rank;
-      rank += fresh.length;
+    for (const { rows } of tables.slice().reverse()) {
+      let previous, tiedRank;
+      for (const row of rows) {
+        const fresh = row.players.filter(player => !totals[player].rank);
+        if (previous !== row.rank) tiedRank = rank;
+        for (const player of fresh) totals[player].rank = tiedRank;
+        previous = row.rank;
+        rank += fresh.length;
+      }
     }
     totals.sort((a, b) => a.rank - b.rank);
   }

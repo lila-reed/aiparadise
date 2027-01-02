@@ -1,3 +1,4 @@
+import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { localExecution } from '../../shared/competition_execution.js';
 import { localSpectator } from '../../arena/spectator.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
@@ -635,12 +636,31 @@ async function openMatch(id) {
   await refreshMatch();
 }
 
+const preferences = competitionPreferences('snake01-single', () => !matchId && ({
+  ...execution.settings(), configId: selectedConfiguration.id, rules: customRules ? rules : undefined,
+}), ['execution']);
+
+function restoreRules() {
+  selectRuleConfiguration(ruleConfigurations.values().next().value);
+  execution.reset();
+  preferences.restore(saved => {
+    const configuration = ruleConfigurations.get(saved.configId);
+    if (!configuration) return;
+    selectRuleConfiguration(configuration);
+    execution.reset(saved);
+    if (saved.rules && !findSnakeRuleError(saved.rules, 0)) {
+      rules = saved.rules;
+      customRules = true;
+    }
+  });
+}
+
 /** 生成新的可编辑报名草稿，或复制所查看比赛的规则和名单。 */
 function prepareNewMatch(fromHistory) {
-  execution.reset(fromHistory ? settings : undefined);
+  if (fromHistory) execution.reset(settings);
+  else restoreRules();
   baseMatchId = fromHistory ? matchId : undefined;
   roster = fromHistory ? roster.map(({ id, name, avatarPath, runtime }) => ({ id, name, avatarPath, runtime })) : [];
-  if (!fromHistory) selectRuleConfiguration(ruleConfigurations.values().next().value);
   resetMatchView();
   setMatchId(null);
   renderHistory();
@@ -655,6 +675,7 @@ view.ruleConfiguration.addEventListener('change', () => {
   if (!configuration) return;
   baseMatchId = undefined;
   selectRuleConfiguration(configuration);
+  preferences.save();
   renderRules();
   renderControls();
   if (!replay.hasStarted) replay.resetReplay(rules.width, rules.height);
@@ -677,6 +698,7 @@ view.ruleForm.addEventListener('submit', (event) => {
   }
   rules = values;
   customRules = true;
+  preferences.save();
   renderRules();
   if (!replay.hasStarted) replay.resetReplay(rules.width, rules.height);
   view.ruleDialog.close();
@@ -783,14 +805,14 @@ view.rawDialog.addEventListener('close', () => { if (!view.rawDialog.open) rawSe
 
 /** 登录后初始化回放和比赛选项，支持从页面地址恢复比赛。 */
 async function initialize() {
-  await requireUserBar();
+  preferences.identify(await requireUserBar());
   replay = new SnakeReplayPage();
   replay.resetReplay();
   element('clear-replay').addEventListener('click', () => replay.resetReplay(rules?.width, rules?.height));
   try {
     const data = await (await request(MATCH_API)).json();
     ruleConfigurations = new Map(data.configurations.map((configuration) => [configuration.id, configuration]));
-    selectRuleConfiguration(ruleConfigurations.values().next().value);
+    restoreRules();
     updateCandidates(data);
     renderRules();
     replay.resetReplay(rules.width, rules.height);

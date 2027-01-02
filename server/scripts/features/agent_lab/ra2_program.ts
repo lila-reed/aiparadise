@@ -1,3 +1,4 @@
+import { redPairing, stageBrief, WORK_PACING } from './competition_briefing.js';
 import { z } from 'zod';
 import config from '../../../config/agents/ra2.json' with { type: 'json' };
 import { RA2_TOOLS } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
@@ -50,6 +51,7 @@ function reportTool(handler: string, description: string, properties: object) {
 
 /** 只在编程开始前冻结的正式战报中寻找陪练，不能读取别人的测试稿或未上场的版本。 */
 export interface Ra2ProgramHistory {
+  seed: number;
   games: PlayedGame[];
   directory: AgentWorkspace;
   /** 仅在宿主进程用于构造隔离席位。 */
@@ -93,13 +95,15 @@ export class Ra2Program {
   configure(input: GameAgentInput) {
     const { budget, run } = this;
     const { training, matchesPerTest, knowledge, reviews, minutes } = budget;
-    const detail = ra2CompetitionPrompt(this.rules, this.record.players.length, run.player, this.settings.maxTicks, true);
+    const detail = ra2CompetitionPrompt(this.rules, this.record.players.length, run.player, this.settings.maxTicks, true, run.stageIndex);
+    const seed = this.historyData?.seed ?? this.record.openingSeed;
+    const count = this.rules.stages?.slice(0, run.stageIndex).reduce((n, s) => s.advance || n, this.record.players.length) ?? this.record.players.length;
     const description = [
       '你是独立编写红警 Bot 的参赛者。先用 get_game_spec 查看接口。仅使用所列工具，不得查找游戏、内置 Bot 或对手源码。',
-      config.instructions[1], config.instructions[2],
+      config.instructions[1], config.instructions[2], WORK_PACING,
       '本次限时 ' + minutes + ' 分钟。get_remaining_time 返回剩余毫秒，训练排队、对局到录像落盘期间停表。超时强制停止，采用最后一次有效提交。',
-      knowledge ? '可用 search_ra2_knowledge ' + knowledge + ' 次。' : '本轮不开放知识检索。',
-      reviews ? '可用 read_ra2_replay ' + reviews + ' 次。先看 overview 对比收入、产能和战损，再定位关键帧。' : '本轮不开放录像读取。',
+      knowledge ? '可用 search_ra2_knowledge ' + knowledge + ' 次。先查本局阵营、地图或科技链，遇到生产失败再按具体原因检索。' : '本轮不开放知识检索。',
+      reviews ? '可用 read_ra2_replay ' + reviews + ' 次。先看 overview 对比收入、产能和战损，再定位关键帧。连续最多读三次，改稿或训练后再复盘。' : '本轮不开放录像读取。',
       training ? '最多训练 ' + training + ' 批，每批 ' + matchesPerTest + ' 局。用 test_bot 测试当前稿，合法运行且每局完成生产才可 submit_bot。通过先交保底稿，再改进。' +
         '你是 1 号，队友与未指定的对手使用强力 Bot。可用 set_ra2_training 选择地图和陪练。'
         : '本轮不开放训练。保存后直接 submit_bot 提交，提交时只检查沙箱加载和接口。',
@@ -115,7 +119,9 @@ export class Ra2Program {
       taskPrompt: ['第 ' + (run.stageIndex + 1) + ' 阶段，' + (run.after
         ? (run.stageRounds !== undefined ? '本阶段已完成 ' + run.stageRounds + ' 轮，' : '') + '正式赛已完成 ' + run.after + ' 局，请复盘改稿。'
         : '开局编程。'),
-        detail, ...(training ? ['训练地图可选 ' + this.pool.maps.slice(0, 12).join('、') + '，留空自动轮换。'] : [])].join('\n'),
+        detail, stageBrief(this.pool, count, run.stageIndex === (this.rules.stages?.length ?? 1) - 1),
+        ...(seed === undefined ? [] : [redPairing(this.rules, this.record.players, run.player, seed, this.historyData?.games ?? [])]),
+        ...(training ? ['训练地图可选 ' + this.pool.maps.slice(0, 12).join('、') + '，留空自动轮换。'] : [])].join('\n'),
     };
     input.defaultOptions.maxSteps = Math.max(config.maxSteps, 8 + training * 5 + knowledge + reviews);
     input.tools = structuredClone(input.tools);

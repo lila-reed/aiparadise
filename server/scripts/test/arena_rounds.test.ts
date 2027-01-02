@@ -85,11 +85,25 @@ for (const game of ['snake01', 'tank'] as const) {
     }
   });
 
+  test(game + ' 末阶段瑞士轮自动晋级一半，8 人不能选择 3 胜或累计积分', () => {
+    const ranking = { ...stage(game, 8), rounds: 1, teamsPerGame: 4 };
+    const swiss = { ...stage(game, 8), system: 'swiss', melee: false, rounds: 3 };
+    const input = entry(game, [ranking, swiss]);
+    assert.equal(validateArena(game, input), undefined);
+    assert.equal(input.stages[1].swissWinsRequired, 2);
+    assert.equal(input.stages[1].advance, 4);
+    assert.match(validateArena(game, { ...input, scoring: 'sum' })!, /累计积分/);
+    for (const rounds of [1, 2, 4, 5]) assert.ok(validateArena(game, entry(game, [ranking, { ...swiss, rounds }])));
+    const games = play(input.stages, 8, game);
+    const board = arenaStandings(input.stages, 8, 73, games as never, arenaCapacity(game), 'last');
+    assert.deepEqual(board.totals.slice(0, 4).map(t => t.rank), [1, 1, 3, 3]);
+  });
+
   test(game + ' 继承战绩和单败分档以晋级榜为准，同一系列对阵与地图一致', () => {
     const base = { ...stage(game, 8), rounds: 1, melee: false };
     const input = entry(game, [
       { ...base, system: 'groups', groups: 2 },
-      { ...base, system: 'swiss', swissSeed: true, swissBestOf: { '1-0': 5, '0-1': 1 }, advance: 4 },
+      { ...base, system: 'swiss', swissSeed: true, rounds: 2, swissBestOf: { '1-0': 5, '0-1': 1 }, advance: 4 },
       { ...base, system: 'single', opponentDivisor: 4 },
     ]);
     assert.equal(validateArena(game, input), undefined);
@@ -97,9 +111,10 @@ for (const game of ['snake01', 'tank'] as const) {
     assert.equal(stageRoundLimit(input.stages[2], 4), 2);
     const games = play(input.stages, 8, game);
     const swiss = games.filter(g => g.stageIndex === 1);
-    assert.deepEqual(new Set(swiss.map(g => g.swissRecord)), new Set(['1-0', '0-1']));
-    assert.ok(swiss.every(g => g.bestOf === (g.swissRecord === '1-0' ? 5 : 1)));
-    assert.equal(new Set(swiss.map(g => g.map)).size, 1);
+    assert.deepEqual(new Set(swiss.map(g => g.swissRecord)), new Set(['1-0', '0-1', '1-1']));
+    assert.ok(swiss.every(g => g.bestOf === (g.swissRecord === '1-0' ? 5 : g.swissRecord === '0-1' ? 1 : 3)));
+    assert.equal(new Set(swiss.map(g => g.map)).size, 2);
+    assert.ok([...Map.groupBy(swiss, g => g.round).values()].every(round => new Set(round.map(g => g.map)).size === 1));
     const bracket = games.filter(g => g.stageIndex === 2);
     const { ranking, tables } = bracket[0].draw;
     assert.ok(tables.some((table: { teams: number[][] }) => table.teams.flat().includes(ranking[0])

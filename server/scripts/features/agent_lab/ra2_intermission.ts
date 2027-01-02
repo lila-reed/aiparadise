@@ -88,12 +88,12 @@ export class Ra2Intermissions {
         const prior = !stageGames && this.rules.stages ? stagedStandings(this.rules.stages, bots.length, this.seed,
           games as (PlayedGame & Ra2StagedFixture)[])[stageIndex - 1] : undefined;
         const stage = this.rules.stages?.[stageIndex];
-        const target = stage?.roundRules && stage.system === 'swiss' && !stage.melee ? swissTarget(stage) : Infinity;
+        const target = stage?.roundRules && stage.system === 'swiss' && (!stage.melee || stage.swissWinsRequired) ? swissTarget(stage) : Infinity;
         const players = prior ? prior.rows.filter(row => row.qualified).flatMap(row => row.players)
           : standings.filter(row => !('out' in row && row.out) && !eliminated?.has(row.player)
             && (!('swissWins' in row && 'swissLosses' in row) || Math.max(Number(row.swissWins), Number(row.swissLosses)) < target)).map(row => row.player);
         const history = {
-          games: games.slice(), directory: this.directory, standings: prior
+          seed: this.seed, games: games.slice(), directory: this.directory, standings: prior
             ? prior.rows.flatMap(row => row.players.map(player => ({ player, rank: row.rank, points: row.points }))) : standings,
           bot: (v: string) => this.bot(v),
         };

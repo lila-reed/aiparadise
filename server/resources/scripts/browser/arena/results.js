@@ -210,8 +210,12 @@ export function scores(match, selected, cursor, change, inspect, play) {
   if (match.active && stage === match.active.stageIndex && cursor === null) area.append(ongoing(match));
   const heading = node('h3', '', selected === null ? '总排名' : '阶段排名');
   const board = block('arena-box', block('section-heading', heading, node('small', 'dim',
-    selected === null && match.scoring === 'last' ? '末阶段定名次 · 全程累计数据' : '积分 · 胜场 · 击杀')));
-  const swiss = selected !== null && phase.system === 'swiss' && phase.roundRules;
+    phase.swissWinsRequired ? '半数晋级 · 晋级者按负场升序，同负场并列' : selected === null && match.scoring === 'last' ? '末阶段定名次 · 全程累计数据' : '积分 · 胜场 · 击杀')));
+  const swiss = Boolean(phase.swissWinsRequired) || (selected !== null && phase.system === 'swiss' && phase.roundRules);
+  const records = new Map();
+  if (swiss && selected === null) {
+    for (const row of tables[stage]?.rows ?? []) for (const player of row.players) records.set(player, row);
+  }
   const group = selected !== null && phase.system === 'groups';
   if (set.length) {
     const progress = node('input');
@@ -229,9 +233,11 @@ export function scores(match, selected, cursor, change, inspect, play) {
   }
   const body = rows.map(r => {
     const who = block('players-in-row', ...r.players.map(p => button(person(match, p), () => inspect(p, selected), 'text-link')));
-    if (selected !== null && r.qualified && stage < match.stages.length - 1) who.append(node('small', 'tag', '晋级'));
+    const record = selected === null ? records.get(r.player) : r;
+    if (record?.qualified && (phase.swissWinsRequired || stage < match.stages.length - 1)) who.append(node('small', 'tag', '晋级'));
     if (selected !== null && r.out) who.append(node('small', 'dim', '第 ' + r.out + ' 轮出局'));
-    return [rank(r.rank), ...(swiss ? [r.swissWins + '-' + r.swissLosses] : []), ...(group ? [r.group + ' 组 · ' + r.groupRank] : []), who, node('b', 'points', r.points),
+    if (swiss && record?.swissLosses >= phase.swissWinsRequired) who.append(node('small', 'tag', '淘汰'));
+    return [rank(r.rank), ...(swiss ? [record ? record.swissWins + '-' + record.swissLosses : '—'] : []), ...(group ? [r.group + ' 组 · ' + r.groupRank] : []), who, node('b', 'points', r.points),
       r.played, r.wins, r.draws, r.losses, r.score, ...(selected === null ? [] : [r.byes])];
   });
   board.append(table(['名次', ...(swiss ? ['大场战绩'] : []), ...(group ? ['组内'] : []), '选手', '积分', '对局', '胜', '平', '负', '击杀',

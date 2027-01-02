@@ -22,7 +22,7 @@ function play(stages, count, settleFixture = fixture => settle(fixture), seed = 
 
 test("validates seat limits, whole-team advancement, minimum teams, group sizes, and game upper bound", () => {
   assert.equal(stagedError([stage("league", { melee: true })], 5), null);
-  assert.match(stagedError([stage("swiss")], 13), /报名人数/);
+  assert.match(stagedError([stage("swiss")], 17), /报名人数/);
   assert.match(stagedError(Array(13).fill(stage("league")), 2), /阶段/);
   assert.match(stagedError([stage("swiss", { melee: true })], 6), /混战/);
   assert.match(stagedError([stage("league", { melee: true })], 9), /席位/);
@@ -185,4 +185,14 @@ test("odd-team single elimination is reproducible and finishes", () => {
   assert.deepEqual(first, second);
   assert.equal(first.length, 6);
   assert.equal(stagedSchedule(stages, 7, 77, first), null);
+});
+
+test('没有晋级门槛的旧瑞士轮仍按原轮数和末阶段冠军规则复盘', () => {
+  const stages = [stage('swiss', { rounds: 4, roundRules: true, drawRules: true })];
+  const games = play(stages, 8);
+  assert.equal(games.at(-1).round, 4);
+  assert.ok(games.some(g => g.swissRecord.includes(' / ')));
+  const [table] = stagedStandings(stages, 8, 77, games);
+  assert.equal(table.rows.filter(r => r.qualified).length, 1);
+  assert.deepEqual(table.rows.map(r => r.rank), [1, 2, 3, 4, 5, 6, 7, 8]);
 });

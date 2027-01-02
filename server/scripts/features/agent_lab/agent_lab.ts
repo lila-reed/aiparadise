@@ -23,12 +23,14 @@ import type { BenchmarkResult, MatchPlayerIdentity, MatchResult } from './simula
 import { MatchArchive, type MatchRecord, type CompetitionGame } from './match_archive.js';
 import { matchHistory, RA2_REVISION } from './match_history.js';
 import { TANK_GAME } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
-import { registerTankAgent } from './tank_configuration.js';
+import { localPairing, redPairing, ReviewPace, WORK_PACING } from './competition_briefing.js';
+import { type TankRules, registerTankAgent } from './tank_configuration.js';
 import { createTankRuntime } from './tank_simulation.js';
 import { RA2_GAME, RA2_REPLAY_EXTENSION, RA2_TOOLS } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
 import { trainingService } from './ra2_training.js';
 import { PLAYBACK, EXECUTION_FIELDS, trainingQueue, type ExecutionSettings, type Playback, type TrainingQueue } from './competition_execution.js';
 import type { LocalFrame } from './local_live.js';
+import { MAX_TOURNAMENT_PLAYERS } from '../../../resources/scripts/common/match_protocol.js';
 import { type Ra2Rules, RA2_MODS, RA2_SLOT, RA2_TIME, ra2RulesFor, registerRa2Agent } from './ra2_configuration.js';
 import { RA2_LIMITS } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
 import { Ra2Program, SERIES_TOOLS, type Ra2Revision } from './ra2_program.js';
@@ -87,7 +89,9 @@ const LABELS = z.strictObject({
   category: z.string().trim().max(RA2_LIMITS.category).regex(/^[^\p{C}]*$/u),
 });
 const LOCAL_COMPETITION_SCHEMA = COMPETITION_SCHEMA.extend(EXECUTION_FIELDS);
-const RA2_COMPETITION_SCHEMA = COMPETITION_SCHEMA.extend({ autoPlay: z.boolean().optional() });
+const RA2_COMPETITION_SCHEMA = COMPETITION_SCHEMA.extend({
+  seats: z.array(SEAT_SCHEMA).min(1).max(MAX_TOURNAMENT_PLAYERS), autoPlay: z.boolean().optional(),
+});
 const WRITE_SCHEMA = z.object({ source: z.string(), summary: z.string() });
 const SUMMARY_SCHEMA = z.object({ summary: z.string() });
 const HASH_SCHEMA = z.string().regex(SOURCE_HASH_PATTERN);
@@ -1017,7 +1021,7 @@ class AgentLab {
             throw new AgentLabError(HTTP_STATUS.conflict, '比赛已启动，请刷新比赛进度');
           }
           return response(game === RA2_GAME || playback ? HTTP_STATUS.accepted : HTTP_STATUS.ok,
-            await this.runCompetition(archive, runtime, rules, latest?.seed ?? requestOptions.seed, resumeId, undefined, start, playback));
+            await this.runCompetition(archive, runtime, rules, latest?.seed ?? requestOptions.seed ?? (start ? archive.record.openingSeed : undefined), resumeId, undefined, start, playback));
         }
         if (game === RA2_GAME && parts.length === 5 && isArtifactId(artifactId) && isArtifactId(parts[4])
           && request.method === HTTP_METHOD.get) {
@@ -1089,6 +1093,7 @@ class AgentLab {
     const competitionPrompt = this.catalog.settings.prompts.competition;
     const record: MatchRecord = {
       id: randomUUID(), owner, createdAt: new Date().toISOString(), rules, maxTurns, execution,
+      openingSeed: game === RA2_GAME ? randomInt(MATCH_SEED_RANGE) : undefined,
       configuration: { id: config.id, name: config.name, simulation: runtime.simulation },
       players: seats.map(({ aiUserId, runtime: selectedRuntime }, index) => {
         const user = this.requireAiUser(aiUserId);
@@ -1099,12 +1104,17 @@ class AgentLab {
         return { id: aiUserId, username: user.username, name: user.nickname, avatarPath: user.avatar_path, input };
       }),
     };
+    const assigned = game === RA2_GAME ? ra2RulesFor(rules, seats.length) : null;
+    const opening = assigned?.stages?.[0]?.opening ?? assigned?.opening;
+    if (!opening) record.players.forEach(({ input }, player) => {
+      const next = assigned ? redPairing(assigned, record.players, player, record.openingSeed!, [])
+        : localPairing(game === TANK_GAME ? rules as TankRules : null, record.players, player);
+      input.runOptions.taskPrompt += '\n' + next + '\n' + WORK_PACING;
+    });
     this.matchOwners.add(owner);
     try {
       const { agents, archive } = await MatchArchive.create(game, record, this.catalog.settings.maxSourceBytes);
-      const assigned = game === RA2_GAME ? ra2RulesFor(rules, seats.length) : null;
       const training = assigned ? trainingService(this.ra2, assigned.trainingConcurrency) : this.ra2;
-      const opening = assigned?.stages?.[0]?.opening ?? assigned?.opening;
       const programs = assigned && opening && 'preflight' in runtime ? record.players.map(({ input }, player) => {
         const run: Ra2Revision = { id: input.id, player, stageIndex: 0, stageGames: 0, after: 0, status: 'queued' };
         const program = new Ra2Program(record, assigned, run, agents[player], opening, runtime.simulation, training, async () => {});
@@ -1136,7 +1146,7 @@ class AgentLab {
           while (this.manualTests.has(owner) || this.activeTests >= this.catalog.settings.maxConcurrentTests) {
             await delay(500, undefined, { signal: AbortSignal.any([this.shutdownSignal.signal, match.controller.signal]) });
           }
-          await this.runCompetition(archive, runtime, rules, undefined, undefined, match, false, execution ? execution.playback ?? 'simulate' : undefined);
+          await this.runCompetition(archive, runtime, rules, record.openingSeed, undefined, match, false, execution ? execution.playback ?? 'simulate' : undefined);
           await this.onlineSeries.get(record.id)?.task;
         }).catch(error => {
           this.onlineSeries.set(record.id, { error: match.controller.signal.aborted ? '比赛已中止'
@@ -1467,6 +1477,7 @@ class AgentLab {
                   return { activeTools: [submitToolId], toolChoice: { type: LLM_CONSTANTS.role.tool, toolName: submitToolId } };
                 }
                 const activeTools = configuredTools.filter(([, { handler }]) => {
+                  if (!state.canReview && (handler === RA2_TOOLS.review || handler === ARENA_TOOLS.review)) return false;
                   if ((program instanceof Ra2Program || program instanceof ArenaProgram) && !program.canUse(handler)) return false;
                   if (program instanceof ArenaProgram) {
                     if (state.budgetExhausted && (handler === AGENT_TOOL.saveBot || handler === AGENT_TOOL.editBot
@@ -1566,6 +1577,7 @@ class AgentLab {
     let draftHash: string | undefined;
     let submittedHash: string | undefined;
     let finalized = false;
+    const pace = new ReviewPace(runOptions.timeLimitSeconds);
     let batches = program instanceof ArenaProgram ? program.usedBatches : 0;
     /** 交卷后保护最后一个提交。 */
     function requireOpen() {
@@ -1575,6 +1587,7 @@ class AgentLab {
     function state() {
       const remainingBatches = !testsEnabled ? 0 : maxTestBatches === UNLIMITED_AGENT_LIMIT ? null : Math.max(0, maxTestBatches - batches);
       return {
+        canReview: pace.available(countdown.snapshot().remainingMs),
         finalized, remainingBatches, budgetExhausted: testsEnabled && remainingBatches === 0, hasDraft: draftHash !== undefined,
         needsTest: draftHash !== undefined && !tested.has(draftHash),
         readyToSubmit: draftHash !== undefined && draftHash !== submittedHash && (!testsEnabled || tested.get(draftHash)?.passed === true)
@@ -1604,12 +1617,17 @@ class AgentLab {
         signal.throwIfAborted();
         program?.clock?.check();
         try {
+          const reviewing = name === RA2_TOOLS.review || name === ARENA_TOOLS.review;
+          if (program && reviewing && !state().canReview) throw new Error('请先根据已有战报改稿、训练或交卷，末段时间留给验证。');
           if (program instanceof Ra2Program) program.consume(name);
           if (program instanceof ArenaProgram && (name === ARENA_TOOLS.guide || name === ARENA_TOOLS.review)) {
             program.consume(name);
             await program.checkpoint();
           }
-          return await work(input);
+          const value = await work(input);
+          if (reviewing) pace.read();
+          if (name === AGENT_TOOL.testBot) pace.changed();
+          return value;
         }
         catch (error) {
           const message = (error as NodeJS.ErrnoException).code === FILE_NOT_FOUND ? feedback.noDraft : (error as Error).message;
@@ -1627,6 +1645,7 @@ class AgentLab {
       requireOpen();
       if (testsEnabled && state().readyToSubmit && !submittedHash) throw new Error(feedback.submitPassedDraft);
       const hash = await workspace.writeDraft(source);
+      if (draftHash !== hash) pace.changed();
       draftHash = hash;
       await recordEvent(AGENT_EVENT.candidate, { hash, summary });
       if (program instanceof ArenaProgram) await program.checkpoint();

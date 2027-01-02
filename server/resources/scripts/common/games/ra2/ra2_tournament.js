@@ -1,6 +1,6 @@
 import { drawSeed, shuffled } from '../shared/tournament_draw.js';
 import { createRoundMapPicker } from '../shared/tournament_maps.js';
-import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from "../../match_protocol.js";
+import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS, MAX_TOURNAMENT_PLAYERS } from "../../match_protocol.js";
 import { stagedSchedule, stagedGameCount, stagedError, stagedStandings } from "./ra2_stages.js";
 import { RA2_MAX_SEATS } from "./ra2_protocol.js";
 import { addTeamResult, placementError, teamPlacements } from './ra2_melee.js';
@@ -25,7 +25,7 @@ const MAX_FIXTURES = 256;
 
 /** 混战全员同场。循环或淘汰组队赛可报名多支队伍，每次只下场两队。 */
 export function ra2Limits(format, series) {
-  if (series === "stages") return { min: 2, max: MAX_REPLAY_PLAYERS, minRounds: 1, maxRounds: 1 };
+  if (series === "stages") return { min: 2, max: MAX_TOURNAMENT_PLAYERS, minRounds: 1, maxRounds: 1 };
   const group = RA2_FORMATS[format];
   const multi = format === "melee" || format === "pairs";
   return {
@@ -152,7 +152,7 @@ export function ra2CupEliminated(rules, games) {
 }
 
 /** 构造联赛场次，除两种混战外每支队伍分别对阵其他队伍。 */
-function leagueFixtures(rules, count, seed) {
+export function leagueFixtures(rules, count, seed) {
   const size = RA2_FORMATS[rules.format].teamSize;
   const numberOfTeams = count / size;
   const fixtures = [];

@@ -16,7 +16,7 @@
   "snake01": [
     "必须从 './iSnakeGameBot.js' 导入 ISnakeGameBot，默认导出继承它的类，在 getDirection() 同步返回合法方向。可从 './dataStructures/snakeDirection.js' 导入方向枚举。按 this.playerNumber - 1 定位本人，不能假设固定出生位。",
     "按所有仍存活对手的可达落点判断风险。顺序先排确定致死，再比较可逃空间、食物收益和竞争。检查坐标方向、尾巴是否真会腾空、同格相撞、饥饿和残血补给。不要每回合无界搜索。",
-    "每批优先复盘淘汰局，read_arena_replay 传 from=0、count=5 覆盖死亡回合。若反复 healthDepleted，比较最后吃豆回合 lastBean 与出局的间隔，按剩余体力能走的步数提前找豆，检查与其他蛇抢豆失败时的备选路线。若 bodyCollision，核对 targetAction 与邻近蛇身。按本场超时规则权衡存活、长度与击杀，注意并列时的折分。"
+    "需要复盘时优先选一局淘汰局，read_arena_replay 传 from=0、count=5 覆盖死亡回合。若反复 healthDepleted，比较最后吃豆回合 lastBean 与出局的间隔，按剩余体力能走的步数提前找豆，检查与其他蛇抢豆失败时的备选路线。若 bodyCollision，核对 targetAction 与邻近蛇身。按本场超时规则权衡存活、长度与击杀，注意并列时的折分。"
   ],
   "tank": [
     "保存不含 import 的 ES 模块，默认导出无参类。decide(view) 同步返回合法 {turn,throttle,fire,use}，每项类型和范围必须严格符合接口。每局重读 self.id、self.team 和地图。开启训练时每批合计须有驾驶及开火。",

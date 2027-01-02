@@ -1,14 +1,14 @@
 import { packMaps } from '../../../common/games/ra2/ra2_modes.js';
 import { powerOfTwo } from '../../../common/games/shared/tournament_draw.js';
-import { roundMaps, seriesEditor } from './ra2_round_editor.js';
-import { individualScore, rankingGames } from '../../../common/games/shared/tournament_rounds.js';
+import { roundMaps, seriesEditor, swissEditor } from './ra2_round_editor.js';
+import { individualScore, rankingGames, swissOptions } from '../../../common/games/shared/tournament_rounds.js';
 import { button, node } from './ra2_ui.js';
 import { MAX_PLACEMENT_POINTS, placementScale, placementError } from '../../../common/games/ra2/ra2_melee.js';
 import { RA2_MAX_SEATS } from '../../../common/games/ra2/ra2_protocol.js';
 import { STAGE_SYSTEMS, stageCapacity } from '../../../common/games/ra2/ra2_stages.js';
 import { countField, mapName, matchFields, modeChoices, partnerEditor, programEditor } from './ra2_rule_editor.js';
 import { RA2_LIMITS } from '../../../common/games/ra2/ra2_rules.js';
-import { MAX_REPLAY_PLAYERS } from '../../../common/match_protocol.js';
+import { MAX_TOURNAMENT_PLAYERS } from '../../../common/match_protocol.js';
 
 export const SYSTEMS = STAGE_SYSTEMS;
 const ALWAYS = ['ww:mechanics', 'ww:ra2', 'lab:bots'];
@@ -104,7 +104,7 @@ export function placementEditor(settings, count, render, validate) {
 function roomOptions(s, entrants) {
   const teams = entrants / s.teamSize;
   const sizes = range(3, Math.floor(RA2_MAX_SEATS / s.teamSize))
-    .filter(([n]) => teams % n === 0 && n < teams).map(([n]) => [n, n + ' 队分场']);
+    .filter(([n]) => teams % n === 0 && n < teams && (s.system === 'ranking' || swissOptions(teams, n).length)).map(([n]) => [n, n + ' 队分场']);
   if (s.system === 'ranking' && entrants <= RA2_MAX_SEATS) sizes.unshift([0, '全部同场']);
   if (s.system === 'ranking') {
     for (const [n] of range(3, Math.min(teams - 1, Math.floor(RA2_MAX_SEATS / s.teamSize)))) {
@@ -181,7 +181,8 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
         if (key === 'system') {
           if (['积分赛', '淘汰赛', SYSTEMS[old]].includes(s.name)) s.name = SYSTEMS[s.system];
           if (['single', 'double'].includes(s.system)) s.rounds = 1;
-          if (s.system === 'swiss') s.rounds = 5;
+          if (old === 'swiss') s.advance = 0;
+          if (s.system === 'swiss') s.melee = false;
           if (s.system !== 'ranking') s.rounds = Math.min(s.rounds, 12);
           if (s.system === 'ranking') {
             s.melee = true;
@@ -200,7 +201,7 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
     field('system', '赛制', Object.entries(SYSTEMS));
     field('teamSize', '每队人数', range(1, s.melee ? Math.max(2, s.teamSize) : 4));
     if (!index && !locked && s.system === 'ranking') {
-      const sizes = range(3, Math.floor(MAX_REPLAY_PLAYERS / s.teamSize))
+      const sizes = range(3, Math.floor(MAX_TOURNAMENT_PLAYERS / s.teamSize))
         .map(([n]) => [n, n + ' 队 · ' + (n * s.teamSize) + ' 人']);
       if (!sizes.some(([n]) => n === entrants / s.teamSize)) sizes.unshift([entrants / s.teamSize, '请选择队数']);
       field('registeredTeams', '参赛队伍数', sizes);
@@ -231,9 +232,11 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
       });
       countField(fields, '每轮场数', rankingGames(s, entrants / s.teamSize), 1, RA2_LIMITS.games,
         value => { s.gamesPerRound = value; validate(); });
-    } else if (!knockout) field('rounds', '轮数', range(1, 12));
+    } else if (!knockout && s.system !== 'swiss') field('rounds', '轮数', range(1, 12));
     const byTeam = s.teamSize > 1 && !individualScore(s);
-    if (index < stages.length - 1) {
+    if (s.system === 'swiss') {
+      fields.append(swissEditor(s, index, entrants, render));
+    } else if (index < stages.length - 1) {
       const next = stages[index + 1];
       const even = next.system !== 'ranking';
       const nextSize = s.partnerMode === 'fixed' ? s.teamSize : next.teamSize;
@@ -268,7 +271,7 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
     if (s.melee) {
       const mode = s.teamSize === 1 ? '各自为战' : s.teamSize + ' 人一队';
       const detail = knockout ? '同组前半数晋级，奇数向上取整。' + (s.system === 'double' ? '胜者组后半数进入败者组。' : '')
-        : s.system === 'swiss' ? '按积分重新分场，优先减少重复交手。'
+        : s.system === 'swiss' ? '仅在同战绩组内分桌，每桌前半记胜，后半记负。'
         : s.system === 'groups' ? '每组同场，按组内名次优先晋级。'
         : s.sampleTeams ? '每场从报名队伍中抽签，优先安排出场少的队伍。未出场不计分。'
         : s.teamsPerGame ? '按指定场数分场，优先安排出场少的队伍并减少重复交手。' : '每场全部队伍同场，累计积分排名。';

@@ -3,4 +3,5 @@ export const MATCH_OPERATION: Readonly<{ [Operation in 'benchmark' | 'match' | '
 export const MAX_MATCH_SEED: number;
 export const PRIMARY_MATCH_SEAT: number;
 export const MAX_REPLAY_PLAYERS: number;
+export const MAX_TOURNAMENT_PLAYERS: number;
 export const REPLAY_FILE_EXTENSION: string;

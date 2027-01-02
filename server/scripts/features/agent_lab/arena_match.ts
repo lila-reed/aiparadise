@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import { arenaStandings } from '../../../resources/scripts/common/games/shared/arena.js';
-import { stagedGameCount, stagedSchedule, stagedUpcoming } from '../../../resources/scripts/common/games/shared/tournament_stages.js';
+import { stagedGameCount, stagedSchedule, stagedRound } from '../../../resources/scripts/common/games/shared/tournament_stages.js';
 import { swissTarget } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
 import { AgentWorkspace, hashSource, isArtifactId } from './agent_workspace.js';
 import {
@@ -216,14 +216,13 @@ export class ArenaMatch {
         if (window) {
           const { afterRound, settings } = window;
           const table = arenaStandings(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game), r.scoring, r.stage).tables[r.stage];
-          const target = stage.roundRules && stage.system === 'swiss' && !stage.melee ? swissTarget(stage) : Infinity;
+          const target = stage.roundRules && stage.system === 'swiss' && (!stage.melee || stage.swissWinsRequired) ? swissTarget(stage) : Infinity;
           const players: number[] = table.rows.filter(row => !row.out
             && (!('swissWins' in row && 'swissLosses' in row) || Math.max(Number(row.swissWins), Number(row.swissLosses)) < target))
             .flatMap(row => row.players);
           r.status = 'coding';
           await this.save();
-          const roundGames = stagedUpcoming(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game), true)
-            .filter(g => g.stageIndex === r.stage && g.round === draw!.round);
+          const roundGames = stagedRound(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game));
           const jobs = await Promise.allSettled(players.map(player => {
             const team = roundGames.flatMap(g => {
               const seat = g.players.indexOf(player);

@@ -4,4 +4,6 @@ export const MATCH_OPERATION = Object.freeze({ benchmark: "benchmark", match: "m
 export const MAX_MATCH_SEED = 0xffffffff;
 export const PRIMARY_MATCH_SEAT = 0;
 export const MAX_REPLAY_PLAYERS = 12;
+/** 整届赛事报名人数独立于单局回放和游戏席位上限。 */
+export const MAX_TOURNAMENT_PLAYERS = 16;
 export const REPLAY_FILE_EXTENSION = ".json";

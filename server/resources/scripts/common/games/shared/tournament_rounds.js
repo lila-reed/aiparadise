@@ -3,7 +3,7 @@ import { usesDraw, upperCount, drawError } from './tournament_draw.js';
 /** 轮次设置只在新版赛程启用，保持旧档逐局重建结果不变。 */
 export const SERIES_LENGTHS = Object.freeze([1, 3, 5, 7, 9]);
 export const hasRoundSettings = s => Boolean(s && (usesDraw(s) || s.roundRules || s.gamesPerRound !== undefined
-  || s.bestOf !== undefined || s.swissSeed !== undefined || s.swissBestOf !== undefined
+  || s.swissWinsRequired !== undefined || s.bestOf !== undefined || s.swissSeed !== undefined || s.swissBestOf !== undefined
   || s.mapPlan !== undefined || s.balancedMaps !== undefined));
 export const isKnockout = stage => ['single', 'double'].includes(stage.system);
 export const individualScore = stage => ['preset', 'round', 'game'].includes(stage.partnerMode);
@@ -11,7 +11,7 @@ export const rankingGames = (s, n) => s.gamesPerRound ?? (s.teamsPerGame ? n / s
 
 /** 继承的虚拟首轮不占实际比赛轮数，也不触发改稿。 */
 export function swissTarget(s) {
-  return Math.floor((s.rounds + Number(Boolean(s.swissSeed))) / 2) + 1;
+  return s.swissWinsRequired ?? Math.floor((s.rounds + Number(Boolean(s.swissSeed))) / 2) + 1;
 }
 
 /** 每个胜负组只会在唯一一轮出现。 */
@@ -21,12 +21,59 @@ export function swissGroups(s, round) {
   const groups = [];
   for (let wins = total; wins >= 0; wins--) {
     const losses = total - wins;
-    if (!s.melee && Math.max(wins, losses) >= target) continue;
+    if ((!s.melee || s.swissWinsRequired) && Math.max(wins, losses) >= target) continue;
     const key = wins + '-' + losses;
     const label = [wins === target - 1 && '晋级', losses === target - 1 && '淘汰'].filter(Boolean).join(' / ');
     groups.push({ key, label, bestOf: s.swissBestOf?.[key] ?? (label ? 3 : 1) });
   }
   return groups;
+}
+
+/** 逐轮计算在赛的战绩组。每桌前后各一半，达到任一门槛的队伍立即离场。 */
+function swissPlan(teams, size, wins, seeded) {
+  if (!Number.isInteger(teams) || teams < 4 || teams % 2 || !Number.isInteger(size) || size < 2 || size % 2) return null;
+  const rounds = 2 * wins - 1 - Number(seeded);
+  if (rounds < 2) return null;
+  let counts = seeded ? [teams / 2, teams / 2] : [teams];
+  const plan = [];
+  for (let round = 1; round <= rounds; round++) {
+    const total = round - 1 + Number(seeded);
+    const next = Array(counts.length + 1).fill(0);
+    const groups = [];
+    for (const [w, count] of counts.entries()) {
+      const l = total - w;
+      if (!count || w >= wins || l >= wins) continue;
+      if (count % size) return null;
+      groups.push({ key: w + '-' + l, tables: count / size });
+      next[w] += count / 2;
+      next[w + 1] += count / 2;
+    }
+    plan.push(groups);
+    counts = next;
+  }
+  return plan;
+}
+
+/** 全胜组每轮减半，胜场上限受参赛队数约束。其他战绩组也必须能整分。 */
+export function swissOptions(teams, size = 2, seeded = false) {
+  const choices = [];
+  if (!Number.isSafeInteger(teams)) return choices;
+  for (let wins = 2; 2 ** wins <= teams; wins++) {
+    const plan = swissPlan(teams, size, wins, seeded);
+    if (plan) choices.push({ wins, rounds: plan.length });
+  }
+  return choices;
+}
+
+/** 新报名显式保存门槛。旧档缺少此字段时继续按原轮数、跨组和轮空规则重建。 */
+export function prepareSwissStages(stages, entrants) {
+  for (const s of stages) {
+    if (s.system === 'swiss') {
+      s.swissWinsRequired ??= Math.max(2, swissTarget(s));
+      if (!s.advance) s.advance = entrants / 2;
+    }
+    entrants = s.advance || entrants;
+  }
 }
 
 /** 晋级目标按参赛席位保存。个人晋级人数不能整除时，最后一组按个人成绩截取。 */
@@ -69,6 +116,14 @@ export function roundGameLimit(s, teams) {
   if (isKnockout(s)) return mapSlots(s, teams) * (s.bestOf ?? 5);
   if (s.system === 'ranking') return rankingGames(s, teams) * s.rounds;
   if (s.system !== 'swiss') return null;
+  if (s.swissWinsRequired) {
+    const plan = swissPlan(teams, s.melee ? s.teamsPerGame : 2, s.swissWinsRequired, Boolean(s.swissSeed));
+    if (!plan) return 0;
+    return plan.reduce((sum, groups, i) => {
+      const formats = swissGroups(s, i + 1);
+      return sum + groups.reduce((n, group) => n + group.tables * formats.find(f => f.key === group.key).bestOf, 0);
+    }, 0);
+  }
   let games = 0;
   for (let round = 1; round <= s.rounds; round++) {
     const max = Math.max(...swissGroups(s, round).map(g => g.bestOf));
@@ -83,7 +138,14 @@ export function roundError(s, teams, index, final) {
     const issue = drawError(s, teams, index, individualScore(s));
     if (issue) return issue;
   }
-  if (final && s.advance && s.advance !== (individualScore(s) ? 1 : s.teamSize)) return '最后阶段必须决出唯一冠军。';
+  if (s.swissWinsRequired !== undefined) {
+    if (s.system !== 'swiss') return '仅瑞士轮可设置晋级胜场。';
+    const options = swissOptions(teams, s.melee ? s.teamsPerGame : 2, Boolean(s.swissSeed));
+    const choice = options.find(option => option.wins === s.swissWinsRequired);
+    if (!choice) return '瑞士轮每个战绩组均须能整分对阵，每场胜负各半。请调整参赛队数、每局队数或晋级胜场。';
+    if (s.rounds !== choice.rounds) return '瑞士轮 ' + choice.wins + ' 胜晋级须安排 ' + choice.rounds + ' 轮实际比赛。';
+    if (s.advance !== teams * s.teamSize / 2) return '瑞士轮必须晋级一半参赛者。';
+  } else if (final && s.advance && s.advance !== (individualScore(s) ? 1 : s.teamSize)) return '最后阶段必须决出唯一冠军。';
   if (s.bestOf !== undefined && (!isKnockout(s) || !SERIES_LENGTHS.includes(s.bestOf))) return '淘汰赛局数须为 1、3、5、7 或 9。';
   if (s.gamesPerRound !== undefined && (s.system !== 'ranking' || !Number.isInteger(s.gamesPerRound)
     || s.gamesPerRound < 1 || s.gamesPerRound > 256)) return '只有排名赛可设置每轮 1 至 256 场。';

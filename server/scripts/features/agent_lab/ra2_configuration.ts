@@ -2,10 +2,10 @@ import { drawFields, roundFields } from './tournament_fields.js';
 import { PLAYBACK, EXECUTION_RULES } from './competition_execution.js';
 import { z } from 'zod';
 import { usesDraw } from '../../../resources/scripts/common/games/shared/tournament_draw.js';
-import { hasRoundSettings } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
+import { hasRoundSettings, prepareSwissStages } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
 import configuration from '../../../config/agents/ra2.json' with { type: 'json' };
 import type { GameCatalog, GameDefinition } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_configuration.js';
-import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from '../../../resources/scripts/common/match_protocol.js';
+import { MAX_MATCH_SEED, MAX_TOURNAMENT_PLAYERS } from '../../../resources/scripts/common/match_protocol.js';
 import {
   RA2_COUNTRIES, RA2_GAME, RA2_MAX_SEATS, RA2_OPPONENTS, RA2_RANDOM_POSITION, RA2_TOOLS,
 } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
@@ -48,7 +48,7 @@ const STAGE = z.strictObject({
   teamSize: z.literal([1, 2, 3, 4]), melee: z.boolean().optional(),
   placementPoints: PLACEMENT_POINTS.optional(),
   rounds: z.int().min(1).max(RA2_LIMITS.games).default(1), groups: z.int().min(1).max(6).default(1),
-  advance: z.int().min(0).max(MAX_REPLAY_PLAYERS).default(0), maps: MAP_POOL, mods: RA2_MODS.default([]),
+  advance: z.int().min(0).max(MAX_TOURNAMENT_PLAYERS).default(0), maps: MAP_POOL, mods: RA2_MODS.default([]),
 }).transform(stage => ({ ...stage, melee: stage.melee ?? stage.system === 'ranking' }));
 const SLOT = z.strictObject({
   country: z.enum(keys(RA2_COUNTRIES)), position: z.int().min(RA2_RANDOM_POSITION).lt(RA2_MAX_SEATS),
@@ -62,7 +62,7 @@ export const RA2_RULE_SCHEMA = z.strictObject({
   format: z.enum(keys(RA2_FORMATS)), series: z.enum(keys(RA2_SERIES)), rounds: z.int().min(1).max(5),
   maps: MAP_POOL, mods: RA2_MODS.optional(), stages: z.array(STAGE).min(1).max(12).optional(),
   placementPoints: PLACEMENT_POINTS.optional(),
-  slots: z.array(SLOT).max(MAX_REPLAY_PLAYERS).default([]),
+  slots: z.array(SLOT).max(MAX_TOURNAMENT_PLAYERS).default([]),
 }).refine(r => (r.series === 'stages') === Boolean(r.stages), '请选择完整的多阶段赛程');
 export const RA2_REMATCH_SCHEMA = z.strictObject({
   start: z.literal(true).optional(), playback: PLAYBACK.optional(),
@@ -97,6 +97,7 @@ export function ra2RulesFor(raw: unknown, count: number, fresh = false): Ra2Rule
   if (draw && !rules.stages && rules.series === 'league') rules.drawRules = true;
   if (useRounds && !rules.stages && rules.series === 'league') rules.roundRules = true;
   if (rules.stages) {
+    if (fresh) prepareSwissStages(rules.stages, count);
     rules.maps = rules.stages[0].maps;
     rules.mods = rules.stages[0].mods;
     // 顶层玩法是各阶段的默认值，预检、训练和正式开房必须选择同一种玩法。
@@ -161,7 +162,7 @@ export function resolveRa2Modes(rules: Ra2Rules, maps: Ra2Map[]) {
 }
 
 /** 每席只获得公开的本场规则，不附带其他选手的输入、对话或代码。 */
-export function ra2CompetitionPrompt(raw: object, count: number, index: number, ticks: number, customBudget: boolean | string = false) {
+export function ra2CompetitionPrompt(raw: object, count: number, index: number, ticks: number, customBudget: boolean | string = false, currentStage = 0) {
   const rules = ra2RulesFor(raw, count);
   const { format, series, rounds, maps, slots, stages, mods, placementPoints } = rules;
   const detail = (pool: Pick<Ra2Rules, 'gameMode' | 'maxTicks' | 'timeoutRule'>) =>
@@ -169,7 +170,7 @@ export function ra2CompetitionPrompt(raw: object, count: number, index: number, 
     ' 帧，' + TIMEOUT_LABELS[pool.timeoutRule ?? rules.timeoutRule ?? 'draw'];
   const { country, position } = slots[index];
   const group = RA2_FORMATS[format];
-  const pool = (ids: string[]) => ids.length <= 12 ? ids.join('、') : ids.slice(0, 12).join('、') + '等 ' + ids.length + ' 张';
+  const pool = (ids: string[]) => ids.join('、');
   const extra = stages ? stages.flatMap(stage => stage.mods) : mods ?? [];
   const modInfo = extra.length ? '按实际可用的 v.available、价格和队列决策。MOD 可能改变基础版单位和科技。' +
     (extra.includes('ww:yr') ? '尤里复仇中还可能出现 yuricountry，尤里阵营可从 yapowr、yabrck、yarefn、yaweap 等可用项目开始。' : '') : '';
@@ -193,12 +194,13 @@ export function ra2CompetitionPrompt(raw: object, count: number, index: number, 
         (s.upperDivisor ? '，按上阶段排名前 1/' + s.upperDivisor + ' 进胜者组，其余进败者组' : '') +
         (s.opponentDivisor ? '，首轮前 1/' + s.opponentDivisor + ' 从后 1/' + s.opponentDivisor + ' 抽对手' : '') +
         (s.swissSeed ? '，按前阶段名次前半从 1-0 开始、后半从 0-1 开始' : '') +
+        (s.swissWinsRequired ? '，同战绩组内交手，' + s.swissWinsRequired + ' 胜晋级、' + s.swissWinsRequired + ' 负淘汰，半数晋级，负场少者在前、同负场并列' : '') +
         (s.roundRules && s.system === 'swiss' ? '，按系列胜负分组，晋级或淘汰组默认 BO3，其余 BO1' +
           Object.entries(s.swissBestOf ?? {}).map(([key, n]) => '，' + key + ' 组 BO' + n).join('') : '') +
         (s.roundRules ? '，同一' + (elimination ? '场' : '轮') + '共用地图' : '') +
         '，每队 ' + s.teamSize + ' 人，' + mode + (s.advance ? '，晋级 ' + s.advance + ' 人' : '') +
         '，' + detail(s) + (s.partnerMode ? '，' + PARTNER_LABELS[s.partnerMode] : '') +
-        '，地图 ' + pool(s.maps) + '，MOD ' + (s.mods.join('、') || '原版');
+        '，地图 ' + (i === currentStage || s.maps.length <= 12 ? pool(s.maps) : s.maps.length + ' 张') + '，MOD ' + (s.mods.join('、') || '原版');
     }),
   ] : [
     '本场为红色警戒 2 ' + group.name + ' · ' + RA2_SERIES[series] + '。报名 ' + count + ' 席，' +

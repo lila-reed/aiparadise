@@ -13,7 +13,7 @@
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
 - [统一 Agent 接口、Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
 - [编程实验台与比赛](ai/agent_lab/README.md) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛)
-- [贪吃蛇与坦克单场及多阶段赛、训练并发、开赛与观战、组队抽签、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent_lab/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
+- [贪吃蛇与坦克单场及多阶段赛、训练并发、开赛与观战、组队抽签、瑞士轮晋级、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent_lab/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
 
 ## 游戏
 

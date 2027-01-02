@@ -2,7 +2,7 @@ import { usesDraw, upperCount, drawSeed, seededPairs, shuffled } from './tournam
 import { createRoundMapPicker } from './tournament_maps.js';
 import { createSeries, swissGroups, swissTarget, roundError, roundGameLimit, isKnockout,
   knockoutTarget, bracketStep, rankingGames, individualScore, hasRoundSettings } from './tournament_rounds.js';
-import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from "../../match_protocol.js";
+import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS, MAX_TOURNAMENT_PLAYERS } from "../../match_protocol.js";
 import { addTeamResult, placementError, teamPlacements } from './tournament_melee.js';
 
 const MAX_GAMES = 256;
@@ -36,7 +36,7 @@ function validate(stages, count, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = 
   if (!Array.isArray(stages) || !stages.length) return "赛程至少需要一个阶段。";
   if (stages.length > 12) return "赛程最多支持12个阶段。";
   if (!Number.isInteger(maxSeats) || maxSeats < 2 || maxSeats > MAX_REPLAY_PLAYERS) return '赛程单局席位上限无效。';
-  if (!Number.isInteger(count) || count < 2 || count > MAX_REPLAY_PLAYERS) return `报名人数应为2至${MAX_REPLAY_PLAYERS}人。`;
+  if (!Number.isInteger(count) || count < 2 || count > MAX_TOURNAMENT_PLAYERS) return `报名人数应为2至${MAX_TOURNAMENT_PLAYERS}人。`;
   let stagePlayers = count, total = 0, fixedSize = null;
   for (let i = 0; i < stages.length; i++) {
     const s = stages[i];
@@ -151,7 +151,7 @@ const ranking = (a, b) => b.points - a.points || b.wins - a.wins || b.score - a.
 const swissRanking = (a, b) => b.swissWins - a.swissWins || a.swissLosses - b.swissLosses || ranking(a, b);
 const pairKey = (a, b) => [Math.min(a, b), Math.max(a, b)].join('-');
 
-/** 瑞士轮按积分排序，用最小代价完美匹配优先避免重赛，其次拉近积分档。报名上限 12。 */
+/** 瑞士轮按积分排序，用最小代价完美匹配优先避免重赛，其次拉近积分档。同战绩组优先。 */
 function swissPairs(order, history, rows) {
   const cache = new Map();
   function match(ids) {
@@ -221,14 +221,14 @@ function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
     for (let round = 1; round <= s.rounds; round++) {
       const groups = swissGroups(s, round);
       const record = id => rows[id].swissWins + '-' + rows[id].swissLosses;
-      const order = ids.filter(id => s.melee || Math.max(rows[id].swissWins, rows[id].swissLosses) < target);
+      const order = ids.filter(id => (s.melee && !s.swissWinsRequired) || Math.max(rows[id].swissWins, rows[id].swissLosses) < target);
       if (order.length < 2) break;
       prepareRound(round, groups.map(g => order.filter(id => record(id) === g.key)));
       const lot = drawSeed(seed, round);
       if (s.drawRules) order.sort((a, b) => rows[b].swissWins - rows[a].swissWins || drawSeed(lot, a) - drawSeed(lot, b));
       else order.sort((a, b) => swissRanking(rows[a], rows[b]));
       const byesDrawn = [];
-      if (!s.melee && order.length % 2) {
+      if (!s.swissWinsRequired && !s.melee && order.length % 2) {
         const byes = Math.min(...order.map(id => rows[id].byes));
         const bye = order.splice(order.findLastIndex(id => rows[id].byes === byes), 1)[0];
         rows[bye].byes++;
@@ -236,7 +236,15 @@ function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
         rows[bye].swissWins++;
         rows[bye].points += 3;
       }
-      const pairs = s.melee ? meleeTables(order, s.teamsPerGame, history, rows) : swissPairs(order, history, rows);
+      // 严格赛制按组独立抽签，任何对局结果都不会改变下轮各组人数。
+      const pools = s.swissWinsRequired ? [...Map.groupBy(order, record).values()] : [order];
+      const pairs = pools.flatMap(pool => {
+        if (s.melee) return meleeTables(pool, s.teamsPerGame, history, rows);
+        if (s.swissWinsRequired && !history.size) {
+          return Array.from({ length: pool.length / 2 }, (_, i) => pool.slice(i * 2, i * 2 + 2));
+        }
+        return swissPairs(pool, history, rows);
+      });
       const sheet = s.drawRules && drawTeams(round, pairs.map(ids => ({ ids })), byesDrawn);
       for (const [i, pair] of pairs.entries()) {
         if (!s.melee) {
@@ -409,7 +417,7 @@ function settle(rows, ids, result, stage) {
   return order.sort((a, b) => a.rank - b.rank || b.kills - a.kills || a.id - b.id).map(row => row.id);
 }
 
-function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upcoming = null, allowPartners = false) {
+function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upcoming = null, allowPartners = false, currentRound = false) {
   const error = validate(stages, count, maxSeats, allowPartners);
   if (error) throw new RangeError(error);
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_MATCH_SEED || !Array.isArray(results)) throw new Error('无效赛程种子或赛果');
@@ -552,11 +560,18 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
       if (groups > 1) fixture.group = rows[ids[0]].group;
       if (index >= results.length) {
         pending ??= fixture;
-        if (!upcoming || s.system === 'swiss' && pending.round !== round) break;
+        if (!upcoming || (currentRound || s.system === 'swiss') && pending.round !== round) break;
         upcoming.push(fixture);
         restore();
         // 淘汰签表等待上一局的晋级者。瑞士轮只公开当前轮，其余固定赛程可预览到阶段末。
-        if (isKnockout(s) || swiss || s.roundRules && (s.sampleTeams || s.gamesPerRound)) break;
+        if (isKnockout(s) || swiss || !currentRound && s.roundRules && (s.sampleTeams || s.gamesPerRound)) break;
+        // 只预排当前轮。混战抽选仅依赖出场数，更新临时出场数即可，无需虚构比分。
+        if (currentRound && s.system === 'ranking') {
+          for (const id of seatIds) {
+            rows[id].played++;
+            for (const p of teams[id]) people.get(p).played++;
+          }
+        }
         index++;
         next = advanceSchedule();
         continue;
@@ -599,15 +614,24 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
     if (groups > 1) for (let i = 1; i <= groups; i++) {
       rows.filter(row => row.group === i).sort(ranking).forEach((row, j) => { row.groupRank = j + 1; });
     }
-    rows.sort((a, b) => (b.out || Infinity) - (a.out || Infinity) || a.groupRank - b.groupRank || (swiss ? swissRanking : ranking)(a, b));
-    const advance = s.roundRules && stageIndex === stages.length - 1 ? (individual ? 1 : s.teamSize) : s.advance || entrants.length;
-    rows.forEach((row, i) => {
-      row.rank = i + 1;
-      row.qualified = !pending && (i + 1) * s.teamSize <= advance;
-    });
+    const target = swiss && s.swissWinsRequired;
+    const compare = (a, b) => {
+      if (target && a.swissWins === target && b.swissWins === target) return a.swissLosses - b.swissLosses;
+      return (swiss ? swissRanking : ranking)(a, b);
+    };
+    const advance = s.roundRules && stageIndex === stages.length - 1 && !target ? (individual ? 1 : s.teamSize) : s.advance || entrants.length;
+    function place(list, size) {
+      list.forEach((row, i) => {
+        row.qualified = target ? row.swissWins === target : !pending && (i + 1) * size <= advance;
+        const prior = list[i - 1];
+        row.rank = target && row.qualified && prior?.qualified && row.swissLosses === prior.swissLosses ? prior.rank : i + 1;
+      });
+    }
+    rows.sort((a, b) => (b.out || Infinity) - (a.out || Infinity) || a.groupRank - b.groupRank || compare(a, b));
+    place(rows, s.teamSize);
     if (individual) {
       const comparePeople = (a, b) => (b.out || Infinity) - (a.out || Infinity)
-        || (swiss ? swissRanking : ranking)({ ...a, team: a.player }, { ...b, team: b.player });
+        || compare({ ...a, team: a.player }, { ...b, team: b.player });
       const individualRows = [...people.values()];
       if (groups > 1) for (let group = 1; group <= groups; group++) {
         individualRows.filter(person => person.group === group).sort(comparePeople)
@@ -615,12 +639,11 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
       }
       individualRows.sort((a, b) => (b.out || Infinity) - (a.out || Infinity)
         || a.groupRank - b.groupRank || comparePeople(a, b));
-      individualRows.forEach((person, i) => {
+      individualRows.forEach(person => {
         person.team = person.player + 1;
         person.players = [person.player];
-        person.rank = i + 1;
-        person.qualified = !pending && i < advance;
       });
+      place(individualRows, 1);
       standings.push({ stageIndex, rows: individualRows, complete: !pending });
       if (pending) return { pending, standings };
       entrants = individualRows.filter(row => row.qualified).flatMap(row => row.players);
@@ -679,4 +702,11 @@ export function stagedUpcoming(stages, count, seed, results, maxSeats = MAX_REPL
 
 export function stagedStandings(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
   return trace(stageOptions(stages, allowPartners), count, seed, results, maxSeats, null, allowPartners).standings;
+}
+
+/** 编程窗口仅查询当前轮。瑞士轮与淘汰赛的整轮对阵保存在首场的 draw.tables。 */
+export function stagedRound(stages, count, seed, results, maxSeats) {
+  const fixtures = [];
+  trace(stageOptions(stages, true), count, seed, results, maxSeats, fixtures, true, true);
+  return fixtures;
 }

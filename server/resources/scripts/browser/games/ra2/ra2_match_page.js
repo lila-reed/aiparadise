@@ -4,7 +4,7 @@ import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { AGENT_LAB_API as API, COMPETITION_STATUS as STATUS } from '../../../common/agent_lab_protocol.js';
 import { RA2_FORMATS, RA2_SERIES, ra2GameCount } from '../../../common/games/ra2/ra2_tournament.js';
 import { button, dateTime, element, node, notify, request } from './ra2_ui.js';
-import { execution, editSetup, setOptions, setupRequest, submitting } from './ra2_setup.js';
+import { preferences, execution, editSetup, setOptions, setupRequest, submitting } from './ra2_setup.js';
 import { openLabReview, renderPlayers, renderSeries } from './ra2_results.js';
 import { liveTable } from './ra2_scoreboard.js';
 import { closeGame, liveFollower, gameFeatures, manageBots, watchGame } from './ra2_game.js';
@@ -282,6 +282,7 @@ async function enter(user) {
   closeGame();
   const params = new URL(location.href).searchParams;
   const id = params.get('match');
+  preferences.identify(user);
   loggedIn = Boolean(user);
   serviceRevision++;
   historyRevision++;

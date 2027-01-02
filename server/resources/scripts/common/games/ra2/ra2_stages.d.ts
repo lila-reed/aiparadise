@@ -36,6 +36,8 @@ export interface Ra2Stage {
   bestOf?: number;
   /** 瑞士轮继承上阶段的上半区胜场与下半区负场。 */
   swissSeed?: boolean;
+  /** 达到相同数量的大场胜或负即离开配对池。 */
+  swissWinsRequired?: number;
   /** 以开赛前胜负记录（如 2-1）索引的赛制。 */
   swissBestOf?: Record<string, number>;
   /** 按轮或淘汰赛场次排列，空字符串表示随机。 */
@@ -44,7 +46,7 @@ export interface Ra2Stage {
   balancedMaps?: boolean;
   rounds: number;
   groups: number;
-  /** 晋级选手总人数，中间阶段 0 表示全部晋级，最终阶段只取冠军。 */
+  /** 晋级选手总人数，瑞士轮固定晋级半数。其他赛制中间阶段 0 表示全部晋级，末阶段只取冠军。 */
   advance: number;
   maps: string[];
   mods: string[];

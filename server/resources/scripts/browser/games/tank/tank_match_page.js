@@ -1,4 +1,5 @@
 import { initializeUserBar } from '../../auth/user-bar.js';
+import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { localExecution } from '../../shared/competition_execution.js';
 import { localSpectator } from '../../arena/spectator.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
@@ -214,13 +215,24 @@ async function earlierSeries() {
   }
 }
 
+const preferences = competitionPreferences('tank-single', () => !match && ({
+  ...execution.settings(), ...rules(),
+}), ['rules', 'execution']);
+
 function newMatch() {
-  execution.reset();
   changeView();
   match = null;
   roster = [];
   busy = false;
-  setRules(defaults);
+  if (!preferences.restore(saved => {
+    if (!Object.hasOwn(TANK_ARENAS, saved.arena) || !Number.isInteger(saved.rounds) || saved.rounds < 1
+      || !Object.hasOwn(TANK_FORMATS, saved.format)) throw new Error('旧比赛配置已失效');
+    setRules(saved);
+    execution.reset(saved);
+  })) {
+    setRules(defaults);
+    execution.reset();
+  }
   update();
 }
 
@@ -327,6 +339,7 @@ async function loadHistory(append = false) {
 }
 
 async function enterLobby(user) {
+  preferences.identify(user);
   element('guest').hidden = Boolean(user);
   element('refresh').hidden = element('actions').hidden = !user;
   const id = new URL(location.href).searchParams.get('match');

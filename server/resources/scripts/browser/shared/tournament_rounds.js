@@ -1,5 +1,5 @@
 import { node, button } from './tournament_ui.js';
-import { SERIES_LENGTHS, isKnockout, mapSlots, swissGroups, swissTarget } from '../../common/games/shared/tournament_rounds.js';
+import { SERIES_LENGTHS, individualScore, isKnockout, mapSlots, swissGroups, swissOptions, swissTarget } from '../../common/games/shared/tournament_rounds.js';
 
 const PAGE_SIZE = 8;
 const pages = new WeakMap();
@@ -25,11 +25,37 @@ function seriesField(label, current, change) {
   return wrap;
 }
 
+/** 两个编辑器使用同一套报名校验和默认值。人数、分桌或继承变化时重算实际轮数。 */
+export function swissEditor(stage, index, players, render) {
+  if (!index) delete stage.swissSeed;
+  const teams = players / stage.teamSize;
+  const size = stage.melee ? stage.teamsPerGame ?? 0 : 2;
+  const choices = swissOptions(teams, size, Boolean(stage.swissSeed));
+  const choice = choices.find(c => c.wins === swissTarget(stage)) ?? choices[0];
+  stage.swissWinsRequired = choice?.wins ?? 2;
+  stage.rounds = choice?.rounds ?? (stage.swissSeed ? 2 : 3);
+  stage.advance = choice ? players / 2 : 0;
+  const label = node('label', 'swiss-choice', '瑞士轮晋级条件');
+  const select = node('select', 'swiss-format');
+  for (const { rounds, wins } of choices) {
+    select.add(new Option(rounds + ' 轮 · ' + wins + ' 胜晋级 / ' + wins + ' 负淘汰', wins));
+  }
+  if (choice) select.value = String(choice.wins);
+  else {
+    select.add(new Option('无法按战绩整分，请调整人数', ''));
+    select.disabled = true;
+  }
+  select.onchange = () => { stage.swissWinsRequired = Number(select.value); render(); };
+  label.append(select);
+  return label;
+}
+
 /** 轮次和战绩一一对应，改变轮数后舍弃已不存在的战绩组。 */
 export function seriesEditor(pool, system, index, render, validate) {
   const box = node('div', 'series-config');
   if (system !== 'swiss') {
     delete pool.swissSeed;
+    delete pool.swissWinsRequired;
     delete pool.swissBestOf;
   }
   if (['single', 'double'].includes(system)) {
@@ -45,17 +71,20 @@ export function seriesEditor(pool, system, index, render, validate) {
     pool.swissSeed = value;
     render();
   }));
+  if (!pool.advance) {
+    box.append(node('p', 'hint', '每个战绩组都必须能整分，不能跨组或轮空。请调整参赛人数或每局队数。'));
+    return box;
+  }
   const limit = swissTarget(pool);
-  box.append(node('p', 'hint', '实际比赛 ' + pool.rounds + ' 轮' + (pool.swissSeed ? '，另计 1 场初始战绩' : '')
-    + '。晋级赛或淘汰赛默认 BO3，其他组默认 BO1。'));
+  const quota = pool.teamSize === 1 || individualScore(pool) ? pool.advance + ' 人' : pool.advance / pool.teamSize + ' 队（' + pool.advance + ' 人）';
+  box.append(node('p', 'hint', '半数晋级，共 ' + quota + '。' + (pool.swissSeed ? '继承战绩，少打 1 轮。' : '')
+    + '晋级者按负场从少到多排名，同负场并列。'));
   const details = node('details', 'program-editor');
   details.open = seriesExpanded.has(pool);
   details.ontoggle = () => details.open ? seriesExpanded.add(pool) : seriesExpanded.delete(pool);
   details.append(node('summary', '', '按轮设置各战绩组的决胜局数'),
-    node('p', 'hint', '初始战绩不占实际轮数。' + (pool.melee
-      ? '每场按累计积分取前半数记一胜，其余记一负，打满设置轮数。'
-      : '先到 ' + limit + ' 胜或 ' + limit + ' 负即停止配对。') +
-      '跨组对阵采用涉及组别中较长的赛制。阶段结束后按大场胜负和晋级名额结算。'));
+    node('p', 'hint', '仅同战绩组内抽签。' + (pool.melee ? '每桌前半记胜，后半记负。' : '')
+      + '先到 ' + limit + ' 胜或 ' + limit + ' 负即停止配对。晋级赛或淘汰赛默认 BO3，其他组默认 BO1。'));
   const keys = new Set();
   for (let round = 1; round <= Math.min(pool.rounds, 12); round++) {
     const row = node('div', 'swiss-row');

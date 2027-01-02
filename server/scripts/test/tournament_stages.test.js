@@ -54,10 +54,10 @@ test('签表预览与实际赛果逐局对齐，瑞士轮不提前猜配对，�
   }
 });
 
-test('shared schedule applies a configurable per-game limit while keeping the 12-player roster limit', () => {
+test('shared schedule applies a configurable per-game limit while keeping the 16-player roster limit', () => {
   const rules = [stage({ teamsPerGame: 3, rounds: 4, placementPoints: [9, 4, 0] })];
   assert.equal(stagedError(rules, 12, 6), null);
-  assert.equal(stagedError(rules, 13, 6)?.includes('报名人数'), true);
+  assert.equal(stagedError(rules, 17, 6)?.includes('报名人数'), true);
   assert.equal(stagedError([stage()], 9, 8)?.includes('席位'), true);
   assert.equal(stagedGameCount(rules, 12, 6), 16);
   const games = finishAll(rules, 12, 88, 6);
@@ -154,7 +154,7 @@ test('Snake 12-seat ranking uses all seats, rotates maps, and aggregates the two
     maps, mods: [], placementPoints: [3, 2, 1, 0], rotateSeats: true, rotateMaps: true };
   const stages = [rules, { ...rules }];
   assert.equal(arenaError(stages, 4, 12, 'sum'), null);
-  assert.equal(arenaError(stages, 13, 12, 'sum')?.includes('报名'), true);
+  assert.equal(arenaError(stages, 17, 12, 'sum')?.includes('报名'), true);
   const games = playArena(stages, 4, 2031, 12, fixture => fixture.players.map(player => player + 1));
   assert.equal(games.length, 8);
   const report = arenaStandings(stages, 4, 2031, games, 12, 'sum');

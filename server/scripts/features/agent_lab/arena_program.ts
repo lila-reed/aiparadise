@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { ArenaLive } from './arena_types.js';
+import { stagedPairing, stageBrief, WORK_PACING } from './competition_briefing.js';
 import { z } from 'zod';
 import config from '../../../config/agents/arena.json' with { type: 'json' };
 import { AGENT_EVENT, MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from '../../../resources/scripts/common/agent_lab_protocol.js';
@@ -72,7 +73,7 @@ export class ArenaProgram {
   training?: { batch: number; game: number; map: string; live?: ArenaLive; seat: number };
 
   constructor(readonly record: ArenaRecord, readonly run: ArenaRun, readonly root: AgentWorkspace,
-    readonly workspace: AgentWorkspace, readonly checkpoint: () => Promise<void>, count: number,
+    readonly workspace: AgentWorkspace, readonly checkpoint: () => Promise<void>, private readonly count: number,
     settings: Partial<Pick<ArenaStage, 'training' | 'matchesPerTest' | 'opponents' | 'knowledge' | 'reviews'>> = record.stages[run.stage],
     protectedPlayers: number[] = []) {
     this.stage = record.stages[run.stage];
@@ -129,9 +130,15 @@ export class ArenaProgram {
       hash: typeof data.hash === 'string' ? data.hash : undefined });
   }
 
+  private readsLeft(key: 'knowledge' | 'reviews') {
+    const field = key === 'knowledge' ? 'knowledgeUsed' : 'reviewsUsed';
+    const used = this.attempts.reduce((n, r) => n + (r[field] ?? 0), this.run[field] ?? 0);
+    return Math.max(0, this.budget[key] - used);
+  }
+
   canUse(handler: string) {
-    return handler === ARENA_TOOLS.guide ? this.attempts.reduce((n, r) => n + (r.knowledgeUsed ?? 0), this.run.knowledgeUsed ?? 0) < this.budget.knowledge
-      : handler === ARENA_TOOLS.review ? this.attempts.reduce((n, r) => n + (r.reviewsUsed ?? 0), this.run.reviewsUsed ?? 0) < this.budget.reviews : true;
+    return handler === ARENA_TOOLS.guide ? this.readsLeft('knowledge') > 0
+      : handler === ARENA_TOOLS.review ? this.readsLeft('reviews') > 0 : true;
   }
 
   consume(handler: string) {
@@ -228,6 +235,8 @@ export class ArenaProgram {
       '第 ' + (this.run.stage + 1) + '/' + this.record.stages.length + ' 阶段，' + STAGE_SYSTEMS[s.system as keyof typeof STAGE_SYSTEMS]
         + '。报名选手 P' + (this.run.player + 1) + '。每局最多 ' + this.size + ' 人，每队 ' + s.teamSize + ' 人。'
         + (['single', 'double'].includes(s.system) ? '按淘汰签表推进。' : '共 ' + s.rounds + ' 轮。'),
+      stageBrief(s, this.count, this.run.stage === this.record.stages.length - 1 && this.record.scoring !== 'sum'),
+      stagedPairing(this.record.stages, this.record.entrants, this.run.player, this.record.seed, this.games, arenaCapacity(this.record.game)),
       '地图池 ' + s.maps.join('、') + '。单局上限 ' + (s.turnLimit ?? this.record.maxTurns) + (this.record.game === 'tank' ? ' 帧' : ' 回合')
         + '。各局出生位会变化。',
       ...(this.record.game === 'snake01' ? [
@@ -248,8 +257,8 @@ export class ArenaProgram {
       ...(s.roundRules && s.system === 'swiss' ? ['按大场战绩配对。晋级或淘汰局默认 BO3，其余 BO1。自定义组别 '
         + JSON.stringify(s.swissBestOf ?? {}) + (s.swissSeed ? '。继承前半 1-0、后半 0-1。' : '。')] : []),
       s.melee ? '混战主要按存活排位，积分从首名到末名为 ' + table + '，并列取所占名次中最低分。' : '两队交手胜 3 分、平 1 分、负 0 分。',
-      '积分相同依次比较胜场、击杀和种子位。' + (this.record.scoring === 'sum' ? '所有阶段积分相加。' : '末阶段定最终名次。')
-        + (s.advance ? '本阶段前 ' + s.advance + ' 人晋级。' : ''),
+      (s.swissWinsRequired ? '只在同战绩组内交手。达到 ' + s.swissWinsRequired + ' 胜晋级、' + s.swissWinsRequired + ' 负淘汰。晋级者负场少者在前，同负场并列。'
+        : '积分相同依次比较胜场、击杀和种子位。') + (this.record.scoring === 'sum' ? '所有阶段积分相加。' : '末阶段定最终名次。'),
     ].join('\n');
   }
 
@@ -258,11 +267,12 @@ export class ArenaProgram {
     const batchLimit = this.budget.training;
     const seconds = run.previousAttempt ? Math.ceil(run.previousAttempt.remainingMs / 1000) : run.limitSeconds;
     const budget = '可用编程时间 ' + seconds + ' 秒，还可训练 ' + Math.max(0, batchLimit - this.usedBatches)
-      + ' 批，每批 ' + this.budget.matchesPerTest + ' 局。战术资料上限 ' + this.budget.knowledge + ' 次，录像读取上限 '
-      + this.budget.reviews + ' 次。次数为 0 时跳过对应操作，只使用当前允许的工具。'
+      + ' 批，每批 ' + this.budget.matchesPerTest + ' 局。战术资料剩余 ' + this.readsLeft('knowledge') + ' 次，录像读取剩余 '
+      + this.readsLeft('reviews') + ' 次。次数为 0 时跳过对应操作，只使用当前允许的工具。'
       + (batchLimit ? '' : '本窗口不提供训练，保存后直接提交，提交时自动检查沙箱加载。');
     input.skills = [];
-    input.instructions = [...config.instructions, ...config[this.record.game], budget,
+    input.instructions = [...config.instructions, ...config[this.record.game], budget, WORK_PACING,
+      '有权限时先读一次 arena_guide，其内容固定。复盘最多连续读取三次，再改稿或训练。',
       ...(input.runtime === 'codex' ? ['按当前 allowed 给出 next 和 params，工具由比赛宿主执行。交卷确认后再返回 final。'] : [])].join('\n');
     input.defaultOptions.maxSteps = Math.max(config.maxSteps, 8 + batchLimit * 5);
     input.defaultOptions.modelSettings.maxOutputTokens = config.maxOutputTokens;
