@@ -1,3 +1,4 @@
+import { bindTabs } from './manager_tabs.js';
 import { ADMIN_PLUGIN, enabledPlugins } from './plugins.js';
 import { managerRequest } from './manager_request.js';
 import { bindPortalAccess } from './portal_access.js';
@@ -162,16 +163,6 @@ async function clearUserTokens(userId) {
   }
 }
 
-function bindTabs() {
-  const tabs = document.querySelectorAll('.manager-tab');
-  tabs.forEach((tab) => tab.addEventListener('click', () => {
-    tabs.forEach((candidate) => candidate.classList.toggle('is-active', candidate === tab));
-    document.querySelectorAll('.manager-main > .manager-panel').forEach((panel) => {
-      panel.hidden = panel.id !== tab.dataset.panel;
-    });
-  }));
-}
-
 function bindResetDatabase() {
   document.getElementById(RESET_BUTTON_ID).addEventListener('click', async () => {
     if (!window.confirm('此操作将删除全部用户、Token、模型连接和密钥，并恢复首页入口默认设置，确定继续吗？')) return;
@@ -228,34 +219,17 @@ function bindExperienceUrl() {
   sync(false);
 }
 
-bindExperienceUrl();
-bindTabs();
-bindPortalAccess();
-bindResetDatabase();
-bindShutdownServer();
-refreshUsers();
-
-/** 可选面板只有在服务端启用对应模块时才加载。 */
-async function loadAdminPanels() {
-  const plugins = await enabledPlugins();
-  if (plugins.has(ADMIN_PLUGIN.models)) await loadModels();
+// 原站内链接和用户书签可以继续定位到对应的 AI 面板。
+if (['#models-panel', '#search-panel', '#speech-panel', '#asr-panel'].includes(location.hash)) {
+  location.replace('ai_settings.html' + location.hash);
+} else {
+  bindExperienceUrl();
+  bindTabs();
+  bindPortalAccess();
+  bindResetDatabase();
+  bindShutdownServer();
+  refreshUsers();
+  enabledPlugins().then(plugins => {
+    document.getElementById('ai-settings').hidden = !plugins.has(ADMIN_PLUGIN.models);
+  }).catch(error => showMessage(error.message));
 }
-
-/** 模型、语音与搜索设置共享同一组管理接口。 */
-async function loadModels() {
-  const { bindModelAdmin } = await import('../model_admin/model_admin.js');
-  const { bindSearchAdmin } = await import('../model_admin/search_admin.js');
-  const { bindSpeechAdmin } = await import('../model_admin/speech_admin.js');
-  const { bindASRAdmin } = await import('../model_admin/asr_admin.js');
-  bindModelAdmin();
-  bindSearchAdmin();
-  bindSpeechAdmin();
-  bindASRAdmin();
-  for (const panel of ['models-panel', 'search-panel', 'speech-panel', 'asr-panel']) {
-    const tab = document.querySelector('[data-panel="' + panel + '"]');
-    tab.hidden = false;
-    if (location.hash === '#' + panel) tab.click();
-  }
-}
-
-loadAdminPanels().catch(error => showMessage(error.message));

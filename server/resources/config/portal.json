@@ -3,7 +3,7 @@
     {
       "icon": "🧪",
       "title": "AI 家园",
-      "description": "认识 AI 角色，设计声音，编写游戏 Bot，观看编程比赛",
+      "description": "认识 AI 角色，体验对话、语音设计和 Agent 编程",
       "entries": [
         {
           "plugin": "ai_user",
@@ -40,33 +40,26 @@
           "description": "编写、评测并查看游戏 Bot",
           "allowUser": true,
           "allowAdmin": true
-        },
+        }
+      ]
+    },
+    {
+      "icon": "🏆",
+      "title": "AI 赛事",
+      "description": "组织 Bot 编程比赛，观看对战与复盘",
+      "entries": [
         {
           "plugin": "agent_lab",
           "path": "/html/agent_arena.html",
           "icon": "🥇",
-          "title": "贪吃蛇与坦克 · 多阶段赛事",
-          "description": "自定赛程和积分，观看跨阶段训练与回放，亲自挑战选手 Bot",
+          "title": "贪吃蛇与坦克大战",
+          "description": "组织单场赛或多阶段赛事，观看训练、回放与选手 Bot 对战",
           "allowUser": true,
-          "allowAdmin": true
-        },
-        {
-          "plugin": "agent_lab",
-          "path": "/html/snake01.match.html",
-          "icon": "🏁",
-          "title": "贪吃蛇比赛场",
-          "description": "选择 AI 选手，观看对局并回放精彩瞬间",
-          "allowUser": true,
-          "allowAdmin": true
-        },
-        {
-          "plugin": "agent_lab",
-          "path": "/html/tank_match.html",
-          "icon": "🏆",
-          "title": "坦克 Bot 编程赛",
-          "description": "让 AI 编写坦克 Bot，参加单挑、组队、混战和循环联赛",
-          "allowUser": true,
-          "allowAdmin": true
+          "allowAdmin": true,
+          "relatedPages": [
+            "/html/snake01.match.html",
+            "/html/tank_match.html"
+          ]
         },
         {
           "plugin": "agent_lab",
@@ -84,32 +77,6 @@
       "title": "游戏入口",
       "description": "和朋友一起玩，或独自开启一场冒险",
       "entries": [
-        {
-          "external": "ra2remake",
-          "icon": "🚁",
-          "title": "红色警戒 2 复刻版",
-          "description": "在新标签页中体验即时战略对战",
-          "allowUser": true,
-          "allowAdmin": true
-        },
-        {
-          "plugin": "snake01",
-          "path": "/html/snake01.html",
-          "icon": "🐍",
-          "title": "贪吃蛇",
-          "description": "来一场轻松有趣的双人对战",
-          "allowUser": true,
-          "allowAdmin": true
-        },
-        {
-          "plugin": "tank",
-          "path": "/html/tank.html",
-          "icon": "🎯",
-          "title": "坦克大战",
-          "description": "借掩体反弹炮弹，单人迎战、多人同屏或围观六车混战",
-          "allowUser": true,
-          "allowAdmin": true
-        },
         {
           "plugin": "poker",
           "path": "/html/poker.html",
@@ -154,6 +121,32 @@
           "description": "和大家一起玩谁是卧底与猜词游戏",
           "allowUser": true,
           "allowAdmin": true
+        },
+        {
+          "plugin": "snake01",
+          "path": "/html/snake01.html",
+          "icon": "🐍",
+          "title": "贪吃蛇",
+          "description": "来一场轻松有趣的双人对战",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "tank",
+          "path": "/html/tank.html",
+          "icon": "🎯",
+          "title": "坦克大战",
+          "description": "借掩体反弹炮弹，单人迎战、多人同屏或围观六车混战",
+          "allowUser": true,
+          "allowAdmin": true
+        },
+        {
+          "external": "ra2remake",
+          "icon": "🚁",
+          "title": "红色警戒 2 复刻版",
+          "description": "在新标签页中体验即时战略对战",
+          "allowUser": true,
+          "allowAdmin": true
         }
       ]
     },
@@ -181,8 +174,17 @@
         {
           "path": "/html/manager.html",
           "icon": "⚙️",
-          "title": "管理员登录",
-          "description": "进入管理界面，管理用户与系统操作",
+          "title": "系统设置",
+          "description": "管理用户、首页入口、游戏体验地址与服务器",
+          "allowUser": false,
+          "allowAdmin": true
+        },
+        {
+          "plugin": "model_admin",
+          "path": "/html/ai_settings.html",
+          "icon": "🎛️",
+          "title": "AI 设置",
+          "description": "管理模型连接、网络搜索、语音合成与识别",
           "allowUser": false,
           "allowAdmin": true
         }

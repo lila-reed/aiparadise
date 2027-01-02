@@ -40,7 +40,8 @@ test('停用坦克本地游戏不影响实验台和坦克编程赛', async () =>
   assert.equal(portal.pages.get(join(root, 'html', 'tank.html')).disabled, true);
   assert.equal(portal.pages.get(join(root, 'html', 'tank_match.html')).disabled, false);
   const content = portal.content.toString();
-  assert.ok(content.includes('/html/tank_match.html'));
+  assert.ok(content.includes('/html/agent_arena.html'));
+  assert.ok(!content.includes('/html/tank_match.html'));
   assert.ok(!content.includes('/html/tank.html'));
 });
 
@@ -96,19 +97,18 @@ for (const minimal of [true, false]) {
       assert.equal(paths.includes('/html/agent_lab.html'), !minimal);
       assert.equal(paths.includes('/html/voice_studio.html'), !minimal);
       assert.equal((await fetch(base + '/html/voice_studio.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
-      assert.equal(paths.includes('/html/snake01.match.html'), !minimal);
-      assert.equal(paths.includes('/html/tank_match.html'), !minimal);
-      assert.equal(paths.includes('/html/ra2_match.html'), !minimal);
-      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/snake01.match.html', '/html/tank_match.html', '/html/ra2_match.html'];
-      const pageGroups = portal.groups.filter((group: { entries: { path: string }[] }) =>
-        group.entries.some(entry => publicAIPagePaths.includes(entry.path)));
-      assert.equal(pageGroups.length, minimal ? 0 : 1, 'AI directory, agent lab and match page share one portal group');
-      if (!minimal) {
-        assert.deepEqual(
-          pageGroups[0].entries.filter((entry: { path: string }) => publicAIPagePaths.includes(entry.path)).map((entry: { path: string }) => entry.path).sort(),
-          [...publicAIPagePaths].sort(),
-        );
-      }
+      const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/agent_arena.html', '/html/ra2_match.html'];
+      const legacy = ['/html/snake01.match.html', '/html/tank_match.html'];
+      for (const path of legacy) assert.ok(!paths.includes(path));
+      const groupPaths = (title: string) => portal.groups.find((group: { title: string }) => group.title === title)
+        ?.entries.map((entry: { path: string }) => entry.path) ?? [];
+      assert.deepEqual(groupPaths('AI 家园'), minimal ? [] : [
+        '/html/ai_users.html', '/html/llm_chat.html', '/html/voice_studio.html', '/html/agent_lab.html',
+      ]);
+      assert.deepEqual(groupPaths('AI 赛事'), minimal ? [] : ['/html/agent_arena.html', '/html/ra2_match.html']);
+      assert.deepEqual(groupPaths('游戏入口').slice(-3), ['/html/snake01.html', '/html/tank.html', 'https://ra2remake.lila.zone']);
+      assert.deepEqual(groupPaths('管理员功能'), minimal ? ['/html/manager.html'] : ['/html/manager.html', '/html/ai_settings.html']);
+      assert.equal((await fetch(base + '/html/ai_settings.html')).status, minimal ? 404 : 403);
       assert.equal(portal.enabledPlugins.includes('model_admin'), !minimal);
       assert.equal(existsSync(join(directory, 'mastra.sqlite')), !minimal);
       for (const path of ['/html/oni_helper.html', '/config/oni_atlas.json', '/image/%6fni/AdvancedCraftingTable.png?v=1', '/api/oni-helper']) {
@@ -118,7 +118,7 @@ for (const minimal of [true, false]) {
       assert.equal((await fetch(base + '/html/llm%5fchat.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       for (const path of ['/html/%70oker.html', '/html/%62oard.html', '/config/board_rules.json', '/css/board.css',
         '/scripts/browser/games/board/board_page.js', '/scripts/common/games/board/board_game.js',
-        ...publicAIPagePaths]) {
+        ...publicAIPagePaths, ...legacy]) {
         assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
       }
       for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options', '/api/agent-lab/tank-matches', '/api/agent-lab/ra2-matches', '/api/agent-lab/ra2-cups']) {

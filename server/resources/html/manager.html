@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>管理界面 · AI Paradise</title>
+    <title>系统设置 · AI Paradise</title>
     <link rel="stylesheet" href="../css/manager.css">
     <script type="module" src="../scripts/browser/auth/manager.js"></script>
   </head>
@@ -13,14 +13,10 @@
       <a class="manager-brand" href="/">AI Paradise</a>
       <button class="manager-tab is-active" data-panel="users-panel" type="button">用户</button>
       <button class="manager-tab" data-panel="portal-panel" type="button">首页入口</button>
-      <button class="manager-tab" data-panel="models-panel" hidden type="button">模型连接</button>
-      <button class="manager-tab" data-panel="search-panel" hidden type="button">网络搜索</button>
-      <button class="manager-tab" data-panel="speech-panel" hidden type="button">语音合成</button>
-      <button class="manager-tab" data-panel="asr-panel" hidden type="button">语音识别</button>
       <button class="manager-tab" data-panel="system-panel" type="button">系统操作</button>
     </aside>
     <main class="manager-main">
-      <header class="manager-header"><div><p class="manager-eyebrow">CONTROL PANEL</p><h1>系统设置</h1></div><a href="/">返回首页</a></header>
+      <header class="manager-header"><div><p class="manager-eyebrow">CONTROL PANEL</p><h1>系统设置</h1></div><a href="ai_settings.html" id="ai-settings" hidden>AI 设置</a><a href="/">返回首页</a></header>
       <section id="users-panel" class="manager-panel">
         <h2>用户</h2>
         <p id="manager-message" role="status" aria-live="polite"></p>
@@ -39,188 +35,6 @@
           </footer>
         </form>
       </section>
-      <section id="models-panel" class="manager-panel" hidden>
-        <h2>模型连接</h2>
-        <p class="model-help">点击「查询模型」可搜索、复制模型名或填入测试框。请到「用户 → 编辑资料」为 AI 用户指定模型和尝试顺序。查询不会调用模型，「测试连接」会发起一次短请求。</p>
-        <article class="connection-card">
-          <h3>服务商 API Key</h3>
-          <p class="model-help">同一服务商按添加顺序尝试，保存后无法查看密钥。这里的 xAI Grok 使用 API 余额。控制台链接不会携带密钥，请核对登录账户。</p>
-          <form id="key-form" class="connection-fields" autocomplete="off">
-            <label>服务商<select id="key-provider" required></select></label>
-            <label>API Key<input id="new-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
-            <button class="user-action-button" type="submit">添加密钥</button>
-          </form>
-          <ul id="key-list" class="connection-list"></ul>
-        </article>
-        <article class="connection-card">
-          <h3>Codex 订阅</h3>
-          <p class="model-help">通过 Codex SDK 使用 ChatGPT 订阅。登录后，使用绑定 AI 用户的任务会消耗该账户的额度。仅在可信站点授权。</p>
-          <form hidden id="device-form" class="connection-fields">
-            <label>账户别名<input id="subscription-name" required maxlength="64" placeholder="例如，比赛专用"></label>
-            <button class="user-action-button" type="submit">登录并添加</button>
-          </form>
-          <div id="device-progress" hidden>
-            <p id="device-state" role="status"></p>
-            <div id="device-instructions" hidden>
-              <a id="device-url" target="_blank" rel="noopener noreferrer">前往 OpenAI 授权 ↗</a>
-              <p>在任意设备上打开授权页，输入下方一次性验证码。请保留本页，切勿分享验证码。</p>
-              <div class="device-code-row">
-                <strong id="device-code"></strong>
-                <button id="device-copy" type="button" class="user-action-button">复制验证码</button>
-                <span id="device-copy-status" role="status"></span>
-              </div>
-            </div>
-            <button id="device-cancel" type="button" class="user-action-button">取消登录</button>
-          </div>
-          <ul id="subscription-list" class="connection-list"></ul>
-        </article>
-        <article class="connection-card">
-          <h3>xAI · SuperGrok 订阅</h3>
-          <p class="model-help">使用 xAI 账号授权，无需 API Key。聊天、Mastra 和 Codex SDK 可用。测试和已绑定 AI 用户的请求会消耗你的订阅额度，额外用量受 xAI 账户设置控制。</p>
-          <form id="grok-form" class="connection-fields" autocomplete="off">
-            <label>账户别名<input id="grok-name" required maxlength="64" placeholder="例如，Grok 编程"></label>
-            <button class="user-action-button" type="submit">登录 SuperGrok</button>
-          </form>
-          <ul id="grok-list" class="connection-list"></ul>
-        </article>
-        <p id="model-message" role="status"></p>
-      </section>
-      <section id="speech-panel" class="manager-panel" hidden>
-        <h2>语音合成</h2>
-        <p class="model-help">每条连接对应一个 API Key。保存后密钥不可查看，可在「用户 → 编辑资料」为每位 AI Agent 选择连接和音色。</p>
-        <article class="connection-card">
-          <h3>语音连接</h3>
-          <ul id="speech-list" class="connection-list"></ul>
-        </article>
-        <form id="speech-settings" class="connection-card" autocomplete="off">
-          <h3 id="speech-title">添加连接</h3>
-          <div class="connection-fields">
-            <label>服务商<select id="speech-provider">
-              <option value="elevenlabs">ElevenLabs</option>
-              <option value="qwen">千问 Qwen-Audio-TTS</option>
-            </select></label>
-            <label>连接名称<input id="speech-name" maxlength="64" placeholder="例如，中文旁白" required></label>
-            <label>API Key<input id="speech-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
-            <button class="user-action-button" type="submit" id="speech-submit">添加连接</button>
-            <button class="user-action-button secondary" type="button" id="speech-cancel" hidden>取消</button>
-          </div>
-        </form>
-        <p id="speech-message" role="status"></p>
-        <dialog id="voice-manager" aria-labelledby="voice-manager-title" aria-describedby="voice-manager-entry">
-          <header class="search-heading">
-            <div>
-              <h2 id="voice-manager-title">管理音色</h2>
-              <p id="voice-manager-entry"></p>
-            </div>
-            <form method="dialog"><button class="user-action-button secondary">关闭</button></form>
-          </header>
-          <p id="voice-manager-message" role="status"></p>
-          <div id="voice-manager-content">
-            <section>
-              <div class="search-heading">
-                <h3>云端音色</h3>
-                <button id="cloud-query" class="user-action-button" type="button">查询云端音色</button>
-              </div>
-              <p class="model-help">为审核通过的设计或复刻音色取名，保存后即可在 AI 录音棚和角色资料中选择。</p>
-              <ul id="cloud-voices" class="connection-list"></ul>
-              <div id="cloud-pager" hidden>
-                <button id="cloud-back" class="user-action-button secondary" type="button">上一页</button>
-                <span id="cloud-page"></span>
-                <button id="cloud-next" class="user-action-button secondary" type="button">下一页</button>
-              </div>
-            </section>
-            <section class="connection-card">
-              <h3>已保存的音色 <span id="saved-count"></span></h3>
-              <p class="model-help">仅对当前 API Key 生效。改名或移除不会更改云端音色和角色的默认语音。</p>
-              <ul id="saved-voices" class="connection-list"></ul>
-            </section>
-            <form id="voice-name-form" class="connection-fields" autocomplete="off" hidden>
-              <label>自定义名称<input id="voice-name" placeholder="例如，晚间电台" required></label>
-              <button class="user-action-button" type="submit">保存</button>
-              <button id="voice-name-cancel" class="user-action-button secondary" type="button">取消</button>
-            </form>
-          </div>
-        </dialog>
-      </section>
-      <section id="asr-panel" class="manager-panel" hidden>
-        <h2>语音识别 · Qwen ASR</h2>
-        <p class="model-help">每条连接对应一个百炼 API Key。房主可以按名称和模型选择本局的连接。含 AI 用户的对局会将玩家录音发给百炼转写，可能产生费用。</p>
-        <article class="connection-card">
-          <h3>识别连接</h3>
-          <ul id="asr-list" class="connection-list"></ul>
-        </article>
-        <form id="asr-settings" class="connection-card" autocomplete="off">
-          <h3 id="asr-title">添加连接</h3>
-          <p class="model-help">地域、业务空间和密钥需要对应。密钥保存后无法查看，请避免在连接名称中填写敏感信息。</p>
-          <div class="connection-fields">
-            <label>连接名称<input id="asr-name" required maxlength="64" placeholder="例如，派对语音"></label>
-            <label>模型<select id="asr-model" required></select></label>
-            <label>地域<select id="asr-region" required></select></label>
-            <label>业务空间 ID<input id="asr-workspace" required maxlength="63" placeholder="例如，ws-xxxx" spellcheck="false"></label>
-            <label>API Key<input id="asr-key" type="password" required maxlength="8192" autocomplete="new-password" spellcheck="false"></label>
-            <button class="user-action-button" type="submit" id="asr-submit">添加连接</button>
-            <button class="user-action-button secondary" type="button" id="asr-cancel" hidden>取消</button>
-          </div>
-        </form>
-        <p id="asr-message" role="status"></p>
-      </section>
-      <section id="search-panel" class="manager-panel" hidden>
-        <h2>网络搜索</h2>
-        <p class="model-help">同一服务可以添加多条配置。默认连接与次数供聊天页预选，用户可按对话调整。检索关键词会发送给所选服务。</p>
-        <article class="connection-card">
-          <div class="search-heading">
-            <h3 id="search-current">搜索连接</h3>
-            <button type="button" class="user-action-button" id="search-add" disabled>添加连接</button>
-          </div>
-          <ul id="search-list" class="connection-list"></ul>
-          <p class="model-help">测试使用该条已保存的参数，会发起一次真实搜索，可能消耗订阅额度或产生费用。</p>
-        </article>
-        <form id="search-settings" class="connection-card" autocomplete="off" hidden>
-          <h3 id="search-title">添加搜索连接</h3>
-          <div class="connection-fields">
-            <label>搜索服务<select id="search-provider"><option value="glm">GLM 网络搜索</option><option value="codex">Codex 订阅搜索</option></select></label>
-            <label>连接名称<input id="search-name" required maxlength="64" placeholder="例如，资讯检索"></label>
-            <label>每轮默认搜索上限（1–16）<input id="search-maxCalls" type="number" min="1" max="16" required value="2"></label>
-          </div>
-          <article class="connection-card" id="search-codex">
-            <h3>Codex</h3>
-            <p class="model-help">优先使用筛选模型的 Codex 订阅，否则使用游戏助手的订阅。检索会消耗订阅额度。</p>
-            <label><input id="search-cached" type="checkbox" checked> 使用缓存搜索（推荐）</label>
-            <p class="model-help">关闭后实时搜索，适合核对近期游戏更新。上下文越大，搜索模型可参考的网页内容越多，也可能消耗更多 Token。返回条数与每条摘要字数单独控制。</p>
-            <div class="connection-fields">
-              <label>搜索上下文大小<select id="search-codexContextSize">
-                <option value="low">少量（low）</option>
-                <option value="medium" selected>中等（medium，默认）</option>
-                <option value="high">较多（high）</option>
-              </select></label>
-              <label>最多返回条数（1–10）<input id="search-codexCount" type="number" min="1" max="10" value="5" required></label>
-            </div>
-          </article>
-          <article class="connection-card" id="search-glm" hidden>
-            <h3>GLM 网络搜索</h3>
-            <p id="search-key-status" class="model-help"></p>
-            <div class="connection-fields">
-              <label>API Key<input id="search-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="留空保留已有密钥" spellcheck="false"></label>
-              <label>搜索引擎<select id="search-engine">
-                <option value="search_std">智谱基础版</option><option value="search_pro">智谱高阶版</option>
-                <option value="search_pro_sogou">搜狗</option><option value="search_pro_quark">夸克</option>
-              </select></label>
-              <label>时间范围<select id="search-recency">
-                <option value="noLimit">不限</option><option value="oneDay">一天内</option><option value="oneWeek">一周内</option>
-                <option value="oneMonth">一个月内</option><option value="oneYear">一年内</option>
-              </select></label>
-              <label>限定域名（可选）<input id="search-domain" placeholder="example.com" maxlength="253" spellcheck="false"></label>
-              <label>结果数量（1–50）<input id="search-count" type="number" min="1" max="50" value="5" required></label>
-            </div>
-            <p id="search-rules" class="model-help"></p>
-            <label><input id="search-intent" type="checkbox"> 由引擎判断是否需要搜索</label>
-            <p class="model-help">密钥保存后不可查看。调用 GLM 可能产生费用，缺少密钥时不会切换其他服务。</p>
-          </article>
-          <button class="user-action-button" id="save-search" type="submit">保存连接</button>
-          <button class="user-action-button" id="search-cancel" type="button">取消</button>
-        </form>
-        <p id="search-status" role="status"></p>
-      </section>
       <section id="system-panel" class="manager-panel" hidden>
         <h2>系统操作</h2>
         <form id="ra2-portal">
@@ -236,25 +50,5 @@
         <article class="manager-action-card"><div><h3>服务器停机</h3><p>停止接受新的 HTTP 请求并结束服务器进程。</p></div><button id="shutdown-server" class="danger-button" type="button">服务器停机</button></article>
       </section>
     </main>
-    <dialog id="model-directory" aria-labelledby="model-directory-title">
-      <header>
-        <h2 id="model-directory-title">可用模型</h2>
-        <button type="button" class="user-action-button" id="model-directory-close">关闭</button>
-      </header>
-      <p id="model-directory-source"></p>
-      <input type="search" id="model-directory-filter" aria-label="搜索模型名" placeholder="搜索模型名" autocomplete="off" autofocus>
-      <div class="directory-info">
-        <span id="model-directory-count" role="status"></span>
-        <span id="model-directory-message" role="status"></span>
-      </div>
-      <ul id="model-directory-rows" aria-label="模型列表"></ul>
-      <footer id="model-directory-pager">
-        <button type="button" id="model-directory-prev" class="user-action-button">上一页</button>
-        <span id="model-directory-page"></span>
-        <button type="button" id="model-directory-next" class="user-action-button">下一页</button>
-      </footer>
-      <p class="model-help">列表来自此连接，具体调用权限和协议支持以服务商为准。填入测试框不会发送请求或修改 AI 用户绑定。</p>
-    </dialog>
-
   </body>
 </html>

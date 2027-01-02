@@ -245,3 +245,7 @@ th,.readonly-profile dt { color: #806d78; }
   #portal-settings select { width: 100%; }
   #portal-status:not(:empty) { flex-basis: 100%; }
 }
+
+.manager-header { flex-wrap: wrap; }
+.manager-header > div { margin-right: auto; }
+.manager-header a { white-space: nowrap; }

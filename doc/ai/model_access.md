@@ -5,7 +5,7 @@
 ## 管理员升级步骤
 
 1. 备份现有数据库，部署代码并重启服务。启动时 SQLite 创建模型表，旧聊天、比赛和 AI 用户仍保留。旧对话可以查看，继续发送前需要选择 AI 用户。没有可用连接的 AI 用户无法参赛。
-2. 使用管理员账户进入 [管理界面](../../server/resources/html/manager.html) 的「模型连接」。管理员共同维护站点连接，网站的登录用户通过已分配的 AI 用户使用额度。只在受信任的站点添加连接，远程管理使用 HTTPS。
+2. 使用管理员账户进入 [AI 设置](../../server/resources/html/ai_settings.html) 的「模型连接」。管理员共同维护站点连接，网站的登录用户通过已分配的 AI 用户使用额度。只在受信任的站点添加连接，远程管理使用 HTTPS。
 3. 选择服务商，按优先顺序添加 API Key。成功后只显示服务商、编号和时间。轮换时先添加新密钥，再按编号删除旧密钥。删除最后一把密钥会保留 AI 用户的模型记录，重新添加即可恢复使用。
 4. 使用 ChatGPT 订阅且本机已有登录时，在 [codex_accounts.json](../../server/lilanode/server/config/agents/codex_accounts.json) 为指定账号设置 `webEnabled: true` 并重启网站。当前 `personal` 默认填入 `gpt-6.1-terra`。如需另行登记订阅，输入别名并点击「登录并添加」。保持后台页面打开，在新标签页访问 [OpenAI 设备授权](https://auth.openai.com/codex/device)，输入后台显示的一次性验证码并确认。返回后台，等待显示登录成功。每位管理员同时只能发起一个任务，设备码最长有效 15 分钟。其他管理员无法读取验证码。若账号未启用设备授权，请按 [Codex 登录指南](https://developers.openai.com/codex/auth/) 检查账户设置。
 5. 使用 xAI 订阅时，直接按下方 [SuperGrok 订阅](#supergrok-订阅) 登录。按量密钥与 ChatGPT 订阅均可跳过。
@@ -20,7 +20,7 @@ Codex 和 SuperGrok 授权时，点击一次性验证码旁的「复制验证码
 
 同一服务商有多把密钥时，可按编号选择本次查询和测试的密钥。切换密钥会清除上一个连接的查询结果，保留输入的模型名。密钥编号不写入用户绑定，运行时仍按添加顺序尝试。
 
-在[模型连接](../../server/resources/html/manager.html#models-panel)找到目标 API Key 或已登录的订阅，点击「查询模型」。可搜索整个列表，每页显示 25 项。点击「复制」后可到「用户 → 编辑资料」粘贴模型名。「填入」只更新当前连接的测试框，需要验证时再点「测试连接」，测试会调用模型。
+在[模型连接](../../server/resources/html/ai_settings.html#models-panel)找到目标 API Key 或已登录的订阅，点击「查询模型」。可搜索整个列表，每页显示 25 项。点击「复制」后可到「用户 → 编辑资料」粘贴模型名。「填入」只更新当前连接的测试框，需要验证时再点「测试连接」，测试会调用模型。
 
 - 普通 API 仅使用选中的密钥查询。即使属于同一家服务商，不同密钥也可能返回不同列表。CherryIN 等聚合服务还可能列出非聊天模型。
 - Codex 使用该账户专属 CLI 的 [model/list](https://developers.openai.com/codex/app-server/) 查询可见模型。CLI 返回的目录可能来自缓存。
@@ -30,7 +30,7 @@ Codex 和 SuperGrok 授权时，点击一次性验证码旁的「复制验证码
 
 ## 余额与订阅额度
 
-在[模型连接](../../server/resources/html/manager.html#models-panel)找到要检查的密钥编号或已登录的订阅账户，点击「查询余额」或「查询额度」。查询无需填写模型名，不发起推理，不切换连接。结果只在本页显示，刷新页面或重新加载列表后清除。「测试连接」会单独调用模型。
+在[模型连接](../../server/resources/html/ai_settings.html#models-panel)找到要检查的密钥编号或已登录的订阅账户，点击「查询余额」或「查询额度」。查询无需填写模型名，不发起推理，不切换连接。结果只在本页显示，刷新页面或重新加载列表后清除。「测试连接」会单独调用模型。
 
 | 连接 | 查询内容 |
 |---|---|
@@ -46,7 +46,7 @@ Codex 和 SuperGrok 授权时，点击一次性验证码旁的「复制验证码
 
 ## SuperGrok 订阅
 
-1. 在[管理界面](../../server/resources/html/manager.html#models-panel)的「模型连接 → xAI · SuperGrok 订阅」填写便于辨认的别名，点击「登录 SuperGrok」。此入口位于 Codex 订阅下方。上方「服务商 API Key」里的 xAI Grok 仍使用独立的按量 API 余额。
+1. 在[AI 设置](../../server/resources/html/ai_settings.html#models-panel)的「模型连接 → xAI · SuperGrok 订阅」填写便于辨认的别名，点击「登录 SuperGrok」。此入口位于 Codex 订阅下方。上方「服务商 API Key」里的 xAI Grok 仍使用独立的按量 API 余额。
 2. 保持管理页打开，在本机或另一台设备访问 [xAI 设备授权页](https://accounts.x.ai/oauth2/device)，核对域名，输入本站显示的一次性验证码并确认账户。远程服务器也用这套流程，无需在服务器上启动浏览器或配置回调端口。不要分享验证码。管理页停止轮询两分钟后，服务器会清理未完成的授权。
 3. 返回管理页，等到显示「已授权」。可点击「测试连接」发送一次短请求，**会使用该账户的额度**。默认模型为 `grok-4.7`，可按账户权限填写其他 Grok 模型名。早期教程里的 `grok-build-0.1` 已于 2026 年 11 月 19 日下线，见 [xAI 版本说明](https://docs.grok.com/developers/release-notes)。
 4. 到「用户 → 编辑资料 → 模型连接」选择「SuperGrok 订阅 · 别名」，确认模型并添加。若只想用这个账户，仅保留这一条连接。用该 AI 用户发一条短消息，再到 [Grok 用量与账单](https://grok.com/dashboard)核对用量来源。
@@ -61,7 +61,7 @@ Codex 和 SuperGrok 授权时，点击一次性验证码旁的「复制验证码
 
 ## 千问语音识别
 
-管理员进入[管理界面](../../server/resources/html/manager.html#asr-panel)的「语音识别」，为每个 API Key 设置连接名称、模型、地域和对应的百炼业务空间 ID。支持北京和新加坡地域的 Qwen-Audio 3.1 / 3.0 ASR Flash。参见[非实时语音识别指南](https://docs.bailian.console.aliyun.com/zh/model-studio/non-realtime-speech-recognition-user-guide)和 [HTTP API 参考](https://docs.bailian.console.aliyun.com/zh/model-studio/qwen-audio-asr-http-api)。
+管理员进入[AI 设置](../../server/resources/html/ai_settings.html#asr-panel)的「语音识别」，为每个 API Key 设置连接名称、模型、地域和对应的百炼业务空间 ID。支持北京和新加坡地域的 Qwen-Audio 3.1 / 3.0 ASR Flash。参见[非实时语音识别指南](https://docs.bailian.console.aliyun.com/zh/model-studio/non-realtime-speech-recognition-user-guide)和 [HTTP API 参考](https://docs.bailian.console.aliyun.com/zh/model-studio/qwen-audio-asr-http-api)。
 
 连接由 `model_admin` 插件管理，复用服务器加密密钥库。编辑连接时密钥留空即可沿用原值。登录玩家只能看到可用连接的编号、名称和模型。删除或修改连接会影响正在使用它的对局。保存连接不会发起计费请求。
 
@@ -69,7 +69,7 @@ Codex 和 SuperGrok 授权时，点击一次性验证码旁的「复制验证码
 
 ## 默认语音
 
-启用 `model_admin` 后，管理员可在「系统设置 → 语音合成」为 ElevenLabs 或千问 Qwen-Audio-TTS 添加多条命名连接。API Key 复用模型密钥的加密存储。编辑时留空保留原密钥，更换密钥后所有引用此连接的 AI Agent 都使用新密钥。
+启用 `model_admin` 后，管理员可在「AI 设置 → 语音合成」为 ElevenLabs 或千问 Qwen-Audio-TTS 添加多条命名连接。API Key 复用模型密钥的加密存储。编辑时留空保留原密钥，更换密钥后所有引用此连接的 AI Agent 都使用新密钥。
 
 在「用户 → 编辑资料 → 默认语音」选择语音连接后自动列出音色。ElevenLabs 按所选账户查询音色，千问列出当前密钥已保存的音色和部分 3.1 Flash 内置音色。也可以手动填写 ID。确认模型和音色，设置语速以及 ElevenLabs 稳定性或千问音调，点击「保存默认语音」。试听会将最多 200 字发给服务商并可能产生费用，保存配置不会发起合成请求。
 
@@ -79,7 +79,7 @@ Codex 和 SuperGrok 授权时，点击一次性验证码旁的「复制验证码
 
 ## 千问音色管理
 
-1. 在[管理界面](../../server/resources/html/manager.html)的「语音合成」中，找到已保存的千问连接，点击「管理音色」。弹窗先显示本地列表，点击「查询云端音色」可分页查看此密钥下适用于录音棚模型的设计音色、复刻音色和审核状态。
+1. 在[AI 设置](../../server/resources/html/ai_settings.html)的「语音合成」中，找到已保存的千问连接，点击「管理音色」。弹窗先显示本地列表，点击「查询云端音色」可分页查看此密钥下适用于录音棚模型的设计音色、复刻音色和审核状态。
 2. 对可用音色点击「保存到本地」，填写 1 至 64 个字符的自定义名称并保存。本站 SQLite 的 `speech_saved_voices` 表按密钥记录和云端音色 ID 保存名称。同一音色可以在不同密钥下分别命名。
 3. 在 [AI 录音棚](../../server/resources/html/voice_studio.html)或角色默认语音中选用相同连接，从「已保存的音色」分组选择名称，合成使用原音色 ID。已打开的录音棚或资料页可刷新页面以更新音色列表。
 

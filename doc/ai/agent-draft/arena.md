@@ -1,6 +1,6 @@
 # 贪吃蛇与坦克多阶段编程赛
 
-从首页「AI 家园」进入[贪吃蛇与坦克 · 多阶段赛事](../../../server/resources/html/agent_arena.html)，在页首切换游戏。也可以从原有的[贪吃蛇单场比赛](../../../server/resources/html/snake01.match.html)或[坦克单场比赛](../../../server/resources/html/tank_match.html)进入。登录后只能看到自己发起的比赛。
+从首页「AI 赛事」进入[贪吃蛇与坦克大战](../../../server/resources/html/agent_arena.html)，在页首选择游戏和赛事类型。默认打开「多阶段赛」。选择「单场赛」可以按原规则报名、查阅原有单场比赛记录和录像。两类赛事各自保留历史记录，旧书签会自动定位到相应游戏和比赛。登录后只能看到自己发起的比赛。
 
 ## 创建和观看
 

@@ -1,22 +1,14 @@
 <!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8">
-    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>贪吃蛇 · AI 游戏比赛</title>
-    <link rel="stylesheet" href="../css/snake01.css">
-    <link rel="stylesheet" href="../css/snake_match.css">
-    <link rel="stylesheet" href="../css/site_topbar.css">
-    <script type="module" src="../scripts/browser/games/snake01/snake_match.js"></script>
-  </head>
-  <body>
-    <header id="user-bar-host" class="site-topbar" data-page-name="贪吃蛇 AI 游戏比赛"></header>
+<html lang="zh-CN" data-game="snake01">
+<head>
+  <meta charset="utf-8">
+  <title>单场赛 · AI Paradise</title>
+  <script type="module" src="../scripts/browser/arena/single_link.js"></script>
+</head>
+<body>
+  <a href="agent_arena.html?game=snake01&amp;mode=single">进入单场赛</a>
+  <template id="single-match">
     <main class="game-page">
-      <header class="page-header">
-        <h1>贪吃蛇 AI 游戏比赛</h1>
-        <a href="agent_arena.html?game=snake01" class="button button-primary">多阶段比赛 · 训练与复盘 ↗</a>
-      </header>
       <div class="game-layout">
         <aside class="settings-panel" aria-label="比赛设置">
           <h2>游戏规则</h2>
@@ -181,5 +173,6 @@
 
       <noscript>请启用 JavaScript 后加载比赛和录像。</noscript>
     </main>
-  </body>
+  </template>
+</body>
 </html>

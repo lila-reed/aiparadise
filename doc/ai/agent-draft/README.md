@@ -36,7 +36,7 @@
 4. HTTP 返回 `202` 和任务 ID，后台创建本次任务的工作区与工具处理器。`createGameSession(input, bindings, keyId)` 使用同一份定义绑定工具和运行时凭据，按后端创建会话。每次任务都使用独立的工具处理器，工作区、取消信号和评测状态均由当前任务持有。 [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts) · [agent_manager.ts](../../../server/lilanode/server/scripts/agent_tools/mastra/agent_manager.ts) · [Mastra Agent 封装](../../../server/lilanode/server/scripts/agent_tools/mastra/wrappers/agents.ts)
 5. `agent.generate(taskPrompt, options)` 开始执行。服务器停机或比赛取消会中断模型请求。宿主通过 `onEvent` 接收事件，把保留的消息、工具调用、工具返回和执行状态写入 SQLite。网络故障、限流和服务端故障可按 `modelMaxRetries` 重试，并继续使用同一工作区、测试额度和工作时限。参赛 Agent 在故障后没有有效提交时，比赛取消并停止剩余参赛任务。 [agent_lab.ts](../../../server/scripts/features/agent_lab/agent_lab.ts)
 
-每个席位开始运行后独立计时。任一工具获准执行后暂停该任务的倒计时，等所有已接收的工具调用完成后恢复。时间归零后按工具配置限制新的调用。Snake01 默认仍允许查询时间、提交符合评测要求的草稿及交卷。比赛页在参赛选手列表中显示服务端读数和是否暂停。 [agent_countdown.ts](../../../server/lilanode/server/scripts/agent_tools/mastra/agent_countdown.ts) · [snake01.match.html](../../../server/resources/html/snake01.match.html)
+每个席位开始运行后独立计时。任一工具获准执行后暂停该任务的倒计时，等所有已接收的工具调用完成后恢复。时间归零后按工具配置限制新的调用。Snake01 默认仍允许查询时间、提交符合评测要求的草稿及交卷。比赛页在参赛选手列表中显示服务端读数和是否暂停。 [agent_countdown.ts](../../../server/lilanode/server/scripts/agent_tools/mastra/agent_countdown.ts) · [赛事页 → 贪吃蛇 → 单场赛](../../../server/resources/html/agent_arena.html)
 
 ## 工具、工作区与评测
 

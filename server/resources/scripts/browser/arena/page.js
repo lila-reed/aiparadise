@@ -18,14 +18,6 @@ let display = 'scores', stage = null, player = 0, cursor = null;
 let revision = 0, listing = 0;
 let attempts = 0;
 
-document.body.dataset.game = game;
-document.title = title + ' · 分阶段编程赛';
-el('arena-title').textContent = document.title;
-if (!tank && !archive) el('engine-theme').href = '../css/snake01.css';
-el('classic').href = tank ? 'tank_match.html' : 'snake01.match.html';
-el('local').href = game + '.html';
-document.querySelector('a[data-game="' + game + '"]').setAttribute('aria-current', 'page');
-
 function reportUrl(id) {
   if (archive) return;
   const url = new URL(location.href);
@@ -371,6 +363,7 @@ el('portable').onclick = async () => {
 };
 el('login').onclick = () => openAuthDialog();
 if (archive) {
+  document.body.dataset.game = game;
   document.body.classList.add('offline');
   el('layout').hidden = false;
   el('arena-title').textContent = title + ' · 离线复盘';

@@ -3,7 +3,7 @@
 ## 平台与账号
 
 - [架构、插件清单和新增模块示例](platform/architecture.md)
-- [首页入口开放设置](platform/architecture.md#首页入口开放设置)
+- [首页分区、管理页面与入口开放设置](platform/architecture.md#首页分区、管理页面与入口开放设置)
 - [HTTP 接口与身份验证](platform/server-http-request.md)
 - [登录与房间重连测试计划](platform/login_room_reconnect_test_plan.md) · [测试报告](platform/login_room_reconnect_test_report.md)
 
@@ -13,7 +13,7 @@
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
 - [Agent 运行时计划](ai/agent_runtime_plan.md) · [Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
 - [编程实验台与比赛](ai/agent-draft/README.md) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)
-- [贪吃蛇与坦克多阶段赛、组队抽签、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent-draft/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
+- [贪吃蛇与坦克单场及多阶段赛、组队抽签、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent-draft/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
 
 ## 游戏
 

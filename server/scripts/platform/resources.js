@@ -56,7 +56,7 @@ async function loadPortal(realResourceRoot, host, getOverride = () => null) {
   for (const group of groups) {
     const entries = [];
     const settings = [];
-    for (const entry of group.entries) {
+    for (const { relatedPages = [], ...entry } of group.entries) {
       const external = entry.external === RA2_PORTAL.key;
       if ((!external && !/^\/html\/[\w.-]+\.html$/.test(entry.path)) ||
         typeof entry.allowUser !== 'boolean' || typeof entry.allowAdmin !== 'boolean') {
@@ -69,15 +69,18 @@ async function loadPortal(realResourceRoot, host, getOverride = () => null) {
         get allowUser() { return getOverride(key) ?? entry.allowUser; },
       };
       if (!external) {
-        const file = await fs.promises.realpath(path.join(realResourceRoot, entry.path));
-        if (!isWithinRoot(file, realResourceRoot) || pages.has(file)) {
-          throw new Error(`首页入口路径越界或重复：${entry.path}`);
-        }
         const disabled = entry.plugin !== undefined && !host.isEnabled(entry.plugin);
+        const file = await fs.promises.realpath(path.join(realResourceRoot, entry.path));
         const resource = path.relative(realResourceRoot, file).split(path.sep).join('/').toLowerCase();
         const adminOnly = entry.path === managerPagePath || host.resource(resource)?.adminOnly;
         const page = adminOnly ? { ...entry, allowUser: false } : current;
-        pages.set(file, { disabled, entry: page });
+        // 同一入口附带的单场模板和旧书签共享开关，不生成额外的首页卡片。
+        for (const route of [entry.path, ...relatedPages]) {
+          if (!/^\/html\/[\w.-]+\.html$/.test(route)) throw new Error(`关联页面路径无效：${route}`);
+          const target = route === entry.path ? file : await fs.promises.realpath(path.join(realResourceRoot, route));
+          if (!isWithinRoot(target, realResourceRoot) || pages.has(target)) throw new Error(`首页入口路径越界或重复：${route}`);
+          pages.set(target, { disabled, entry: page });
+        }
         if (disabled) continue;
         if (adminOnly) {
           entries.push(page);

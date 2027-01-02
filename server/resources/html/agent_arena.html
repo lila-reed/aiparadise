@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>分阶段编程赛 · AI Paradise</title>
+  <title>AI 编程赛 · AI Paradise</title>
   <link rel="icon" href="/favicon.ico?v=1">
   <link rel="stylesheet" href="../css/site_topbar.css">
   <link id="engine-theme" rel="stylesheet" href="../css/tank.css">
   <link rel="stylesheet" href="../css/agent_arena.css">
-  <script type="module" src="../scripts/browser/arena/page.js"></script>
+  <script type="module" src="../scripts/browser/arena/entry.js"></script>
 </head>
 <body class="arena">
   <header id="user-bar-host" class="site-topbar" data-page-name="AI 编程赛"></header>
@@ -19,14 +19,18 @@
         <svg class="arena-mark" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5">
           <path d="M12 6h16v10a8 8 0 0 1-16 0zM12 9H5v3c0 5 3 8 8 8m15-11h7v3c0 5-3 8-8 8M20 24v7m-9 3h18m-14-4h10"/>
         </svg>
-        <h1 id="arena-title">分阶段编程赛</h1>
+        <h1 id="arena-title">AI 编程赛</h1>
       </div>
       <nav class="game-switch" aria-label="比赛项目">
         <a href="?game=snake01" data-game="snake01">贪吃蛇</a>
         <a href="?game=tank" data-game="tank">坦克大战</a>
       </nav>
+      <nav class="game-switch" aria-label="赛事类型">
+        <a id="staged">多阶段赛</a>
+        <a id="single">单场赛</a>
+      </nav>
       <nav class="arena-links" aria-label="其他玩法">
-        <a id="classic">单场编程赛</a>
+        <a href="agent_lab.html">实验室</a>
         <a id="local">本地对战 ↗</a>
       </nav>
     </header>

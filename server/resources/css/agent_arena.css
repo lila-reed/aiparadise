@@ -252,3 +252,18 @@ body.arena[data-game="tank"] {
   .phase-editor :is(.rule-grid,.pair-grid) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .phase-editor .swiss-row .rule-grid { grid-template-columns: 1fr; }
 }
+
+/* 同一赛事导航下，单场沿用对应游戏的棋盘和配色。 */
+.arena-shell.single-bar { max-width: 1260px; padding-bottom: 0; }
+body.arena.single[data-game="tank"] .single-bar { max-width: 1240px; width: min(1240px, 100% - 7vw); }
+body.arena.single[data-game="snake01"] {
+  color-scheme: light; background: #fff8fb; color: #493641;
+  --accent: #ae426e; --dim: #775565; --tint: #fff; --border: #efd8e1;
+}
+.single[data-game="snake01"] .game-switch { background: #f6e4ed; }
+.single[data-game="snake01"] .game-switch a[aria-current] { color: var(--accent); }
+.single[data-game="snake01"] .arena-links a:hover { color: var(--accent); }
+@media(max-width: 480px) {
+  .arena-head .game-switch { flex: 1 0 auto; justify-content: space-evenly; gap: 2px; }
+  .arena-head .game-switch a { padding-inline: 6px; font-size: 13px; }
+}

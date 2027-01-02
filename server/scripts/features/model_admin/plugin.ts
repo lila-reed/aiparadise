@@ -13,6 +13,9 @@ export function gameSpeech() {
 export const MODEL_ADMIN_PLUGIN: Plugin = {
   id: ADMIN_PLUGIN.models,
   needs: 'models',
+  resource(path) {
+    return path === 'html/ai_settings.html' ? { adminOnly: true } : undefined;
+  },
   http: {
     root: MODEL_ADMIN.root,
     create({ models }) {

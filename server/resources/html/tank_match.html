@@ -1,27 +1,14 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-game="tank">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>坦克 Bot 编程赛 · AI Paradise</title>
-  <link rel="icon" href="/favicon.ico?v=1">
-  <link rel="stylesheet" href="../css/site_topbar.css">
-  <link rel="stylesheet" href="../css/tank.css">
-  <link rel="stylesheet" href="../css/tank_match.css">
-  <script type="module" src="../scripts/browser/games/tank/tank_match_page.js"></script>
+  <title>单场赛 · AI Paradise</title>
+  <script type="module" src="../scripts/browser/arena/single_link.js"></script>
 </head>
 <body>
-  <header class="site-topbar" id="user-bar-host" data-page-name="坦克 Bot 编程赛"></header>
-  <main class="tank-shell competition">
-    <div class="mast">
-      <h1><span class="emblem" aria-hidden="true"></span>坦克 Bot 编程赛</h1>
-      <nav aria-label="相关入口">
-        <a class="subtle" href="agent_arena.html?game=tank"><span data-icon="trophy"></span>多阶段比赛 · 训练与复盘</a>
-        <a class="subtle" href="agent_lab.html"><span data-icon="code"></span>实验台</a>
-        <a class="subtle" href="tank.html" data-plugin="tank" hidden><span data-icon="tank"></span>本地对战</a>
-      </nav>
-    </div>
+  <a href="agent_arena.html?game=tank&amp;mode=single">进入单场赛</a>
+  <template id="single-match">
+    <main class="tank-shell competition">
     <p id="notice" role="alert" class="notice" hidden></p>
     <div class="match-layout">
       <div class="match-main">
@@ -119,5 +106,6 @@
     </div>
     <pre id="work-content" tabindex="0"></pre>
   </dialog>
+  </template>
 </body>
 </html>

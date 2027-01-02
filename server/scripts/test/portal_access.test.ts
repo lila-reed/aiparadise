@@ -9,7 +9,7 @@ import { startTestServer } from './fixtures/http_server.js';
 const ADMIN = { username: 'portal-admin', password: 'portal-admin-password' };
 const USER = { username: 'portal-user', password: 'portal-user-password' };
 const ENDPOINT = '/api/manager/portal';
-const DISABLED = ['poker', 'agent_lab', 'ai_user', 'model_admin'];
+const DISABLED = ['poker', 'ai_user'];
 
 /** 发送 JSON 并在需要时附加会话。 */
 function send(base: string, path: string, method: string, body?: unknown, cookie?: string) {
@@ -41,11 +41,11 @@ async function entries(base: string, cookie: string) {
 }
 
 /** 核对首页权限与真实页面访问权限。 */
-async function checkPage(base: string, path: string, allowed: boolean, user: string, admin: string) {
+async function checkPage(base: string, path: string, allowed: boolean, user: string, admin: string, portalPath = path) {
   const response = await fetch(base + '/config/portal.json');
   assert.equal(response.status, 200);
   const body = await response.json() as { groups: { entries: { path: string; allowUser: boolean; allowAdmin: boolean }[] }[] };
-  const entry = body.groups.flatMap(group => group.entries).find(item => item.path === path);
+  const entry = body.groups.flatMap(group => group.entries).find(item => item.path === portalPath);
   assert.ok(entry);
   assert.equal(entry.allowUser, allowed);
   assert.equal(entry.allowAdmin, true);
@@ -90,11 +90,20 @@ test('门户权限支持管理员部分更新、持久化和恢复默认', async
     assert.equal(byKey(initial, '/html/llm_chat.html').defaultAllowUser, false);
     assert.equal(byKey(initial, 'ra2remake').defaultAllowUser, true);
     assert.equal(byKey(initial, '/html/tank.html').override, null);
-    assert.ok(!initial.some(item => ['/html/manager.html', '/html/poker.html'].includes(item.key)));
+    assert.ok(!initial.some(item => ['/html/manager.html', '/html/ai_settings.html', '/html/snake01.match.html', '/html/tank_match.html', '/html/poker.html'].includes(item.key)));
     await checkPage(base, '/html/tank.html', true, user, admin);
     await checkPage(base, '/html/llm_chat.html', false, user, admin);
 
     const patch = (overrides: Record<string, unknown>) => send(base, ENDPOINT, 'PATCH', { overrides }, admin);
+    assert.equal((await fetch(base + '/html/ai_settings.html', { headers: { Cookie: admin } })).status, 200);
+    assert.equal((await fetch(base + '/html/%61i_settings.html', { headers: { Cookie: user } })).status, 403);
+    const arena = '/html/agent_arena.html';
+    for (const allow of [false, null]) {
+      assert.equal((await patch({ [arena]: allow })).status, 200);
+      for (const path of [arena, '/html/snake01.match.html', '/html/tank_match.html']) {
+        await checkPage(base, path, allow === null, user, admin, arena);
+      }
+    }
     const saved = await patch({ '/html/tank.html': false, '/html/llm_chat.html': true, ra2remake: false });
     assert.equal(saved.status, 200);
     const savedBody = await saved.json() as { groups: PortalGroup[] };
@@ -109,7 +118,7 @@ test('门户权限支持管理员部分更新、持久化和恢复默认', async
     assert.equal(links.find((item: { path: string }) => item.path === url)?.allowUser, false);
     assert.equal((await fetch(base + '/html/%74ank.html')).status, 403);
 
-    for (const key of ['/html/manager.html', '/html/poker.html', '/html/missing.html']) {
+    for (const key of ['/html/manager.html', '/html/ai_settings.html', '/html/snake01.match.html', '/html/tank_match.html', '/html/poker.html', '/html/missing.html']) {
       assert.equal((await patch({ '/html/tank.html': true, [key]: true })).status, 400, key);
       assert.equal(byKey(await entries(base, admin), '/html/tank.html').override, false, 'invalid batch is atomic');
     }
