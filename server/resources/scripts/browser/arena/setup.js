@@ -1,3 +1,4 @@
+import { threeStages } from '../shared/competition_preset.js';
 import { playerLabel } from '../shared/player_card.js';
 import { competitionPreferences } from '../shared/competition_preferences.js';
 import { localExecution } from '../shared/competition_execution.js';
@@ -18,7 +19,7 @@ const stageName = index => '第 ' + (index + 1) + ' 阶段';
 
 const opening = { minutes: LIMITS.minutes, training: 7, matchesPerTest: 2, opponents: true, knowledge: 128, reviews: 128 };
 const coding = {
-  limits: { games: 256, minutes: LIMITS.maxMinutes, training: 32, reads: 128, batch: 4 },
+  limits: { games: 256, minutes: LIMITS.maxMinutes, training: LIMITS.maxTraining, reads: 128, batch: 4 },
   opening, intermission: { ...opening, every: 3, minutes: 15 }, bot: '系统 Bot',
 };
 
@@ -40,7 +41,16 @@ function preset() {
   const first = editable(arenaStage(count, tank ? Object.keys(maps) : ['board'], rules()));
   first.rotateMaps = false;
   if (count > capacity && value === 'ranking') first.sampleTeams = capacity;
-  if (value === 'ranking') {
+  if (value === 'three') {
+    stages = threeStages().map(({ opening, ...stage }) => editable({
+      ...structuredClone(first), ...stage, ...opening, rotateMaps: true, timeoutRule: 'destroyed',
+    }));
+    if (capacity < 8) {
+      stages[0].sampleTeams = Math.floor(capacity / 2);
+      stages[0].placementPoints = [5, 3, 1];
+    }
+    el('scoring').value = 'last';
+  } else if (value === 'ranking') {
     stages = [{ ...first, name: '预赛' }, { ...structuredClone(first), name: '复赛' }];
     el('scoring').value = 'sum';
   } else {
@@ -75,10 +85,19 @@ function orderButtons(list, index, render, description) {
 function roster() {
   const eligible = options.aiUsers.filter(user => !seats.some(s => s.aiUserId === user.id));
   el('eligible').replaceChildren(...eligible.map(user => new Option(user.name, user.id)));
-  el('add-player').disabled = el('eligible').disabled = !eligible.length || seats.length >= LIMITS.maxPlayers;
+  el('add-player').disabled = el('eligible').disabled = !eligible.length || seats.length >= LIMITS.maxPlayers && seats.every(s => s.aiUserId);
   el('roster-count').textContent = seats.length + ' / ' + LIMITS.maxPlayers;
   el('roster').replaceChildren(...seats.map((seat, i) => {
     const info = options.aiUsers.find(u => u.id === seat.aiUserId);
+    if (!seat.aiUserId) {
+      const choice = select({ '': '选择选手', ...Object.fromEntries(eligible.map(user => [user.id, user.name])) }, '', value => {
+        const user = eligible.find(u => u.id === Number(value));
+        if (user) Object.assign(seat, { aiUserId: user.id, runtime: user.runtime });
+        roster();
+      }, '第 ' + (i + 1) + ' 席选手');
+      return block('roster-row', node('span', 'number', i + 1), node('span', 'dim', '空席'), choice,
+        orderButtons(seats, i, roster, '空席'));
+    }
     const choices = Object.fromEntries(Object.entries(info?.models ?? {}).map(([name, model]) => [name, (name === 'codex' ? 'Codex' : 'Mastra') + ' · ' + model]));
     const picker = select(choices, seat.runtime, value => { seat.runtime = value; estimate(); }, (info?.name ?? '') + ' 运行时');
     return block('roster-row', node('span', 'number', i + 1), playerLabel(info && { ...info, get runtime() { return seat.runtime; } }, game, info?.name || '账号已移除'), picker,
@@ -247,6 +266,10 @@ function stageEditor(stage, index, players, inherited) {
   const names = seats.map(seat => options.aiUsers.find(u => u.id === seat.aiUserId)?.name);
   const card = block('arena-box phase-editor', heading, fields);
   if (!swiss && index === stages.length - 1) card.append(node('p', 'hint', unitSize === 1 ? '最终决出 1 名冠军。' : '最终决出 1 支冠军队。'));
+  if (knockout && !stage.melee) {
+    stage.fixedBracket = true;
+    card.append(node('p', 'hint', (stage.system === 'double' ? '胜者组' : '单败赛') + '只在首轮抽签，后续对阵按签表确定。'));
+  } else delete stage.fixedBracket;
   if (knockout || stage.system === 'swiss') card.append(seriesEditor(stage, stage.system, index, drawStages, estimate));
   else for (const key of ['swissBestOf', 'swissSeed', 'bestOf']) delete stage[key];
   if (stage.system === 'single') card.append(node('p', 'hint', '单败参赛和晋级签位数都须为 2 的整数次方。'));
@@ -282,7 +305,8 @@ export const execution = localExecution(estimate);
 function estimate() {
   let error = execution.issue || arenaError(stages, seats.length, capacity, el('scoring').value);
   const missing = seats.some(s => !options.aiUsers.find(u => u.id === s.aiUserId)?.models[s.runtime]);
-  if (missing) error = '有选手的模型已停用，请更换运行时或移除该选手。';
+  if (seats.some(s => !s.aiUserId)) error = '请为每个空席选择参赛选手，或移除多余的席位。';
+  else if (missing) error = '有选手的模型已停用，请更换运行时或移除该选手。';
   let players = seats.length, minutes = 0, sessions = 0;
   for (const s of stages) {
     if (!tank) for (const map of s.maps) error ||= findSnakeRuleError(snakeBoardRules(s.rules, map), stageCapacity(s, players))?.message;
@@ -304,10 +328,10 @@ function estimate() {
 }
 
 function defaults() {
-  el('name').value = title + ' · 双阶段混战';
-  el('preset').value = 'ranking';
+  el('name').value = title + ' · 三阶段赛';
+  el('preset').value = 'three';
   el('seed').value = '';
-  seats = options.aiUsers.slice(0, 4).map(u => ({ aiUserId: u.id, runtime: u.runtime }));
+  seats = Array.from({ length: 8 }, () => ({}));
   preset();
 }
 
@@ -323,7 +347,7 @@ export function prepareSetup(data, onStarted, match) {
   el('config').replaceChildren(...data.configurations.map(c => new Option(c.name + ' · ' + c.maxTurns + (tank ? ' 帧' : ' 回合'), c.id)));
   if (match) return fillSetup(match);
   if (!preferences.restore(fillSetup)) {
-    execution.reset();
+    execution.reset({ trainingConcurrency: 4 });
     defaults();
     roster();
   }
@@ -344,7 +368,9 @@ function fillSetup(match) {
 el('add-player').onclick = () => {
   const user = options.aiUsers.find(u => u.id === Number(el('eligible').value));
   if (!user || seats.some(s => s.aiUserId === user.id)) return;
-  seats.push({ aiUserId: user.id, runtime: user.runtime });
+  const slot = seats.find(s => !s.aiUserId);
+  if (slot) Object.assign(slot, { aiUserId: user.id, runtime: user.runtime });
+  else seats.push({ aiUserId: user.id, runtime: user.runtime });
   roster();
 };
 el('preset').onchange = () => { el('name').value = title + ' · ' + el('preset').selectedOptions[0].text; preset(); };

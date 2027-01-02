@@ -103,6 +103,17 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   assert.equal(result.runs.length, 8);
   assert.equal(result.games.length, 2);
   assert.equal(result.tables.length, 2);
+  await api(path + '/metrics', undefined, 404, outsider);
+  const metrics = await api(path + '/metrics');
+  assert.equal(metrics.tables.length, 2);
+  assert.equal(metrics.overall.length, 4);
+  assert.equal(metrics.programs.length, 8);
+  assert.ok(metrics.programs.every((p: any) => p.lines && p.startedAt && p.submittedAt));
+  assert.ok(metrics.overall.every((p: any) => p.tools.test_bot && p.training > 0 && p.timing.count > 0 && p.official === 2));
+  assert.equal(metrics.overall.reduce((sum: number, row: any) => sum + row.training, 0),
+    result.runs.reduce((sum: number, run: any) => sum + run.tests.length, 0));
+  assert.doesNotMatch(JSON.stringify(metrics), /histogram|source_hash|class EditedBot/);
+  await api(path + '/restart-opening', {}, 409);
   const profilePath = '/profiles/' + seats[0].aiUserId + '/snake01';
   await api(profilePath, undefined, 401, 'guest');
   const profile = await api(profilePath);
@@ -211,6 +222,7 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   const payload = JSON.parse(html.match(/<script id="arena-copy" type="application\/json">([^<]+)<\/script>/)![1]);
   assert.equal(payload.report.name, entry.name);
   assert.equal(payload.report.ownerKey, undefined);
+  assert.deepEqual(payload.metrics, metrics);
   assert.equal(Object.keys(payload.replays).length, 20);
   const unpack = (value: string) => gunzipSync(Buffer.from(value, 'base64')).toString();
   assert.equal(JSON.parse(unpack(payload.replays[exhibition.replayId])).players.length, 3);
@@ -223,6 +235,14 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   const paused = await api(root + '/' + stopped);
   assert.equal(paused.status, 'paused');
   assert.ok(paused.runs.every((r: any) => !['coding', 'queued'].includes(r.status)));
+  await api(root + '/' + stopped + '/restart-opening', {}, 404, outsider);
+  const next = await api(root + '/' + stopped + '/restart-opening', {}, 202);
+  assert.notEqual(next.id, stopped);
+  await api(root + '/' + next.id + '/stop', {});
+  const restarted = await api(root + '/' + next.id);
+  assert.equal(restarted.seed, paused.seed);
+  assert.equal(restarted.games.length, 0);
+  assert.ok(restarted.runs.every((r: any) => !paused.runs.some((old: any) => r.id === old.id)));
   const afterStop = fixture.calls.length;
   await delay(100);
   assert.equal(fixture.calls.length, afterStop);

@@ -19,7 +19,7 @@ const SEAT = z.strictObject({ aiUserId: z.int().positive(), runtime: z.enum(AGEN
 const MAP = z.string().min(1).max(30);
 const CODING = z.strictObject({
   minutes: z.int().min(ARENA_LIMITS.minMinutes).max(ARENA_LIMITS.maxMinutes).default(ARENA_LIMITS.minutes),
-  training: z.int().min(0).max(32).optional(), matchesPerTest: z.int().min(1).max(4).optional(),
+  training: z.int().min(0).max(ARENA_LIMITS.maxTraining).optional(), matchesPerTest: z.int().min(1).max(4).optional(),
   opponents: z.boolean().optional(), knowledge: z.int().min(0).max(128).optional(), reviews: z.int().min(0).max(128).optional(),
 });
 const STAGE = CODING.extend({
@@ -44,6 +44,7 @@ export const ARENA_ENTRY = z.strictObject({
     let fixed = false;
     for (const stage of stages) {
       stage.roundRules = stage.drawRules = true;
+      if (!stage.melee && ['single', 'double'].includes(stage.system)) stage.fixedBracket = true;
       if (stage.teamSize > 1) stage.partnerMode ??= fixed || stages.length === 1 ? 'fixed' : 'preset';
       fixed ||= stage.partnerMode === 'fixed';
     }
@@ -173,6 +174,7 @@ export interface ArenaRecord {
   stage: number;
   autoPlay?: boolean;
   playback?: 'simulate' | 'live';
+  nextPlayback?: 'simulate' | 'live' | 'pause';
   trainingConcurrency?: number;
   status: 'ready' | 'coding' | 'playing' | 'paused' | 'finished';
   error?: string;

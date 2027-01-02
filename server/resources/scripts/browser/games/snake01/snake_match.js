@@ -1,3 +1,4 @@
+import { competitionMetrics } from '../../shared/competition_metrics.js';
 import { avatarStack, bindPlayerCard } from '../../shared/player_card.js';
 import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { localExecution } from '../../shared/competition_execution.js';
@@ -75,6 +76,16 @@ let launching = false;
 let simulating = false;
 let simulation, progress, settings;
 const execution = localExecution(renderControls);
+const dashboard = competitionMetrics('snake01', async (path, body) => (await request(MATCH_API + path, body)).json(),
+  openMatch, text => { view.error.textContent = text; }, async g => {
+    if (g.kind === 'official') return playSimulation();
+    const id = matchId;
+    try {
+      const reply = await request(MATCH_API + '/' + id + '/players/' + g.runId + '/tests/' + g.replayId);
+      const json = await reply.text();
+      if (id === matchId) await replay.loadReplay(json);
+    } catch (error) { view.error.textContent = error.message; }
+  });
 const viewer = localSpectator(false);
 let historyEntries = [];
 let historyHasMore = false;
@@ -543,6 +554,9 @@ async function refreshMatch() {
     progress = data.progress;
     viewer.update(progress?.running && progress.playback === 'live' ? path + '/view' : null);
     cancellation = data.cancellation;
+    const restart = data.cancellation && !data.simulation && !data.progress?.running && data.status !== 'running';
+    dashboard({ id, players: roster, simulation: data.simulation?.id, finished: Boolean(data.simulation?.summary), restart,
+      resume: restart && !roster.some(p => p.status !== 'completed' && p.countdown?.remainingMs === 0) });
     const historyEntry = historyEntries.find((entry) => entry.id === id);
     if (historyEntry && historyEntry.status !== data.status) {
       historyEntry.status = data.status;
@@ -606,6 +620,7 @@ function setMatchId(id) {
 
 /** 释放上一场比赛的显示状态，保留当前的规则草稿。 */
 function resetMatchView() {
+  dashboard(null);
   viewer.update();
   progress = undefined;
   clearTimeout(polling);

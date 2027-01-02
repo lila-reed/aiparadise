@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { runSimulationWorker, type MatchPlayerIdentity, type MatchResult, type BenchmarkResult, type CompetitionBot } from './simulation_worker.js';
+import { runSimulationWorker, saveBenchmarkGame, type MatchPlayerIdentity, type MatchResult, type BenchmarkResult, type BenchmarkMatch, type CompetitionBot } from './simulation_worker.js';
+import type { AgentWorkspace } from './agent_workspace.js';
 import toolFeedback from '../../../lilanode/server/config/agents/tool_feedback.json' with { type: 'json' };
 import { MATCH_MODE, MATCH_OPERATION, PRIMARY_MATCH_SEAT, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import { z } from 'zod';
@@ -33,9 +34,15 @@ async function readSnakeSpec() {
 }
 
 /** 用固定种子运行候选评测。 */
-function benchmarkSnake(source: string, interfaceSource: string, settings: SnakeSimulation, matchesPerTest: number,
-  signal: AbortSignal): Promise<BenchmarkResult> {
-  return execute({ operation: MATCH_OPERATION.benchmark, source, interfaceSource, settings, matchesPerTest }, settings, signal);
+async function benchmarkSnake(source: string, interfaceSource: string, settings: SnakeSimulation, matchesPerTest: number,
+  signal: AbortSignal, workspace?: AgentWorkspace, onGame?: (item: object) => Promise<void>): Promise<BenchmarkResult & { matches: BenchmarkMatch[] }> {
+  const matches: BenchmarkMatch[] = [];
+  const value = await runSimulationWorker<BenchmarkResult>(WORKER_URL, {
+    operation: MATCH_OPERATION.benchmark, source, interfaceSource, settings, matchesPerTest, feedback: SNAKE_FEEDBACK,
+  }, { ...settings, onBenchmark: async game => {
+    matches.push(await saveBenchmarkGame(game, workspace, onGame));
+  } }, signal);
+  return { ...value, matches };
 }
 
 /** 运行一次页面发起的模拟对局并导出引擎录像。 */
@@ -95,8 +102,9 @@ export function createSnakeRuntime(input: unknown) {
       const benchmarkRules = JSON.stringify({ width, height, maximumHealth, beanHealthRestore, healthCostPerTurn, maxTurns });
       return { ...spec, rules: `${spec.rules}${LLM_CONSTANTS.text.separator}${toolFeedback.snake.benchmarkRulesHeading}\n${benchmarkRules}` };
     },
-    benchmark: (source: string, api: string, matchesPerTest: number, signal: AbortSignal) =>
-      benchmarkSnake(source, api, settings, matchesPerTest, signal),
+    benchmark: (source: string, api: string, matchesPerTest: number, signal: AbortSignal, workspace?: AgentWorkspace,
+      onGame?: (item: object) => Promise<void>) =>
+      benchmarkSnake(source, api, settings, matchesPerTest, signal, workspace, onGame),
     simulate: (source: string, api: string, mode: string, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) =>
       simulateSnake(source, api, settings, MODE_SCHEMA.parse(mode), seed, signal, candidate),
     simulateMatch: (bots: CompetitionBot[], api: string, rules: unknown, turns: number, seed: number, signal: AbortSignal, progress?: LocalProgress) =>

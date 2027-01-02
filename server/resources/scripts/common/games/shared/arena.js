@@ -4,7 +4,7 @@ import { stagedError, stagedStandings } from './tournament_stages.js';
 
 /** 两种离线比赛使用相同的入口、预算范围和赛制。单局席位上限由游戏传入。 */
 export const ARENA_ROUTE = 'arenas';
-export const ARENA_LIMITS = Object.freeze({ minMinutes: 1, maxMinutes: 120, minutes: 20, maxStages: 12, maxPlayers: MAX_TOURNAMENT_PLAYERS });
+export const ARENA_LIMITS = Object.freeze({ maxTraining: 256, minMinutes: 1, maxMinutes: 120, minutes: 20, maxStages: 12, maxPlayers: MAX_TOURNAMENT_PLAYERS });
 
 /** 每阶段独立编程，默认一圈轮遍所有出生位。 */
 export function arenaStage(count, maps, rules = {}) {

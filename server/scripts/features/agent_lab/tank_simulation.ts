@@ -4,7 +4,9 @@ import { TANK_ARENAS, TANK_GAME, TANK_REPLAY_VERSION, TANK_TEST_MODES } from '..
 import { TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
 import { TANK_FORMATS, tankFixtures, tankStandings } from '../../../resources/scripts/common/games/tank/tank_tournament.js';
 import { tankCompetitionPrompt, TANK_MODE_SCHEMA, TANK_REMATCH_SCHEMA, TANK_RULE_SCHEMA, TANK_SIMULATION_SCHEMA, type TankRules } from './tank_configuration.js';
-import { runSimulationWorker, type CompetitionBot, type MatchPlayerIdentity } from './simulation_worker.js';
+import { runSimulationWorker, saveBenchmarkGame, type BenchmarkMatch, type CompetitionBot, type MatchPlayerIdentity } from './simulation_worker.js';
+import type { AgentWorkspace } from './agent_workspace.js';
+import type { DecisionTime } from './decision_time.mjs';
 import { playTankArena, readTankArenaReplay } from './tank_arena.js';
 import type { ArenaFixture, ArenaResult, ArenaSeat } from './arena_types.js';
 import { localLiveLimits, type LocalProgress } from './local_live.js';
@@ -28,6 +30,7 @@ interface TankResult {
     kills: number[];
     survivors: boolean[];
     botFailures: Record<string, string>;
+    decisions?: (DecisionTime | null)[];
   };
   replay: {
     commands: [number, number, number?, number?, boolean?, boolean?][];
@@ -54,8 +57,10 @@ function practice(settings: TankSimulation, source: string, mode: keyof typeof T
 }
 
 /** 资格测试考察可执行性、驾驶和开火，胜负只作调试反馈，不让弱选手阻塞整场报名。 */
-async function benchmark(settings: TankSimulation, source: string, count: number, signal: AbortSignal) {
+async function benchmark(settings: TankSimulation, source: string, count: number, signal: AbortSignal,
+  workspace?: AgentWorkspace, onGame?: (item: object) => Promise<void>) {
   const results = [];
+  const matches: BenchmarkMatch[] = [];
   let drove = false;
   let fired = false;
   for (let index = 0; index < count; index++) {
@@ -63,8 +68,10 @@ async function benchmark(settings: TankSimulation, source: string, count: number
     const arena = BENCHMARK_ARENAS[index % BENCHMARK_ARENAS.length];
     const seed = settings.benchmarkSeeds[index % settings.benchmarkSeeds.length];
     const { summary, replay } = await practice(settings, source, mode, arena, seed, signal, { nickname: '参测 Bot' });
+    const result = summary.winnerTeam === null ? '平' : summary.winnerTeam === 0 ? '胜' : '负';
+    matches.push(await saveBenchmarkGame({ summary, replay, result, candidateSeat: 0 }, workspace, onGame));
     if (Object.hasOwn(summary.botFailures, CANDIDATE)) {
-      return { passed: false, report: JSON.stringify({ mode, seed, arena, failure: summary.botFailures[CANDIDATE] }) };
+      return { passed: false, report: JSON.stringify({ mode, seed, arena, failure: summary.botFailures[CANDIDATE] }), matches };
     }
     for (const [, id, turn, throttle, fire] of replay.commands) {
       if (id !== 0) continue;
@@ -72,11 +79,11 @@ async function benchmark(settings: TankSimulation, source: string, count: number
       fired ||= Boolean(fire);
     }
     results.push({ mode, seed, arena, tick: summary.tick, kills: summary.kills[0], survived: summary.survivors[0],
-      result: summary.winnerTeam === null ? '平' : summary.winnerTeam === 0 ? '胜' : '负' });
+      result });
   }
   const advice = !fired ? '没有发出开火指令。请检查瞄准阈值、射线判断与 fire 条件，修改源码后重新测试，当前版本无法提交。'
     : !drove ? '没有驾驶指令。请加入转向或行进操作，修改源码后重新测试，当前版本无法提交。' : undefined;
-  return { passed: drove && fired, report: JSON.stringify({ drove, fired, advice, results }) };
+  return { passed: drove && fired, report: JSON.stringify({ drove, fired, advice, results }), matches };
 }
 
 /** 用同一批提交依次执行完整赛程。每次开局都丢弃上一场的程序实例。 */
@@ -119,7 +126,8 @@ export function createTankRuntime(input: unknown) {
       return { rules: rules + '\n本场物理参数 ' + JSON.stringify(TANK_RULES)
         + '\n单次决策上限 ' + settings.turnTimeoutMs + ' 毫秒。', botInterface, exampleBot };
     },
-    benchmark: (source: string, _api: string, count: number, signal: AbortSignal) => benchmark(settings, source, count, signal),
+    benchmark: (source: string, _api: string, count: number, signal: AbortSignal, workspace?: AgentWorkspace,
+      onGame?: (item: object) => Promise<void>) => benchmark(settings, source, count, signal, workspace, onGame),
     simulate: (source: string, _api: string, mode: string, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) =>
       practice(settings, source, TANK_MODE_SCHEMA.parse(mode), BENCHMARK_ARENAS[seed % BENCHMARK_ARENAS.length], seed, signal, candidate),
     simulateMatch: (bots: CompetitionBot[], _api: string, raw: unknown, ticks: number, seed: number, signal: AbortSignal, progress?: LocalProgress) =>

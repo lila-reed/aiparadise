@@ -3,7 +3,7 @@ export const RA2_TICKS_PER_MINUTE = 15 * 60;
 export const RA2_LIMITS = Object.freeze({
   maps: 512,
   ticks: 120 * RA2_TICKS_PER_MINUTE, minutes: 120, games: 256,
-  training: 32, reads: 128, batch: 4, title: 64, category: 32,
+  training: 64, reads: 128, batch: 4, title: 64, category: 32,
 });
 export const TIMEOUT_LABELS = Object.freeze({
   draw: '超时判平', remaining: '按剩余单位价值', destroyed: '按摧毁敌军价值',

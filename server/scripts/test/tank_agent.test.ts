@@ -150,7 +150,16 @@ test('坦克比赛与实验台按游戏、发起者隔离，双后端交卷后�
   await api(replayPath + '/summary', undefined, 404, outsider);
   await api(path + '/replays/' + match.players[0].runId + '/summary', undefined, 404);
   const identical = await api(path + '/replays', { rules: DUEL, seed: series.seed });
-  assert.deepEqual(identical.summary, series.summary);
+  const stable = (value: unknown) => JSON.parse(JSON.stringify(value, (k, v) => k === 'decisions' ? undefined : v));
+  assert.deepEqual(stable(identical.summary), stable(series.summary));
+  const metrics = await api(path + '/metrics?simulation=' + series.id);
+  assert.equal(metrics.overall.length, 2);
+  assert.ok(metrics.overall.every((p: any) => p.timing.count && p.official === 2 && p.training));
+  const trial = metrics.games.find((g: any) => g.kind === 'training');
+  assert.ok(trial.replayId && trial.timing.count > 0);
+  const trainingPath = path + '/players/' + trial.runId + '/tests/' + trial.replayId;
+  await api(trainingPath, undefined, 404, outsider);
+  assert.ok((await api(trainingPath)).formatVersion);
   assert.equal(identical.previousId, rematch.id);
   assert.deepEqual(await api(path + '/replays/' + identical.id), await api(replayPath));
   assert.equal(fixture.calls.length, calls, '切换赛制不额外请求模型');

@@ -1,4 +1,4 @@
-import { usesDraw, upperCount, drawSeed, seededPairs, shuffled } from './tournament_draw.js';
+import { usesDraw, upperCount, drawSeed, seededPairs, shuffled, bracketRoutes } from './tournament_draw.js';
 import { createRoundMapPicker } from './tournament_maps.js';
 import { createSeries, swissGroups, swissTarget, roundError, roundGameLimit, isKnockout,
   knockoutTarget, bracketStep, rankingGames, individualScore, hasRoundSettings } from './tournament_rounds.js';
@@ -193,7 +193,7 @@ function meleeTables(order, size, history, rows) {
 }
 
 /** 逐局重建签表。生成器只从已核对的前一局读取结果，未结束的整轮不重新配对。 */
-function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
+function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked, teams) {
   const ids = rows.map((_, i) => i);
   if (s.roundRules && s.system === 'ranking') {
     const history = new Map();
@@ -334,6 +334,8 @@ function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
   const target = s.roundRules ? knockoutTarget(s, ids.length) : 1;
   const cut = upperCount(s, ids.length);
   let upper = ranked.slice(0, cut), lower = ranked.slice(cut), round = 0;
+  const fixed = Boolean(s.fixedBracket && s.drawRules && !s.melee);
+  let routes;
   while (upper.length + lower.length > target && (upper.length > 1 || lower.length > 1)) {
     const { top, bottom } = bracketStep(s, upper.length, lower.length, target);
     round++;
@@ -343,8 +345,11 @@ function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
     let sheet;
     if (s.drawRules) {
       const lot = drawSeed(seed, round);
-      upper = bands ? seededPairs(bands, lot) : shuffled(upper, lot);
-      lower = shuffled(lower, drawSeed(lot, 1));
+      if (!fixed || round === 1) {
+        upper = bands ? seededPairs(bands, lot) : shuffled(upper, lot);
+        lower = shuffled(lower, drawSeed(lot, 1));
+      }
+      if (fixed && round === 1) routes = bracketRoutes(s, upper, lower);
       const tables = [], rests = [];
       for (const [group, matches, bracket] of [[upper, top, 'upper'], [lower, bottom, 'lower']]) {
         if (!matches) rests.push(...group);
@@ -352,7 +357,7 @@ function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
         else {
           const idle = group.length - matches * 2;
           if (idle) {
-            const restsFirst = group.slice().sort((a, b) => rows[a].byes - rows[b].byes).slice(0, idle);
+            const restsFirst = fixed ? group.slice(0, idle) : group.slice().sort((a, b) => rows[a].byes - rows[b].byes).slice(0, idle);
             group.splice(0, group.length, ...restsFirst, ...group.filter(id => !restsFirst.includes(id)));
           }
           rests.push(...group.slice(0, idle));
@@ -360,6 +365,8 @@ function* pairings(s, rows, seed, prepareRound = () => {}, drawTeams, ranked) {
         }
       }
       sheet = drawTeams(round, tables, rests, bands);
+      if (fixed && round === 1) sheet.routes = routes.map(route => ({ ...route,
+        slots: route.slots.map(slot => 'team' in slot ? { players: teams[slot.team].slice() } : slot) }));
     }
     const survivors = [], dropped = [], winners = [];
     for (const group of [upper, lower]) {
@@ -494,7 +501,7 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
           if (slots.length > 1) regroup(slots.slice(), round * 1000 + pool);
         }
       }
-    }, drawTeams, ranked);
+    }, drawTeams, ranked, teams);
     function advanceSchedule(order) {
       const byes = rows.map(row => row.byes);
       const next = schedule.next(order);
@@ -543,7 +550,9 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
         if (swiss) fixture.swissRecord = next.value.swissRecord;
       }
       if (s.drawRules) {
-        const draw = { seed: drawSeed(stageSeed, round), system: s.system };
+        const fixed = s.fixedBracket && bracket && !s.melee;
+        const draw = { seed: drawSeed(stageSeed, fixed ? 1 : round), system: s.system,
+          ...(fixed && { fixedBracket: true }) };
         if (next.value.sheet && (!gameInSeries || gameInSeries === 1)
           && (index === 0 || results[index - 1]?.stageIndex !== stageIndex || results[index - 1]?.round !== round)) {
           Object.assign(draw, next.value.sheet);

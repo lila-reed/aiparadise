@@ -1,3 +1,4 @@
+import { arenaMetrics } from './competition_metrics.js';
 import { randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -16,8 +17,8 @@ const assets = new Map<ArenaGame, Promise<Awaited<ReturnType<typeof buildViewer>
 async function buildViewer(game: ArenaGame) {
   const { build } = await import('esbuild');
   const text = (name: string) => readFile(new URL(name, ASSETS), 'utf8');
-  const [template, theme, layout, profiles, output] = await Promise.all([
-    text('html/agent_arena.html'), text('css/' + game + '.css'), text('css/agent_arena.css'), text('css/player_card.css'),
+  const [template, theme, layout, profiles, metricsCss, output] = await Promise.all([
+    text('html/agent_arena.html'), text('css/' + game + '.css'), text('css/agent_arena.css'), text('css/player_card.css'), text('css/competition_metrics.css'),
     build({
       entryPoints: [fileURLToPath(new URL('scripts/browser/arena/page.js', ASSETS))],
       bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2022', minify: true,
@@ -36,7 +37,7 @@ async function buildViewer(game: ArenaGame) {
     // 防止外部脚本、样式、图标随离线文件请求网络。
     template: template.replace(/<link\b[^>]*>|<script\b[^>]*>\s*<\/script>/gi, ''),
     script: output.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'),
-    css: theme + '\n' + layout + '\n' + profiles, images,
+    css: theme + '\n' + layout + '\n' + profiles + '\n' + metricsCss, images,
   };
 }
 
@@ -78,7 +79,8 @@ export async function arenaArchive(match: ArenaMatch, signal: AbortSignal): Prom
   signal.throwIfAborted();
   const nonce = randomBytes(18).toString('base64');
   const policy = "default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'";
-  const data = JSON.stringify({ report, replays, sources, images }).replaceAll('<', '\\u003c');
+  const metrics = await arenaMetrics(match);
+  const data = JSON.stringify({ report, replays, sources, images, metrics }, (key, value) => key === 'histogram' ? undefined : value).replaceAll('<', '\\u003c');
   // 用回调插入 JSON，避免昵称、提示摘要中的 $& 等字符被 String.replace 展开。
   return template.replace('<head>', () => '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">')
     .replace('</head>', () => '<style>' + css + '</style></head>')

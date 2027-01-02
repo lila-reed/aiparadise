@@ -63,6 +63,15 @@ export class Ra2CupMatch {
   }
 
   /** 不允许由浏览器提供归档内容、模型连接或程序版本。 */
+  static async restart(r: CupRecord, maxSourceBytes: number) {
+    const { owner, entrants, simulation, mods, timeoutRule, seed, trainingConcurrency, playback, autoPlay } = r;
+    const next = await Ra2CupMatch.create(owner, entrants, simulation, maxSourceBytes, mods, timeoutRule,
+      { trainingConcurrency, playback, autoPlay });
+    next.record.seed = seed;
+    await next.save();
+    return next;
+  }
+
   static async open(id: string, maxSourceBytes: number) {
     const root = await AgentWorkspace.open(DIRECTORY, id, maxSourceBytes);
     const record = await root.readMetadata<CupRecord>(MANIFEST);
@@ -85,7 +94,7 @@ export class Ra2CupMatch {
     const series = CUP_STAGES.slice(2, CUP_STAGES.indexOf(stage) + 1).map(round =>
       ({ stage: round, ...cupScore(round, games, seed) }));
     return {
-      id, stage, status, createdAt, finishedAt, mods: cup.mods, error: status === 'paused' ? error : undefined, seed, names: cupNames(cup), games, series,
+      id, stage, status, createdAt, startedAt: cup.startedAt, finishedAt, mods: cup.mods, error: status === 'paused' ? error : undefined, seed, names: cupNames(cup), games, series,
       trainingConcurrency: cup.trainingConcurrency, playback: cup.playback,
       maxTicks: cup.simulation.maxTicks, timeoutRule: cup.timeoutRule, standings: cupStandings(games, seed),
       active: [...this.active.values()].map(game => ({ ...game, broadcast: publicBroadcast(this.broadcasts.get(game.index)) })),
@@ -179,6 +188,7 @@ export class Ra2CupMatch {
           }
         }
         cup.autoPlay = true;
+        cup.startedAt ??= new Date().toISOString();
         cup.status = 'playing';
         await this.save();
         if (league) {
@@ -228,7 +238,7 @@ export class Ra2CupMatch {
       await this.save();
       return;
     }
-    if (prior?.timedOut) throw new Error('首次编程到期没有有效提交，无法开始正式比赛');
+    if (prior?.timedOut || prior?.remainingMs === 0) throw new Error('首次编程到期没有有效提交，无法开始正式比赛');
     if (prior && prior.status !== 'finished') prior.status = 'failed';
     const run = await this.programSeat(host, team, pair, prior, previousAttempt);
     const continuation = await this.incompleteAttempt(run);
@@ -251,7 +261,13 @@ export class Ra2CupMatch {
       run.remainingMs = previousAttempt.remainingMs;
       run.plan = prior.plan;
       cup.runs[cup.runs.indexOf(prior)] = run;
-    } else cup.runs.push(run);
+    } else {
+      if (prior && stage === 'L1') {
+        run.plan = prior.plan;
+        run.remainingMs = prior.remainingMs;
+      }
+      cup.runs.push(run);
+    }
     this.programs.set(run.id, program);
     try {
       await this.save();

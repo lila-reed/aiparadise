@@ -1,3 +1,4 @@
+import { decisionHistogram } from '../features/agent_lab/decision_time.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import configuration from '../../config/agents/tank.json' with { type: 'json' };
@@ -28,6 +29,12 @@ test('arena runs a mixed player and trusted baseline lineup and exports native p
   assert.deepEqual(result.replay.teams, [0, 1, 2]);
   assert.equal(result.summary.ranks.length, seats.length);
   assert.equal(result.summary.stats.length, seats.length);
+  assert.equal(result.summary.decisions?.length, seats.length);
+  for (const time of result.summary.decisions ?? []) {
+    assert.ok(time && time.count > 0 && time.totalUs >= 0 && time.maxUs >= time.medianUs);
+    assert.equal(decisionHistogram(time).reduce((count: number, [, n]: [number, number]) => count + n, 0), time.count);
+  }
+  assert.ok(!('decisions' in result.replay));
   assert.ok(result.summary.stats.every(stats => ['kills', 'survival', 'shots', 'alive'].every(key => key in stats)));
   assert.ok(result.summary.stats[0].shots >= 1);
   assert.equal(result.summary.winnerTeam === null || result.summary.winnerTeam >= 1, true);

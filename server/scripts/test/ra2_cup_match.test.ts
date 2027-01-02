@@ -46,6 +46,7 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   });
   let online = false, official = 0, simulation = 0, models = 0, sparring = 0;
   let earlySession: string | undefined;
+  let recoverReplay: string | undefined;
   const release = Promise.withResolvers<void>();
   const failures: unknown[] = [];
   const service: Ra2Service = {
@@ -119,6 +120,17 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
         assert.doesNotMatch(JSON.stringify(input), /private-/);
         const time = await call('get_remaining_time');
         assert.ok(time.remainingMs <= limit * 1000 && time.remainingMs > 0);
+        if (recoverReplay) {
+          assert.equal(input.name, 'A');
+          assert.match(prompt, /已使用训练 1 批/);
+          assert.ok(time.remainingMs <= 540000);
+          assert.equal((await call('read_bot')).source, source('A', 'L1'));
+          const review = await call('read_ra2_replay', { replayId: recoverReplay, section: 'overview', player: 0, kind: '*' });
+          assert.equal(JSON.parse(review.report).replayId, recoverReplay);
+          await call('submit_bot', { summary: stage });
+          await call('finalize_bot');
+          return { text: '接续交卷' };
+        }
         const history = JSON.parse((await call('list_cup_games')).report);
         const { games, opponents, myTeam } = history;
         if (stage === 'L2' && input.name === 'B') {
@@ -191,7 +203,8 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
         }
         await call('submit_bot', { summary: stage });
         if (stage === 'L2' && input.name === 'C') {
-          await call('test_bot');
+          assert.equal(result.remainingBatches, 7);
+          for (let i = 0; i < 6; i++) await call('test_bot');
           assert.ok(!options?.prepareStep?.()?.activeTools?.includes('submit_bot'), '同一版本不用重复提交');
           await call('save_bot', { source: source(input.name, stage) + '\n// 新稿', summary: '最后一批验证' });
           const last = await call('test_bot');
@@ -286,6 +299,7 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   await api(path + '/resume', { playback: 'simulate' }, 202);
   const partial = await poll(state => state.status === 'paused');
   assert.equal(partial.games.length, 5);
+  await api(path + '/restart-opening', {}, 409);
   assert.match(partial.error!, /联机中断/);
   assert.equal(models, 3);
   await api(path + '/resume', { seed: 1 }, 400);
@@ -306,14 +320,23 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   assert.equal(completed.runs.length + 1, models);
   assert.equal(completed.runs.filter(r => r.previousAttempt).length, 1);
   assert.equal(official, 25);
-  assert.equal(simulation, 2 * completed.runs.length + 4);
+  assert.equal(simulation, 2 * completed.runs.length + 14);
+  const stats = await api(path + '/metrics');
+  assert.equal(stats.tables.length, 6);
+  assert.equal(stats.overall.length, 3);
+  assert.equal(stats.games.filter((g: { kind: string }) => g.kind === 'training').length, simulation);
+  assert.equal(stats.tables[1][2].training, 16);
+  assert.equal(stats.programs.length, models);
+  assert.doesNotMatch(JSON.stringify(stats), /histogram|private-|source_hash/);
+  await api(path + '/metrics', undefined, 404, visitor);
+  await api(path + '/restart-opening', {}, 409);
   assert.ok(sparring > 0);
   for (const run of completed.runs) {
     const expired = run.stage === 'L2' && run.team === 0;
     assert.equal(Boolean(run.finalized), !expired);
     assert.equal(run.timedOut, expired);
     assert.equal(run.hash, hashSource(source(completed.names[run.team], expired ? 'L1' : run.stage)));
-    assert.equal(run.tests.length, run.stage === 'L2' && run.team === 2 ? 6 : 2);
+    assert.equal(run.tests.length, run.stage === 'L2' && run.team === 2 ? 16 : 2);
     assert.equal(run.stage === 'L1', !run.inherited);
   }
   for (const game of completed.games) {
@@ -385,5 +408,24 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   await api(path + '/replays/' + randomUUID() + '?metrics=1', undefined, 404);
   await api(path + '/replays/' + randomUUID(), undefined, 404);
   await api(path + '/resume', {}, 409);
+  // 在隔离测试归档中还原首轮实测完成、尚未交卷时进程中断的状态。
+  const opening = structuredClone(stored.record);
+  opening.status = 'paused';
+  opening.autoPlay = false;
+  delete opening.startedAt;
+  opening.games = [];
+  const interrupted = opening.runs.find(r => r.team === 0)!;
+  interrupted.status = 'failed';
+  delete interrupted.hash;
+  delete interrupted.finalized;
+  interrupted.remainingMs = 540000;
+  await (await stored.root.openChild(interrupted.id)).writeDraft(source('A', 'L1'));
+  recoverReplay = interrupted.tests[0].replayId;
+  await stored.root.writeMetadata('match.json', opening);
+  const beforeRecovery = models;
+  await api(path + '/resume', {}, 202);
+  const recovered = await poll(state => state.status === 'ready');
+  assert.equal(models, beforeRecovery + 1);
+  assert.equal(recovered.runs.at(-1)?.hash, hashSource(source('A', 'L1')));
   assert.deepEqual(failures, []);
 });

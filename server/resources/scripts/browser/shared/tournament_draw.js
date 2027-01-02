@@ -16,10 +16,11 @@ export function drawCard(games, players, current) {
   const teamName = team => team.map(name).join(' + ');
   const panel = node('section', 'round-draw');
   const final = ['final', 'reset'].includes(first.bracket);
-  const title = [first.stageIndex != null && first.stage, '第 ' + first.round + (final ? ' 轮对阵' : ' 轮抽签'),
+  const fixed = first.draw.fixedBracket;
+  const title = [first.stageIndex != null && first.stage, '第 ' + first.round + (fixed && first.round > 1 || final ? ' 轮对阵' : ' 轮抽签'),
     !final && (partners === 'game' ? '每场抽队友' : partners === 'round' && '每轮抽队友')].filter(Boolean).join(' · ');
   panel.append(node('strong', '', title));
-  if (!final) panel.append(node('span', 'minor', '签号 ' + seed));
+  if (!final && (!fixed || first.round === 1)) panel.append(node('span', 'minor', '签号 ' + seed));
   if (ranking) {
     const n = ranking.length / divisor;
     const single = first.draw.system === 'single';
@@ -39,6 +40,18 @@ export function drawCard(games, players, current) {
       '第 ' + (tables ? (first.bracket ? first.seriesIndex : 1) + i : games[i].table ?? games[i].seriesIndex ?? i + 1) + ' 场'].filter(Boolean).join(' · ');
     row.append(node('b', '', label), node('span', '', entry.teams.map(teamName).join('  对  ')));
     panel.append(row);
+  }
+  if (first.draw.routes?.length) {
+    const routes = node('details', 'draw-routes');
+    routes.append(node('summary', '', '完整晋级路线'));
+    const slot = value => value.players ? teamName(value.players)
+      : value.winner ? '第 ' + value.winner + ' 场胜者' : '第 ' + value.loser + ' 场败者';
+    for (const route of first.draw.routes) {
+      routes.append(node('p', 'hint', '第 ' + route.series + ' 场 · ' +
+        (BRACKETS[route.bracket] ?? route.bracket) + (route.conditional ? '（如需重赛）' : '') +
+        ' · ' + route.slots.map(slot).join(' 对 ')));
+    }
+    panel.append(routes);
   }
   if (byes?.length) panel.append(node('p', 'hint', '本轮轮空 · ' + byes.map(teamName).join('、')));
   return panel;

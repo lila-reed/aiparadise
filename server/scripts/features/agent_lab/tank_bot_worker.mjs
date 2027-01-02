@@ -4,6 +4,7 @@ import { openBotSandbox } from './bot_sandbox.mjs';
 import TankBot from '../../../resources/scripts/common/games/tank/tank_bot.js';
 import { TankMatch, tankCommand } from '../../../resources/scripts/common/games/tank/tank_match.js';
 import { tankBattleHighlights, tankView, TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
+import { decisionTimer } from './decision_time.mjs';
 
 const workerStartedAt = performance.now();
 
@@ -66,8 +67,12 @@ function startController(quickJS, data) {
 async function simulate({ seats, options, settings, operation, live, liveIndex = 0 }) {
   const quickJS = await getQuickJS();
   const controllers = seats.map(({ source }, id) => createController(quickJS, source, settings, (options.seed + id) >>> 0));
+  const timers = seats.map(() => decisionTimer());
+  const timedControllers = controllers.map((controller, index) => ({
+    decide: view => timers[index].measure(() => controller.decide(view)),
+  }));
   try {
-    const match = new TankMatch(options, seats, controllers);
+    const match = new TankMatch(options, seats, timedControllers);
     const { state } = match;
     const deathTicks = state.tanks.map(() => 0);
     const started = performance.now();
@@ -106,6 +111,7 @@ async function simulate({ seats, options, settings, operation, live, liveIndex =
       summary: {
         ...state.result, kills: state.tanks.map(tank => tank.kills), survivors: state.tanks.map(tank => tank.alive),
         deathTicks: deathTicks.map(tick => tick || state.tick), shots: state.tanks.map(tank => tank.shots), botFailures: match.failures,
+        decisions: timers.map(timer => timer.summary()),
         ...(operation === 'arena' && { highlights: tankBattleHighlights(state) }),
       },
       replay: match.exportReplay(),

@@ -272,7 +272,7 @@ export class ArenaProgram {
       + (batchLimit ? '' : '本窗口不提供训练，保存后直接提交，提交时自动检查沙箱加载。');
     input.skills = [];
     input.instructions = [...config.instructions, ...config[this.record.game], budget, WORK_PACING,
-      '有权限时先读一次 arena_guide，其内容固定。复盘最多连续读取三次，再改稿或训练。',
+      '有具体问题时读 arena_guide，其内容固定。复盘最多连续读取三次，再改稿或训练。',
       ...(input.runtime === 'codex' ? ['按当前 allowed 给出 next 和 params，工具由比赛宿主执行。交卷确认后再返回 final。'] : [])].join('\n');
     input.defaultOptions.maxSteps = Math.max(config.maxSteps, 8 + batchLimit * 5);
     input.defaultOptions.modelSettings.maxOutputTokens = config.maxOutputTokens;
@@ -289,7 +289,7 @@ export class ArenaProgram {
     input.tools = structuredClone(input.tools);
     for (const tool of Object.values(input.tools)) tool.allowAfterTimeout = false;
     input.tools.get_game_spec.description = '读取本阶段规则、公开接口与最小示例。';
-    input.tools.get_remaining_time.description = '返回剩余编程毫秒数，只有 test_bot 暂停计时。';
+    input.tools.get_remaining_time.description = '主动调用获取实际剩余编程毫秒 remainingMs，避免自行估算。只有 test_bot 暂停计时。';
     if (batchLimit) input.tools.test_bot.description = '用当前草稿实战，每批换位，结果含名次、统计和每局 replayId。可重复测试，计时暂停直到录像写好。';
     input.tools.submit_bot.description = batchLimit ? '提交当前已通过实测的草稿，summary 简述策略和依据。之后可再次修改与提交。'
       : '提交当前草稿，自动检查模块能否加载。summary 简述策略和依据。';
@@ -347,7 +347,6 @@ export class ArenaProgram {
         const { result, replay } = await playArena(record, this.root, draw, roster, signal, live => {
           if (this.training) this.training.live = live;
         });
-        signal.throwIfAborted();
         if (record.game === 'tank' && Array.isArray(replay.commands)) {
           for (const [, id, turn, throttle, fire] of replay.commands) if (id === seat) {
             drove ||= Boolean(turn || throttle);
@@ -359,6 +358,7 @@ export class ArenaProgram {
         tests.push(test);
         run.tests.push(test);
         await this.checkpoint();
+        signal.throwIfAborted();
       }
     } finally { this.training = undefined; }
     const matches = tests.map((t, i) => {

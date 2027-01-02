@@ -70,3 +70,17 @@ test('宽松额度下复盘后留时间改稿，同稿连续读三次后暂停�
   assert.equal(pace.available(300000), true);
   assert.equal(pace.available(240000), false);
 });
+
+test('固定签表向选手说明系列赛路线，改稿仍使用相同签位且不泄露随机种子', () => {
+  const stage = { ...base, system: 'single', fixedBracket: true, teamSize: 1, bestOf: 1 };
+  const played: object[] = [];
+  const before = stagedPairing([stage], roster, 0, seed, played, 8);
+  assert.match(before, /G5 G1胜者 对 G2胜者/);
+  assert.doesNotMatch(before, /后续抽签未公布|74291/);
+  for (let i = 0; i < 4; i++) {
+    const f = stagedSchedule([stage], 8, seed, played as never, 8, true)!;
+    played.push({ ...f, winnerTeam: 1, scores: [1, 0], ranks: [1, 2] });
+  }
+  const after = stagedPairing([stage], roster, 0, seed, played, 8);
+  assert.equal(after.split('首轮签位')[1], before.split('首轮签位')[1]);
+});

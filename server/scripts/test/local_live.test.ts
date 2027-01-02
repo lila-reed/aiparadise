@@ -15,6 +15,22 @@ const seats = [
 ];
 const fixture = { teams: [1, 2], seed: 41, map: 'board' };
 
+// 同一输入的重播结果必须一致，实测的墙钟耗时只比较样本数量。
+function comparable(value: unknown) {
+  let timed = false;
+  const json = JSON.stringify(value, (key, item) => {
+    if (key !== 'decisions') return item;
+    timed = true;
+    return item.map((t: { count: number; maxUs: number; totalUs: number } | null) => {
+      if (!t) return null;
+      assert.ok(t.count > 0 && t.maxUs <= t.totalUs);
+      return t.count;
+    });
+  });
+  assert.ok(timed);
+  return JSON.parse(json);
+}
+
 test('snake live frames advance at normal speed and match offline replay', async () => {
   const settings = { ...snake.simulation, maxTurns: 3 };
   const frames: LocalFrame[] = [];
@@ -25,7 +41,7 @@ test('snake live frames advance at normal speed and match offline replay', async
     frames.push(frame);
   });
   const offline = await playSnakeArena(settings, snake.rules, seats, fixture, new AbortController().signal);
-  assert.deepEqual(result, offline);
+  assert.deepEqual(comparable(result), comparable(offline));
   assert.deepEqual(frames.map(frame => frame.tick), [0, 1, 2, 3]);
   assert.ok(last - first >= 250);
   const state = frames[1].state;
@@ -47,7 +63,7 @@ test('tank live frames expose only public battlefield and match offline replay',
     frames.push(frame);
   });
   const offline = await playTankArena(settings, {}, seats, tankFixture, new AbortController().signal);
-  assert.deepEqual(result, offline);
+  assert.deepEqual(comparable(result), comparable(offline));
   assert.deepEqual(frames.map(frame => frame.tick), [0, 1, 2, 3, 4]);
   assert.ok(last - first >= 100);
   const state = frames[1].state;
@@ -96,7 +112,7 @@ test('legacy tank competition numbers frames by game and preserves replay', asyn
   const result = await runtime.simulateMatch(bots, '', rules, 2, 9, new AbortController().signal,
     { onView: frame => frames.push(frame) });
   const offline = await runtime.simulateMatch(bots, '', rules, 2, 9, new AbortController().signal);
-  assert.deepEqual(result, offline);
+  assert.deepEqual(comparable(result), comparable(offline));
   assert.deepEqual(frames.map(({ index, tick }) => [index, tick]), [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]]);
 });
 
@@ -112,6 +128,6 @@ test('legacy snake competition preserves results while streaming', async () => {
   const result = await runtime.simulateMatch(bots, api.botInterface, snake.rules, 2, 9, new AbortController().signal,
     { onView: frame => frames.push(frame) });
   const offline = await runtime.simulateMatch(bots, api.botInterface, snake.rules, 2, 9, new AbortController().signal);
-  assert.deepEqual(result, offline);
+  assert.deepEqual(comparable(result), comparable(offline));
   assert.deepEqual(frames.map(({ index, tick }) => [index, tick]), [[0, 0], [0, 1], [0, 2]]);
 });

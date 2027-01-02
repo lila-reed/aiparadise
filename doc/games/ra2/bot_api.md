@@ -39,3 +39,7 @@
 从 `test_bot` 的任一场记录取 `replayId`，调用 `read_ra2_replay`。单挑训练中你是 1 号，对手是 2 号。2v2 组队杯赛训练中你是 1 号，队友是 2 号，对方为 3、4 号。组队杯赛还可从 `list_cup_games` 选正式录像，按每局 `teams` 的顺序确定队伍，前队占 1、2 号，后队占 3、4 号。玩家编号与实际出生点无关。
 
 先用 `section: "overview"` 找资金、供电或兵力开始落后的时段，再用同一 ID 指定 `fromTick` 查看转折前后的记录。需要定位一次损失时可用 `section: "events", player: 1, kind: "unit:destroyed"`。查询出兵时可用 `kind: "production:delivered"`，将 `player` 设为要查看的玩家。类型以结果中的 `availableKinds` 为准。用 `positions` 看不早于指定帧的首个采样点，用 `commands` 核对双方输入。若返回 `nextOffset`，保持其他参数不变并将其传入 `offset` 可读取下一页。
+
+## 编程工具使用顺序
+
+先调用 `get_remaining_time` 获取实际剩余毫秒。用 `get_game_spec` 读取公开接口，开局没有候选时先用 `save_bot` 保存完整初稿。需要具体资料时再调用 `search_ra2_knowledge`。训练通过后及时 `submit_bot` 保底，继续修改时再次验证并提交。训练期间停表，读取录像和思考期间计时。剩余时间不足时可调用 `finalize_bot` 提前交卷。

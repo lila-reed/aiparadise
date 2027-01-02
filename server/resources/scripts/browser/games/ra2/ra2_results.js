@@ -104,6 +104,7 @@ export function inspectPlayer(match, player, initialTab) {
     }
     let after = 0, batches = 0, textBlock, hasContent = false;
     const practice = [], totals = node('div');
+    const shown = new Set(), headings = new Map();
     function add(item) {
       if (!hasContent) content.replaceChildren();
       hasContent = true;
@@ -111,8 +112,11 @@ export function inspectPlayer(match, player, initialTab) {
     }
     function appendEvent(event) {
       if (tab === 'tests') {
-        if (event.type !== EVENT.benchmark || !event.matches?.length) return;
-        const matches = event.matches;
+        if (!event.matches?.length) return;
+        // 新赛事逐局推送，旧档只保存批次。收到批次总结时不重复列出同一录像。
+        const matches = event.matches.filter(g => !shown.has(g.replayId));
+        if (!matches.length) return;
+        for (const g of matches) shown.add(g.replayId);
         for (const g of matches) {
           if (g.teams && g.ranks && g.stats?.length === g.teams.length) {
             practice.push({ ...g, players: g.teams.map((_, i) => i === 0 ? 0 : -1) });
@@ -122,9 +126,17 @@ export function inspectPlayer(match, player, initialTab) {
               ranks: [winnerTeam === 2 ? 2 : 1, winnerTeam === 1 ? 2 : 1] });
           }
         }
-        const count = label => matches.filter(g => g.result === label).length;
-        const totals = count('胜') + ' 胜 ' + count('平') + ' 平 ' + count('负') + ' 负';
-        add(node('h3', '', '第 ' + (++batches) + ' 批 · ' + totals));
+        const batch = event.batch ?? batches + 1;
+        batches = Math.max(batch, batches);
+        if (!headings.has(batch)) {
+          const header = node('h3');
+          add(header);
+          headings.set(batch, { header, games: [] });
+        }
+        const { header, games } = headings.get(batch);
+        games.push(...matches);
+        const count = label => games.filter(g => g.result === label).length;
+        header.textContent = '第 ' + batch + ' 批 · ' + count('胜') + ' 胜 ' + count('平') + ' 平 ' + count('负') + ' 负';
         for (const game of matches) {
           const card = node('div', 'game');
           const names = practiceNames(game.roster, player.name, game.opponents, match.players);

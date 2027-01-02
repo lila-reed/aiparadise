@@ -2,7 +2,7 @@
 
 登录用户可从 AI Agent 实验台启动单个任务，也可从贪吃蛇比赛场、[坦克 Bot 编程赛](../../games/tank/README.md)或[红色警戒 2 编程赛](../../games/ra2/README.md)安排多个 Agent。服务端为各参赛席位构建 Mastra 或 Codex Agent，Agent 读取规则、编写 Bot、根据评测结果迭代，并提交通过评测的源码。游戏 ID 分别为 `snake01`、`tank` 和 `ra2`。
 
-贪吃蛇与坦克的[单场和多阶段编程赛](arena.md)可限制训练并发、交卷后手动开赛或实时观战。多阶段赛支持混战排名积分、跨轮训练、按局复盘、导出整届比赛和亲自挑战参赛 Bot。下文的单场对照与资格要求仅适用于原有实验台和单场比赛。
+三款游戏共用[赛事统计与开局重赛](competition_metrics.md)。贪吃蛇与坦克的[单场和多阶段编程赛](arena.md)可限制训练并发、交卷后手动开赛或实时观战。多阶段赛支持混战排名积分、跨轮训练、按局复盘、导出整届比赛和亲自挑战参赛 Bot。下文的单场对照与资格要求仅适用于原有实验台和单场比赛。
 
 ## 配置入口
 
@@ -14,7 +14,7 @@
 | 游戏配置 | 公共运行时按游戏 ID 读取 `agents/games/<gameId>.json` 中的一组配置。每项有唯一的 `id`、比赛页显示的 `name`、正式比赛的 `rules` 及评测环境 `simulation`。数组首项是默认配置，供比赛页和实验台使用。各项独立配置 `instructions`、`skills`、`tools`、`maxSteps`、`maxOutputTokens`、`maxTestBatches`、`timeLimitSeconds` 和 `matchesPerTest`。 `timeLimitSeconds` 为秒，`0` 表示不限时。 `matchesPerTest` 缺省为 `8`，小于 `1` 时关闭工具评测和实验台模拟。 | [snake01.json](../../../server/lilanode/server/config/agents/games/snake01.json) |
 | 技能目录 | 按技能 ID 配置说明和指令段落。创建 Agent 时按游戏指定的顺序拼接技能指令，并用 Mastra 的 `createSkill` 装配。 | [skills.json](../../../server/lilanode/server/config/agents/skills.json) |
 | 工具目录 | 按工具 ID 配置说明、`handler`、`inputSchema` 和 `outputSchema`。两个 Schema 使用对象型 JSON Schema。`allowAfterTimeout` 缺省为 `false`，设为 `true` 的工具到期后依然可以调用。 | [tools.json](../../../server/lilanode/server/config/agents/tools.json) |
-| 坦克大战 | 本站在创建实验台时注册 `tank/standard`，不改变公共库的默认游戏。资格测试默认每批三局，每位选手最多四批。 | [tank.json](../../../server/config/agents/tank.json) · [注册和校验](../../../server/scripts/features/agent_lab/tank_configuration.ts) |
+| 坦克大战 | 本站在创建实验台时注册 `tank/standard`，不改变公共库的默认游戏。实验台资格测试默认每批三局，最多四批。编程比赛另设额度。 | [tank.json](../../../server/config/agents/tank.json) · [注册和校验](../../../server/scripts/features/agent_lab/tank_configuration.ts) |
 | 蛇与坦克多阶段赛 | 每个阶段独立计时，按赛事规则训练和封存，可用往轮版本陪练。 | [比赛提示与预算](../../../server/config/agents/arena.json) · [比赛手册](arena.md) |
 | 红色警戒 2 | 宿主注册 `ra2/standard`、基础知识检索和本席录像工具。对照局由本机 ra2remake 服务运行。 | [ra2.json](../../../server/config/agents/ra2.json) · [注册和校验](../../../server/scripts/features/agent_lab/ra2_configuration.ts) · [参赛接口](../../games/ra2/bot_api.md) |
 | 2v2 组队杯赛 | 复用红警执行器，独立配置硬时限、换边、历史陪练和阶段间提交继承。 | [ra2_cup.json](../../../server/config/agents/ra2_cup.json) · [杯赛手册](../../games/ra2/team_cup.md) |

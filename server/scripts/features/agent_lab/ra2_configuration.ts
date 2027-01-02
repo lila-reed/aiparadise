@@ -67,7 +67,7 @@ export const RA2_RULE_SCHEMA = z.strictObject({
 export const RA2_REMATCH_SCHEMA = z.strictObject({
   start: z.literal(true).optional(), playback: PLAYBACK.optional(),
   rules: RA2_RULE_SCHEMA.optional(), seed: SEED.optional(), resumeId: z.uuid().optional(),
-}).refine(body => body.start ? !body.resumeId && !body.rules && body.seed === undefined : !body.playback,
+}).refine(body => body.start ? !body.resumeId && !body.rules && body.seed === undefined : !body.playback || Boolean(body.resumeId),
   '手动开赛只能选择播放方式').refine(body => !body.resumeId || (body.rules === undefined && body.seed === undefined), '续赛不能修改规则或种子');
 export const RA2_MODE_SCHEMA = z.enum(keys(RA2_OPPONENTS));
 export type Ra2Rules = z.infer<typeof RA2_RULE_SCHEMA>;
@@ -103,6 +103,7 @@ export function ra2RulesFor(raw: unknown, count: number, fresh = false): Ra2Rule
     // 顶层玩法是各阶段的默认值，预检、训练和正式开房必须选择同一种玩法。
     for (const stage of rules.stages) {
       if (draw) stage.drawRules = true;
+      if (fresh && !stage.melee && ['single', 'double'].includes(stage.system)) stage.fixedBracket = true;
       if (useRounds) stage.roundRules = true;
       if (rules.gameMode) stage.gameMode ??= rules.gameMode;
       if (rules.intermission) stage.intermission ??= { ...rules.intermission };

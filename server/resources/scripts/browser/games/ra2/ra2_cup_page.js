@@ -1,3 +1,4 @@
+import { competitionMetrics } from '../../shared/competition_metrics.js';
 import { avatarStack, playerAvatar } from '../../shared/player_card.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
@@ -5,13 +6,18 @@ import { RA2_CUP_MAP, RA2_RESULT } from '../../../common/games/ra2/ra2_protocol.
 import { button, choose, dateTime, element, node, notify, request, requestCup, teamBadge } from './ra2_ui.js';
 import { renderRa2Review } from './ra2_review.js';
 import { executionControls } from '../../shared/competition_execution.js';
-import { closeGame, liveFollower, gameFeatures, manageBots } from './ra2_game.js';
+import { closeGame, liveFollower, gameFeatures, manageBots, playRecording } from './ra2_game.js';
 import { scoreboard } from './ra2_scoreboard.js';
 import { modPicker } from './ra2_stage_editor.js';
 import { STAGES, recordings, recordingItem, renderProgress, renderStandings } from './ra2_cup_view.js';
 import { historyTools } from './ra2_history.js';
 import { matchFields } from './ra2_rule_editor.js';
 
+const dashboard = competitionMetrics('ra2', requestCup, openCup, notify, g => {
+  const teams = current.games[g.index]?.teams;
+  const names = g.kind === 'official' ? teams.flatMap(t => [current.names[t], '强力 Bot']) : [current.names[g.player]];
+  return playRecording(requestCup, '/' + current.id + '/replays/' + g.replayId, '杯赛录像', names);
+});
 const POLL_MS = 3000;
 const execution = executionControls(validate);
 const follow = liveFollower(requestCup);
@@ -209,6 +215,8 @@ function showCup(cup) {
     delete element('cup-totals').dataset.key;
   }
   current = cup;
+  dashboard({ id: cup.id, players: cup.entrants, finished: cup.status === 'finished',
+    restart: cup.status === 'paused' && cup.stage === 'L1' && !cup.startedAt && !cup.games.length });
   execution.waiting(cup.status === 'ready' && !cup.live ? cup : null, playback => start(true, playback));
   if (!cup.live || cup.playback === 'live') {
     const game = cup.active.find(item => item.broadcast);
@@ -257,6 +265,7 @@ async function openCup(id) {
 
 /** 服务端驱动赛程。切换到报名页只停止该浏览器的轮询。 */
 function signup() {
+  dashboard(null);
   closeGame();
   ++view;
   clearTimeout(timer);

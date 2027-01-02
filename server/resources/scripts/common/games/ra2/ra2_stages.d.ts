@@ -26,6 +26,8 @@ export interface Ra2Stage {
   roundRules?: boolean;
   /** 启用按轮抽签并记录抽签结果。 */
   drawRules?: boolean;
+  /** 双队淘汰赛首次抽签后固定晋级路线。 */
+  fixedBracket?: boolean;
   /** 后续双败胜者组占上阶段晋级名单的 1/n。 */
   upperDivisor?: 2 | 3;
   /** 后续单败首轮前 1/n 对后 1/n。 */
@@ -71,11 +73,14 @@ export interface Ra2StagedFixture {
   draw?: {
     seed: number;
     system?: Ra2Stage['system'];
+    fixedBracket?: boolean;
     tables?: Array<{ bracket?: string; record?: string; teams: number[][] }>;
     byes?: number[][];
     ranking?: number[];
     divisor?: number;
     partners?: 'game' | 'round';
+    routes?: Array<{ series: number; round: number; bracket: string; conditional?: boolean;
+      slots: Array<{ players: number[] } | { winner: number } | { loser: number }> }>;
   };
   gameInSeries?: number;
   bestOf?: number;

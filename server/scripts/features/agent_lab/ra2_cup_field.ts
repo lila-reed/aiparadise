@@ -88,6 +88,7 @@ export interface CupRecord {
   autoPlay?: boolean;
   status: 'ready' | 'coding' | 'playing' | 'paused' | 'finished';
   error?: string;
+  startedAt?: string;
   finishedAt?: string;
   runs: CupRun[];
   games: CupGame[];

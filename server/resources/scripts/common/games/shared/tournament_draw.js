@@ -1,3 +1,5 @@
+import { bracketStep, knockoutTarget } from './tournament_rounds.js';
+
 export const PARTNER_LABELS = Object.freeze({
   fixed: '整届固定 · 团队积分', preset: '预设搭档 · 个人积分',
   game: '每场随机 · 个人积分', round: '每轮固定 · 个人积分',
@@ -53,4 +55,43 @@ export function seededPairs(bands, seed) {
   const pairs = top.map((id, i) => drawSeed(seed, i, 4) % 2 ? [id, bottom[i]] : [bottom[i], id]);
   for (let i = 0; i < middle.length; i += 2) pairs.push(middle.slice(i, i + 2));
   return shuffled(pairs.map((_, i) => i), drawSeed(seed, 5)).flatMap(i => pairs[i]);
+}
+
+
+/** 用签位和胜负来源生成固定淘汰路线。场次编号与赛程的系列赛编号一致。 */
+export function bracketRoutes(stage, upperIds, lowerIds) {
+  let upper = upperIds.map(id => ({ team: id })), lower = lowerIds.map(id => ({ team: id }));
+  const routes = [];
+  const target = stage.roundRules ? knockoutTarget(stage, upper.length + lower.length) : 1;
+  let round = 0;
+  const match = (slots, bracket) => {
+    const series = routes.length + 1;
+    routes.push({ series, round, bracket, slots });
+    return [{ winner: series }, { loser: series }];
+  };
+  while (upper.length + lower.length > target && (upper.length > 1 || lower.length > 1)) {
+    const { top, bottom } = bracketStep(stage, upper.length, lower.length, target);
+    round++;
+    const winners = [], survivors = [], dropped = [];
+    for (const [group, matches, bracket] of [[upper, top, 'upper'], [lower, bottom, 'lower']]) {
+      const next = bracket === 'upper' ? winners : survivors;
+      const idle = Math.max(0, group.length - matches * 2);
+      next.push(...group.slice(0, idle));
+      for (let i = idle; i < group.length; i += 2) {
+        const [winner, loser] = match(group.slice(i, i + 2), bracket);
+        next.push(winner);
+        if (bracket === 'upper' && stage.system === 'double') dropped.push(loser);
+      }
+    }
+    upper = winners;
+    lower = survivors.concat(dropped.reverse());
+  }
+  if (stage.system === 'double' && target === 1 && upper.length && lower.length) {
+    round++;
+    match([upper[0], lower[0]], 'final');
+    round++;
+    match([lower[0], upper[0]], 'reset');
+    routes.at(-1).conditional = true;
+  }
+  return routes;
 }

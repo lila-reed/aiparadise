@@ -119,6 +119,8 @@ function roomOptions(s, entrants) {
 export function editStages(host, stages, count, server, chooseMap, render, validate, fitMap, names, locked, ticks, resizeRoster) {
   host.replaceChildren(...stages.map((s, index) => {
     s.drawRules = true;
+    if (!s.melee && ['single', 'double'].includes(s.system)) s.fixedBracket = true;
+    else delete s.fixedBracket;
     s.roundRules = true;
     if (!index || s.system !== 'double') delete s.upperDivisor;
     if (!index || s.system !== 'single' || s.melee) delete s.opponentDivisor;
@@ -265,7 +267,8 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
     card.append(head, fields, seriesEditor(s, s.system, index, render, validate));
     if (s.system === 'single') card.append(node('p', 'hint',
       '参赛和晋级签位须为 2 的整数次方。' + (s.opponentDivisor
-        ? '首尾两档互抽，中间选手互抽。次轮起自由抽签。' : '每轮重新抽签。')));
+        ? '首尾两档互抽，中间选手互抽。' : '') + (s.melee ? '' : '只在首轮抽签，后续按签表晋级。')));
+    if (!s.melee && s.system === 'double') card.append(node('p', 'hint', '胜者组只在首轮抽签，后续对阵按签表确定。'));
     if (s.upperDivisor && !(teamCount % s.upperDivisor)) card.append(node('p', 'hint',
       '按上阶段名次分组。胜者组 ' + teamCount / s.upperDivisor + ' 队，败者组 ' + (teamCount - teamCount / s.upperDivisor) + ' 队。败者组再失利即出局。'));
     if (s.melee) {

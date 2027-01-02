@@ -172,6 +172,7 @@ export function reviewRa2(kit, live, options) {
       tick: timeoutSnapshot ? options.maxTicks : file.end, tickRate: file.tickRate,
       roster, winnerTeam, reason: Object.keys(faults).length ? 'bot-error' : outcome?.reason ?? 'time-limit',
       ranks, scores: stats.map(s => s.kills), stats, botFailures: faults,
+      ...(live.decisions ? { decisions: live.decisions } : {}),
       ...(options.gameMode !== undefined ? { gameMode: options.gameMode } : {}),
       timeoutRule, ...(timeoutScores ? { timeoutScores } : {}),
       ...(competition ? { competition } : {}),

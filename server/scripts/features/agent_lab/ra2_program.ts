@@ -10,7 +10,7 @@ import type { MatchRecord } from './match_archive.js';
 import type { CompetitionClock } from './competition_clock.js';
 import type { CompetitionBot } from './simulation_worker.js';
 import { ra2CompetitionPrompt, type Ra2Coding, type Ra2Rules, type Ra2Simulation } from './ra2_configuration.js';
-import { ra2Benchmark, readRa2Review, type PlayedGame, type Ra2Service } from './ra2_simulation.js';
+import { ra2Benchmark, readRa2Review, type PlayedGame, type Ra2Service, type Ra2MatchSaved } from './ra2_simulation.js';
 
 export const SERIES_TOOLS = { history: 'list_ra2_games', training: 'set_ra2_training' } as const;
 const PAGE_SIZE = 12;
@@ -92,26 +92,28 @@ export class Ra2Program {
   async initialSource() { return this.previous; }
 
   /** 在重试或后端切换后继续应用同一份工具范围。 */
-  configure(input: GameAgentInput) {
+  configure(input: GameAgentInput, restoredDraft = false) {
     const { budget, run } = this;
     const { training, matchesPerTest, knowledge, reviews, minutes } = budget;
     const detail = ra2CompetitionPrompt(this.rules, this.record.players.length, run.player, this.settings.maxTicks, true, run.stageIndex);
     const seed = this.historyData?.seed ?? this.record.openingSeed;
     const count = this.rules.stages?.slice(0, run.stageIndex).reduce((n, s) => s.advance || n, this.record.players.length) ?? this.record.players.length;
     const description = [
-      '你是独立编写红警 Bot 的参赛者。先用 get_game_spec 查看接口。仅使用所列工具，不得查找游戏、内置 Bot 或对手源码。',
+      '你是独立编写红警 Bot 的参赛者。先用 get_remaining_time 查询剩余毫秒，再用 get_game_spec 查看接口。仅使用所列工具，不得查找游戏、内置 Bot 或对手源码。',
       config.instructions[1], config.instructions[2], WORK_PACING,
       '本次限时 ' + minutes + ' 分钟。get_remaining_time 返回剩余毫秒，训练排队、对局到录像落盘期间停表。超时强制停止，采用最后一次有效提交。',
-      knowledge ? '可用 search_ra2_knowledge ' + knowledge + ' 次。先查本局阵营、地图或科技链，遇到生产失败再按具体原因检索。' : '本轮不开放知识检索。',
+      knowledge ? '可用 search_ra2_knowledge ' + knowledge + ' 次。遇到具体阵营、地图或科技问题时检索，资料相同无需重查。' : '本轮不开放知识检索。',
       reviews ? '可用 read_ra2_replay ' + reviews + ' 次。先看 overview 对比收入、产能和战损，再定位关键帧。连续最多读三次，改稿或训练后再复盘。' : '本轮不开放录像读取。',
       training ? '最多训练 ' + training + ' 批，每批 ' + matchesPerTest + ' 局。用 test_bot 测试当前稿，合法运行且每局完成生产才可 submit_bot。通过先交保底稿，再改进。' +
         '你是 1 号，队友与未指定的对手使用强力 Bot。可用 set_ra2_training 选择地图和陪练。'
         : '本轮不开放训练。保存后直接 submit_bot 提交，提交时只检查沙箱加载和接口。',
       this.previous ? '先用 read_bot 查看本人上次交卷，已作为保底提交。调用 list_ra2_games 查看正式成绩、录像和实际上场版本。' +
-        (training && this.eligible.size ? '可用其中的版本号作为黑盒陪练，优先针对弱点调整。' : '本轮没有可选的历史陪练。') : '',
+        (training && this.eligible.size ? '可用其中的版本号作为黑盒陪练，优先针对弱点调整。' : '本轮没有可选的历史陪练。')
+        : restoredDraft ? '开局已恢复本人的草稿。先用 read_bot 查看，沿用已有的训练结果和提交要求。'
+          : '开局没有本人上一版，先 save_bot 保存初稿，随后按本轮要求提交。',
       '按当局实际席号和阵营决策。混战关注积分、存活顺序和各队实力。按剩余价值判定时考虑保护高价单位，按摧毁价值判定时比较战果与代价。' +
         '用 finalize_bot 提前交卷，中文简述取舍，不编造战绩。',
-      input.runtime === 'codex' ? '工具由宿主执行，按 allowed 选择 next 并填写 params。' : '',
+      input.runtime === 'codex' ? '工具由宿主执行，按 allowed 选择 next 并填写 params。get_remaining_time 返回真实剩余毫秒。' : '',
     ].filter(Boolean).join('\n');
     input.instructions = description;
     input.runOptions = {
@@ -127,7 +129,9 @@ export class Ra2Program {
     input.tools = structuredClone(input.tools);
     const tools = input.tools;
     for (const tool of Object.values(tools)) tool.allowAfterTimeout = false;
-    tools.get_remaining_time.description = '返回本次净编程剩余毫秒。';
+    tools.get_remaining_time.description = '查询本次实际剩余毫秒 remainingMs，开始、改稿和提交前按需调用。';
+    if (knowledge) tools[RA2_TOOLS.knowledge].description += ' 按具体问题检索，资料相同无需重查。';
+    tools.read_bot.description += ' 开局没有候选时先调用 save_bot；已有保底稿时可读取本人草稿。';
     tools.submit_bot.description = training ? '提交当前通过训练的稿件，仍可改进。' : '直接提交当前稿件，无需训练。';
     tools.finalize_bot.description = '锁定最后的有效提交并提前交卷。';
     if (!knowledge) delete tools[RA2_TOOLS.knowledge];
@@ -193,7 +197,7 @@ export class Ra2Program {
     return readRa2Review(this.historyData!.directory, this.allowed, input, game.players.indexOf(this.run.player) + 1);
   }
 
-  async benchmark(source: string, batch: number, signal: AbortSignal) {
+  async benchmark(source: string, batch: number, signal: AbortSignal, onMatchSaved?: Ra2MatchSaved) {
     if (batch !== (this.run.trainingUsed ?? 0) + 1 || batch > this.budget.training) throw new Error('本轮已无训练额度');
     this.run.trainingUsed = batch;
     const rivals = await Promise.all(this.opponents.map(v => v === ADAPTIVE ? null : this.historyData!.bot(v)));
@@ -201,6 +205,6 @@ export class Ra2Program {
     return ra2Benchmark(this.service, this.settings, source, this.budget.matchesPerTest, signal, this.workspace,
       { ...this.rules, stageIndex: this.run.stageIndex, slot: this.rules.slots[this.run.player], trainingMap: this.trainingMap, rivals,
         allowReview: this.canUse(RA2_TOOLS.review) },
-      { username: player.username, nickname: player.name }, batch);
+      { username: player.username, nickname: player.name }, batch, onMatchSaved);
   }
 }

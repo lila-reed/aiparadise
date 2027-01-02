@@ -25,7 +25,7 @@ const REPLAY_VERSION_FIELD = 'formatVersion';
 
 /** 比赛组和单局模拟使用的固定元数据文件名。 */
 type MatchMetadataFile = 'match.json' | 'latest_simulation.json' | 'simulation.json' | 'arena.json' | 'index.json' | 'revisions.json';
-const LARGE_FILES = new Set<MatchMetadataFile>(['arena.json', 'latest_simulation.json', 'simulation.json', 'revisions.json']);
+const LARGE_FILES = new Set<MatchMetadataFile>(['match.json', 'arena.json', 'latest_simulation.json', 'simulation.json', 'revisions.json']);
 
 /** 一批模拟中单局回放的保存参数。 */
 interface ReplayArtifact {

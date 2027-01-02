@@ -1,0 +1,50 @@
+/* 统一的赛后报表。弹窗使用独立配色，避免各引擎的画布主题影响数据可读性。 */
+.cm-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.cm-actions button, .cm-dialog button:not(.pc-trigger), .cm-dialog select {
+  min-height: 34px; width: auto; margin: 0; padding: 7px 13px; border: 1px solid #40576a;
+  border-radius: 7px; background: #1a2c3b; color: #deebf6; font: 600 13px/1.35 system-ui;
+  cursor: pointer; letter-spacing: normal; box-shadow: none; text-shadow: none;
+}
+.cm-actions button#competition-stats { background: #09645d; border-color: #218b80; color: white; font-weight: 700; }
+.cm-actions button#restart-opening { color: #ffda9e; border-color: #9a693b; background: #402f23; }
+.cm-actions [hidden], .cm-dialog [hidden] { display: none !important; }
+.cm-dialog[open] {
+  position: fixed; inset: 0; display: block; margin: auto; box-sizing: border-box; color-scheme: dark;
+  width: min(1200px, 96vw); max-width: none; height: fit-content; min-height: 130px; max-height: 92dvh;
+  border-radius: 16px; border: 1px solid #364b5b; background: #111e2a; padding: clamp(14px, 2vw, 27px);
+  box-shadow: 0 30px 100px #060b11ad; color: #e9f0f6; text-align: left; overflow: auto;
+  font: 14px/1.55 system-ui, 'Microsoft YaHei', sans-serif; font-variant-numeric: tabular-nums;
+}
+.cm-dialog::backdrop { background: #050b15ba; backdrop-filter: blur(3px); }
+.cm-dialog .cm-top, .cm-dialog .cm-filters, .cm-dialog .cm-tabs, .cm-dialog .cm-pager {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.cm-dialog .cm-top { justify-content: space-between; margin-bottom: 14px; }
+.cm-dialog .cm-top h2 { font: 700 21px/1.4 system-ui; margin: 0; color: #f5fafc; }
+.cm-dialog .cm-filters select { max-width: 100%; font-size: 14px; }
+.cm-dialog .cm-tabs { margin: 15px 0; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid #314558; }
+.cm-dialog .cm-tabs button { border-color: transparent; color: #adc3d6; background: transparent; }
+.cm-dialog .cm-tabs button[aria-pressed=true] { background: #193f42; border-color: #337474; color: #9cede1; }
+.cm-dialog button:hover:not(:disabled), .cm-actions button:hover:not(:disabled) { filter: brightness(1.22); }
+.cm-dialog button:disabled { opacity: .4; cursor: default; }
+.cm-dialog .cm-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 17px; }
+.cm-dialog .cm-cards > div { padding: 12px 15px; background: #192b39; border-radius: 10px; }
+.cm-dialog .cm-cards small { display: block; color: #a6bdce; font-size: 12px; }
+.cm-dialog .cm-cards strong { color: #eef8fe; font-size: clamp(17px, 2vw, 24px); line-height: 1.5; overflow-wrap: anywhere; }
+.cm-dialog .cm-grid { max-height: 44dvh; overflow: auto; border-radius: 9px; border: 1px solid #324858; }
+.cm-dialog table { table-layout: auto; border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+.cm-dialog .cm-grid :is(td,th) { padding: 8px 12px; border: 0; border-bottom: 1px solid #293b4a; background: #132230;
+  color: #e2ebf4; font-weight: 400; white-space: nowrap; text-align: right; vertical-align: middle; }
+.cm-dialog .cm-grid :is(td,th):first-child { position: sticky; left: 0; text-align: left; z-index: 1; }
+.cm-dialog .cm-grid th { position: sticky; top: 0; z-index: 2; background: #223849; color: #b6ccda; font-weight: 600; }
+.cm-dialog .cm-grid th:first-child { z-index: 3; }
+.cm-dialog .cm-grid tr:hover td { background: #1c3446; }
+.cm-dialog .cm-grid .pc-label { max-width: 170px; }
+.cm-dialog .cm-note { color: #a9becd; font-size: 12px; margin: 10px 0 0; line-height: 1.55; padding: 0; }
+.cm-dialog .cm-pager { justify-content: flex-end; margin-top: 10px; }
+@media (max-width: 680px) {
+  .cm-dialog .cm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .cm-dialog .cm-cards > div { padding: 8px 10px; }
+  .cm-dialog .cm-grid .pc-label { max-width: 120px; }
+  .cm-dialog .cm-tabs button { padding: 5px 8px; }
+}

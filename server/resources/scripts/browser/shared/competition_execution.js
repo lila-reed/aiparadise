@@ -103,3 +103,49 @@ export function localExecution(validate) {
   controls.service({ available: true, spectator: true });
   return controls;
 }
+
+/** 观战方式独立于赛制。已开出的房间不中断，选择会在下一轮第一局前生效。 */
+export function roundPlayback(send, warn) {
+  const box = node('div', 'start-form');
+  box.hidden = true;
+  const status = node('strong');
+  const select = modes('round-mode');
+  const pause = new Option('暂停，等我确认', 'pause');
+  select.add(pause);
+  const label = field('下一轮起', select);
+  const hint = node('p', 'hint');
+  box.append(status, label, hint);
+  element('start-form').after(box);
+  let key, pending = false, applied;
+  return {
+    value: () => select.value,
+    render(id, running, current = 'simulate', next, live = true) {
+      box.hidden = !id;
+      if (!id) { key = undefined; return; }
+      const target = id + '/' + running;
+      pause.disabled = pause.hidden = !running;
+      select.querySelector('[value=live]').disabled = !live;
+      status.textContent = running ? '本轮 · ' + PLAYBACK_LABELS[current] : '接续已保存的赛程';
+      label.firstChild.textContent = running ? '下一轮起' : '继续方式';
+      if (target !== key || running && !pending && document.activeElement !== select) {
+        applied = next || current;
+        select.value = !live && applied === 'live' ? 'simulate' : applied;
+        key = target;
+      }
+      hint.textContent = running ? '同轮内保持当前方式。可在轮末暂停，确认后再开下一轮。' : '已完成的正式局不会重打。';
+      select.onchange = async () => {
+        if (!running) return;
+        pending = select.disabled = true;
+        try {
+          await send(id, select.value);
+          if (key === target) {
+            applied = select.value;
+            hint.textContent = '已设置，下轮开始前生效。';
+          }
+        } catch (error) {
+          if (key === target) { select.value = applied; warn(error.message); }
+        } finally { pending = select.disabled = false; }
+      };
+    },
+  };
+}

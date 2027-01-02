@@ -44,7 +44,8 @@ test('四支双人队按最大单场查图，阶段玩法整池校验，允许�
   assert.throws(() => plan({ maxTicks: 108001 }));
   assert.throws(() => plan({ intermission: { minutes: 10, training: 1, every: 0 } }));
   assert.throws(() => plan({ opening: { minutes: 0, training: 1 } }));
-  assert.throws(() => plan({ opening: { minutes: 10, training: 33 } }));
+  assert.doesNotThrow(() => plan({ opening: { minutes: 10, training: 64 } }));
+  assert.throws(() => plan({ opening: { minutes: 10, training: 65 } }));
 });
 
 test('混战积分赛按每局队伍名次计分、晋级整队，并可从中断处续赛', async () => {

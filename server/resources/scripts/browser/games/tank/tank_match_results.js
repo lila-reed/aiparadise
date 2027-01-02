@@ -96,8 +96,7 @@ export function clearResult(closeWork = true) {
   element('replay-status').textContent = '';
 }
 
-async function watch(index) {
-  const path = seriesPath;
+export async function watch(index, path = seriesPath) {
   const revision = ++playbackRevision;
   const status = element('replay-status');
   try {

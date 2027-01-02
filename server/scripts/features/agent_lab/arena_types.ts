@@ -1,3 +1,5 @@
+import type { DecisionTime } from './decision_time.mjs';
+
 /** 仅在服务端传递的参赛席位。系统陪练不需要源码。 */
 export interface ArenaSeat {
   playerId: string;
@@ -41,6 +43,8 @@ export interface ArenaResult {
     stats: Record<string, number>[];
     highlights?: ArenaHighlight[];
     botFailures: Record<string, string>;
+    /** 各席实际决策调用的耗时，空值表示没有调用或旧档未记录。 */
+    decisions?: (DecisionTime | null)[];
   };
   replay: Record<string, unknown>;
 }

@@ -1,3 +1,5 @@
+import { competitionMetrics } from '../../shared/competition_metrics.js';
+import { roundPlayback } from '../../shared/competition_execution.js';
 import { avatarStack } from '../../shared/player_card.js';
 import { showDraw } from './ra2_draw.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
@@ -8,9 +10,17 @@ import { button, dateTime, element, node, notify, request } from './ra2_ui.js';
 import { preferences, execution, editSetup, setOptions, setupRequest, submitting } from './ra2_setup.js';
 import { openLabReview, renderPlayers, renderSeries } from './ra2_results.js';
 import { liveTable } from './ra2_scoreboard.js';
-import { closeGame, liveFollower, gameFeatures, manageBots, watchGame } from './ra2_game.js';
+import { closeGame, liveFollower, gameFeatures, manageBots, playRecording, watchGame } from './ra2_game.js';
 import { historyTools } from './ra2_history.js';
 
+const dashboard = competitionMetrics('ra2', request, openMatch, notify, g => {
+  const path = '/' + match.id + (g.kind === 'official' ? '/replays/' + simulation.id : '/players/' + g.runId + '/tests') + '/' + g.replayId;
+  const names = g.kind === 'official' ? simulation.summary.games[g.index].players.map(i => match.players[i]?.name)
+    : [match.players[g.player].name];
+  return playRecording(request, path, (g.kind === 'official' ? '正式赛' : '训练赛') + ' · ' + (g.index + 1), names);
+});
+const roundMode = roundPlayback((id, playback) => request('/' + id + '/playback', { playback }), notify);
+let spectator = false;
 const POLL_MS = 3000;
 const follow = liveFollower(request);
 const recent = element('history');
@@ -35,6 +45,7 @@ async function checkServer(reset = false) {
     if (token !== serviceRevision) return;
     const { server } = options;
     online = server.available;
+    spectator = online && Boolean(server.spectator);
     element('online').textContent = online ? '联机服务在线' : '对战服务不可用';
     element('online').className = online ? 'ok' : 'bad';
     element('service-note').textContent = online ? '端口 ' + server.port + ' · ' + server.maps.length + ' 张地图 · ' +
@@ -54,6 +65,8 @@ async function checkServer(reset = false) {
       check.disabled = false;
       element('rematch').disabled = !online;
       element('resume').disabled = !online;
+      element('resume-opening').disabled = !online;
+      if (match && !element('match').hidden) showSeriesActions();
     }
   }
 }
@@ -131,6 +144,8 @@ function showSeries(value) {
 /** 即使续赛在下一局结束前再次中断，原来的赛程仍可继续。 */
 function showSeriesActions() {
   const value = simulation;
+  dashboard({ id: match.id, players: match.players, simulation: value?.id, finished: value?.summary && !value.incomplete,
+    restart: match.cancellation && !match.live && match.status !== STATUS.running && !match.simulation });
   element('resume').hidden = !value?.incomplete || later.length > 0 || Boolean(match.progress?.running) || match.status !== STATUS.ready;
   if (!element('resume').hidden) {
     const { games, rules } = value.summary;
@@ -138,6 +153,9 @@ function showSeriesActions() {
       '从第 ' + (games.length + 1) + ' 局继续' : '完成赛程结算';
     element('resume').disabled = !online;
   }
+  const during = Boolean(match.progress?.running && (match.progress.current || match.progress.editingAfter != null));
+  roundMode.render(during || !element('resume').hidden ? match.id : null, during,
+    match.progress?.playback ?? value?.summary?.rules?.playback ?? match.rules.playback, match.progress?.nextPlayback, spectator);
   element('results-title').textContent = later.length ? '历史战绩与录像'
     : match.progress?.running && !value?.incomplete ? '上次战绩与录像' : '战绩与录像';
 }
@@ -191,6 +209,14 @@ function showMatch() {
   const archived = Boolean(match.simulation) && !match.simulation.incomplete && !progress?.running;
   element('match-title').textContent = match.title || (archived ? '整届比赛复盘' : '比赛进度');
   element('stop').hidden = !match.live;
+  const canResume = !match.live && !active && !match.simulation && cancellation;
+  const expired = players.some(p => p.status !== 'completed' && p.countdown?.remainingMs === 0);
+  element('resume-opening').hidden = !canResume || expired;
+  element('resume-opening').disabled = !online;
+  if (canResume) {
+    state.textContent += expired ? ' 有选手已超时且没有有效提交，无法续编。'
+      : ' 可从各席位剩余时间继续，保留草稿、录像和有效提交。仅未交卷选手会重新调用模型。';
+  }
   element('match-info').textContent = ['报名时', dateTime(match.createdAt),
     rules.stages ? rules.stages.length + ' 个阶段' : RA2_FORMATS[rules.format].name + RA2_SERIES[rules.series],
     (rules.stages ? '至多 ' : '') + ra2GameCount(rules, players.length) + ' 局',
@@ -234,6 +260,9 @@ async function openMatch(id) {
   element('copy').disabled = true;
   element('rematch').hidden = true;
   element('resume').hidden = true;
+  element('resume-opening').hidden = true;
+  roundMode.render(null);
+  dashboard(null);
   element('match').scrollIntoView({ block: 'nearest' });
   async function poll() {
     try {
@@ -256,7 +285,8 @@ async function openMatch(id) {
 }
 
 async function launch(resumeId, playback) {
-  const submission = playback ? { rematch: true, body: { start: true, playback } } : resumeId ? { rematch: true, body: { resumeId } } : setupRequest();
+  const submission = resumeId ? { rematch: true, body: { resumeId, playback: roundMode.value() } }
+    : playback ? { rematch: true, body: { start: true, playback } } : setupRequest();
   if (!submission || busy) return;
   notify();
   const token = view;
@@ -337,6 +367,17 @@ element('rematch').onclick = () => edit(true, true);
 element('back').onclick = () => openMatch(match.id);
 element('launch').onclick = () => launch();
 element('resume').onclick = () => launch(simulation.id);
+element('resume-opening').onclick = async () => {
+  const id = match.id, token = view;
+  const resume = element('resume-opening');
+  resume.disabled = true;
+  try {
+    await request('/' + id + '/resume-opening', {});
+    if (view === token) await openMatch(id);
+  } catch (error) {
+    if (view === token) { notify(error.message); resume.disabled = !online; }
+  }
+};
 element('older').onclick = earlier;
 element('newer').onclick = () => { seriesRevision++; if (later.length) showSeries(later.pop()); };
 check.onclick = () => checkServer();

@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { probeRa2, ra2WebOrigins, registerRa2, renewRa2Seat } from './ra2_admin.mjs';
 import { createRa2Catalog, resolveRa2Mods, REQUIRED_MODS } from './ra2_mods.mjs';
 import { ra2AllowsMode } from '../../../resources/scripts/common/games/ra2/ra2_modes.js';
+import { decisionTimer } from './decision_time.mjs';
 
 const MECHANICS = 'ww:mechanics';
 const BASE_MODS = REQUIRED_MODS;
@@ -119,6 +120,8 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
   const { promise, resolve, reject } = Promise.withResolvers();
   const prefix = 'ap_' + randomUUID().slice(0, 18) + '_';
   const humans = seats.flatMap((s, i) => s.bot ? [] : [i]);
+  // 只测本地沙箱调用，连接、视野构建和指令转换均不计入。
+  const timers = seats.map((_, i) => humans.includes(i) ? decisionTimer() : null);
   const host = humans[0];
   let roomId, registeredGameId;
   const seatTickets = new Map();
@@ -277,7 +280,7 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
         nextDecision.set(i, next);
         let commands;
         try {
-          const plan = controllers[i].decide(state);
+          const plan = timers[i].measure(() => controllers[i].decide(state));
           commands = ra2Intents(plan, state, view, seat.match.terrain, kit.briefing);
         } catch (error) {
           faults[i] = String(error?.message ?? 'Bot 运行错误').slice(0, 200);
@@ -317,7 +320,7 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
         if (!roster || receivedRecording) break;
         receivedRecording = true;
         if (registeredGameId && (!actualCompetition || !message.data?.length)) throw new Error('登记录像缺少竞赛清单');
-        resolve({ recording: message.data, roster, faults, world, enabled: setup.enabled,
+        resolve({ recording: message.data, roster, faults, decisions: roster.map(seat => timers[seat.seat - 1]?.summary() ?? null), world, enabled: setup.enabled,
           gameMode: setup.settings[MECHANICS].mode, competition: registeredGameId ? actualCompetition : undefined });
         break;
       case 'left': reject(new Error('房间关闭，未收到录像 ' + message.reason)); break;

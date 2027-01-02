@@ -17,6 +17,7 @@ export function roundFields(map: z.ZodString) {
 /** 排名分档、组队和瑞士轮组别在三款游戏中使用同一协议。 */
 export function drawFields(maxSeats: number) {
   return {
+    fixedBracket: z.literal(true).optional(),
     partnerMode: z.enum(Object.keys(PARTNER_LABELS) as (keyof typeof PARTNER_LABELS)[]).optional(),
     partners: z.array(z.int().min(0).lt(MAX_TOURNAMENT_PLAYERS)).max(MAX_TOURNAMENT_PLAYERS).optional(),
     gamesPerRound: z.int().min(1).max(256).optional(),

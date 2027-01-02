@@ -48,6 +48,8 @@ test('多名 AI 的组队、混战和循环联赛在独立沙箱中运行，换�
       assert.deepEqual(playback.state.tanks.map(t => t.kills), game.kills);
       assert.deepEqual(playback.state.tanks.map(t => t.alive), game.survivors);
       assert.deepEqual(game.botFailures, {});
+      assert.equal(game.decisions?.length, game.players.length);
+      assert.ok(game.decisions?.every((time: { count: number } | null) => time && time.count > 0));
       if (game.round === 2) {
         const first = summary.games[index - games.length / 2];
         assert.equal(game.seed, first.seed);
@@ -56,7 +58,12 @@ test('多名 AI 的组队、混战和循环联赛在独立沙箱中运行，换�
     }
   }
   const repeat = () => runtime.simulateMatch(bots.slice(0, 2), '', rules, 30, 777, signal);
-  assert.deepEqual(await repeat(), await repeat());
+  const first = await repeat();
+  const second = await repeat();
+  const withoutTiming = (value: typeof first) => ({
+    ...value, summary: { ...value.summary, games: value.summary.games.map(({ decisions: _decisions, ...game }) => game) },
+  });
+  assert.deepEqual(withoutTiming(first), withoutTiming(second));
 });
 
 test('异常、超时、异步、违规导入和非法操作只淘汰当局故障车，且可回放', async () => {

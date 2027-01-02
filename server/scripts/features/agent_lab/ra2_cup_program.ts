@@ -10,7 +10,7 @@ import type { CompetitionClock } from './competition_clock.js';
 import {
   ADAPTIVE, ADAPTIVE_TEAM, CUP_PLAN, CUP_STAGES, cupNames, cupSeats, cupSource, defaultPlan, versionId, type CupRecord, type CupRun,
 } from './ra2_cup_field.js';
-import { readRa2Review, type Ra2Service } from './ra2_simulation.js';
+import { readRa2Review, type Ra2Service, type Ra2MatchSaved } from './ra2_simulation.js';
 import { TIMEOUT_LABELS } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
 
 export const CUP_TOOLS = { plan: 'set_cup_plan', history: 'list_cup_games' } as const;
@@ -90,10 +90,14 @@ export class Ra2CupProgram {
   }
 
   /** 正式赛仅开放本阶段开始前锁定的 ID。个人模拟录像走本轮工作区。 */
-  review(ownIds: Set<string>, input: unknown) {
+  async review(ownIds: Set<string>, input: unknown) {
     const replayId = (input as { replayId?: string })?.replayId;
     const game = this.games.find(g => g.replayId === replayId);
-    if (!game) return readRa2Review(this.workspace, ownIds, input);
+    if (!game) {
+      const prior = replayId && ownIds.has(replayId) && this.cup.runs.find(r =>
+        r.stage === this.run.stage && r.team === this.run.team && r.id !== this.run.id && r.tests.some(t => t.replayId === replayId));
+      return readRa2Review(prior ? await this.root.openChild(prior.id) : this.workspace, ownIds, input);
+    }
     const index = game.teams.indexOf(this.run.team);
     return readRa2Review(this.root, this.officialIds, input, index === -1 ? 0 : index * 2 + 1);
   }
@@ -125,7 +129,7 @@ export class Ra2CupProgram {
       taskPrompt: ['你是第 ' + (team + 1) + ' 队的 AI，当前阶段 ' + stage + '。' + task, lineup, budget, WORK_PACING,
         '正式赛目标上限 ' + this.cup.simulation.maxTicks + ' 帧，训练 ' + this.cup.simulation.practiceTicks +
           ' 帧。' + TIMEOUT_LABELS[this.cup.timeoutRule ?? 'draw'] + '。队友独立决策，不能直接指挥或通信。自己出局后队友仍可能取胜。',
-        '默认安排 ' + JSON.stringify(plan) + '。请先查时间、规则和地图资料，明确选择自己的站位。',
+        '默认安排 ' + JSON.stringify(plan) + '。先用 get_remaining_time 查询实际剩余毫秒，再查看规则和必要的地图资料，明确选择自己的站位。',
         ...(stage === 'L1' ? [] : ['先用 read_bot 读取本人上一版，再用 list_cup_games、read_ra2_replay 复盘。至少进行一批有针对性的实测，优先用历史对手。']),
         ...(previousAttempt ? ['本阶段上次会话未改稿、未训练或确认交卷。继续原计时，剩余 ' + previousAttempt.remainingMs +
           ' 毫秒。比赛工具可用。改进并实测后及时 submit_bot。如决定保留原稿，也请调用 finalize_bot 确认。'] : []),
@@ -145,7 +149,7 @@ export class Ra2CupProgram {
   }
 
   /** 每批在同一张图上下边各打一局，历史陪练使用当时正式比赛的代码与站位。 */
-  async benchmark(source: string, batch: number, signal: AbortSignal) {
+  async benchmark(source: string, batch: number, signal: AbortSignal, onMatchSaved?: Ra2MatchSaved) {
     const { plan } = this.run;
     const rival = this.opponents.get(plan.opponent);
     const opponent = rival && await cupSource(this.root, rival);
@@ -168,9 +172,14 @@ export class Ra2CupProgram {
       const { winnerTeam, stats, botFailures, roster, reason, tick, map } = summary;
       const id = randomUUID();
       const result = winnerTeam === null ? RA2_RESULT.draw : winnerTeam === 1 ? RA2_RESULT.win : RA2_RESULT.loss;
-      return { id, replay, practice: { replayId: id, hash, batch, side, opponent: plan.opponent, result, summary },
-        item: { replayId: id, result, side, seed, map, tick, roster, reason, stats, failure: botFailures[0],
-          timeoutRule: summary.timeoutRule, timeoutScores: summary.timeoutScores } };
+      // 每局结束即归档，取消其他并发局时已完成的录像仍保留。
+      await this.workspace.writeReplay(id, replay);
+      this.run.tests.push({ replayId: id, hash, batch, side, opponent: plan.opponent, result, summary });
+      await this.checkpoint();
+      const item = { replayId: id, result, side, seed, map, tick, roster, reason, stats, decisions: summary.decisions, failure: botFailures[0],
+        timeoutRule: summary.timeoutRule, timeoutScores: summary.timeoutScores };
+      await onMatchSaved?.(item);
+      return { id, replay, practice: { replayId: id, hash, batch, side, opponent: plan.opponent, result, summary }, item };
     });
     let games;
     try { games = await Promise.all(tasks); }
@@ -180,14 +189,12 @@ export class Ra2CupProgram {
       throw error;
     } finally { this.training.clear(); }
     signal.throwIfAborted();
-    await this.workspace.writeReplayBatch(games);
-    this.run.tests.push(...games.map(g => g.practice));
-    await this.checkpoint();
     const matches = games.map(g => g.item);
     const count = (result: string) => matches.filter(m => m.result === result).length;
     const passed = matches.every(m => !m.failure && m.stats[0].produced > 0);
     const report = JSON.stringify({
-      opponent: plan.opponent, wins: count(RA2_RESULT.win), losses: count(RA2_RESULT.loss), draws: count(RA2_RESULT.draw), matches,
+      opponent: plan.opponent, wins: count(RA2_RESULT.win), losses: count(RA2_RESULT.loss), draws: count(RA2_RESULT.draw),
+      matches: matches.map(({ decisions: _decisions, ...item }) => item),
       advice: (passed ? '本稿通过运行检查。你是玩家 1，玩家 2 是队友。' : '需每局正常运行且完成至少一项生产。')
         + (batch === config.maxTestBatches
           ? '训练已用完。新改动无法再实测。请复盘后选择已通过的稿件或保留已提交版本，确认选边并交卷。'

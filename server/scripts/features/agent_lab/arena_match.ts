@@ -70,6 +70,14 @@ export class ArenaMatch {
     return match;
   }
 
+  /** 创建新一届，复用报名配置及种子。原来的每份工作区和录像保留在原比赛。 */
+  static async restart(owner: ArenaOwner, r: ArenaRecord, maxSourceBytes: number) {
+    const { game, name, seed, stages, scoring, trainingConcurrency, autoPlay, playback, entrants, configId, simulation, maxTurns } = r;
+    return ArenaMatch.create(owner, game, {
+      name, seed, stages, scoring, trainingConcurrency, autoPlay, playback, seats: entrants, configId,
+    }, entrants, { id: configId, runtime: { simulation, maxTurns } }, maxSourceBytes);
+  }
+
   static async open(owner: ArenaOwner, game: ArenaGame, id: string, maxSourceBytes: number) {
     const root = await AgentWorkspace.open(arenaFolder(owner, game), id, maxSourceBytes);
     const data = await root.readMetadata<ArenaRecord>(MANIFEST);
@@ -155,7 +163,7 @@ export class ArenaMatch {
       game: r.game, scoring: r.scoring, seed: r.seed, maxTurns: r.maxTurns, startedAt: r.startedAt,
       finishedAt: current ? r.finishedAt : undefined,
       configId: r.configId, stages: r.stages, entrants: r.entrants.map(({ name, aiUserId, runtime }) => ({ name, aiUserId, runtime })),
-      autoPlay: r.autoPlay, playback: r.playback, trainingConcurrency: r.trainingConcurrency,
+      autoPlay: r.autoPlay, playback: r.playback, nextPlayback: r.nextPlayback, trainingConcurrency: r.trainingConcurrency,
       games, tables, totals, active: current ? this.active : undefined, exhibitions: current ? r.exhibitions : [],
       limit: stagedGameCount(r.stages, r.entrants.length, arenaCapacity(r.game), true),
       runs: r.runs.filter(run => run.stage <= end).map(run => {
@@ -212,6 +220,11 @@ export class ArenaMatch {
         const stage = r.stages[r.stage];
         const completed = r.games.filter(g => g.stageIndex === r.stage);
         const lastRound = completed.at(-1)?.round ?? 0;
+        if (r.games.length && lastRound !== draw.round && r.nextPlayback === 'pause') {
+          delete r.nextPlayback;
+          r.status = 'paused';
+          return;
+        }
         const window = arenaWindow(stage, lastRound, draw.round);
         if (window) {
           const { afterRound, settings } = window;
@@ -240,6 +253,15 @@ export class ArenaMatch {
         if (r.autoPlay === false && !r.startedAt && !r.games.length && !startingReady) {
           r.status = 'ready';
           return;
+        }
+        if (r.nextPlayback && lastRound !== draw.round) {
+          if (r.nextPlayback === 'pause') {
+            delete r.nextPlayback;
+            r.status = 'paused';
+            return;
+          }
+          r.playback = r.nextPlayback;
+          delete r.nextPlayback;
         }
         r.startedAt ??= new Date().toISOString();
         r.status = 'playing';

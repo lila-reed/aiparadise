@@ -1,13 +1,14 @@
 import { getSqliteManager, registerSqliteExtension } from '../../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import type { SqliteDatabase } from '../../../lilanode/server/scripts/sqlite/connection_types.js';
 import type { AgentMatchRow } from '../../../lilanode/server/scripts/sqlite/agent_run_store.js';
-import { AGENT_RUN_STATUS } from '../../../resources/scripts/common/agent_lab_protocol.js';
+import { AGENT_EVENT, AGENT_RUN_STATUS } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import type { CompetitionGame } from './match_archive.js';
 import { RA2_GAME } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
 import { CUP_GAME } from './ra2_cup_field.js';
 
 const EXTENSION = 'agent_match_history';
 /** 中场任务单独归档，避免一位选手多次改稿抬高报名人数。 */
+export const TRAINING_GAME = 'training-game';
 export const RA2_REVISION = 'ra2_revision';
 interface Labels { title: string; category: string; stopped: number }
 
@@ -41,6 +42,46 @@ function createMatchHistory(db: SqliteDatabase) {
       const rows = db.prepare("SELECT DISTINCT category FROM ra2_match_labels WHERE owner=? AND game=? AND category<>'' ORDER BY category")
         .all(owner, game) as { category: string }[];
       return rows.map(row => row.category);
+    },
+    /** 恢复原任务和事件链。仅同一场未提交的席位可重新排队。 */
+    resumeOpening(owner: number, id: string, runs: string[], game: CompetitionGame) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const reset = db.prepare(`UPDATE agent_runs SET status=?, error=NULL, result=NULL, updated_at=CURRENT_TIMESTAMP
+          WHERE owner_id=? AND game=? AND match_id=? AND id=? AND status IN (?,?) AND source_hash IS NULL`);
+        for (const run of runs) {
+          const { changes } = reset.run(AGENT_RUN_STATUS.queued, owner, game, id, run,
+            AGENT_RUN_STATUS.interrupted, AGENT_RUN_STATUS.failed);
+          if (Number(changes) !== 1) throw new Error('该席位的交卷状态已改变');
+        }
+        if (game === RA2_GAME) this.edit(owner, game, id, { stopped: 0 });
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    /** 意外退出时恢复最近的净用时。 */
+    saveClock(id: string, remaining: number) {
+      db.prepare('UPDATE agent_runs SET remaining_ms=? WHERE id=? AND status=?')
+        .run(remaining, id, AGENT_RUN_STATUS.running);
+    },
+    /** 仅取次数、战报以及实际成功的陪练设置，跳过推理文本与模型生成的源码。 */
+    openingEvents(run: string, trainingTool: string) {
+      return db.prepare(`SELECT type, CASE WHEN type=? THEN json_object('toolName',json_extract(data,'$.toolName'))
+        ELSE data END AS data FROM agent_run_events WHERE run_id=?
+        AND (type IN (?,?,?) OR (type=? AND json_extract(data,'$.toolName')=?)) ORDER BY id`)
+        .all(AGENT_EVENT.toolCall, run, AGENT_EVENT.toolCall, AGENT_EVENT.benchmark, TRAINING_GAME, AGENT_EVENT.toolResult, trainingTool) as { type: string; data: string }[];
+    },
+    /** 按回放 ID 合并实时落盘的训练局和早期按批保存的战报。 */
+    trainingGames(run: string) {
+      const rows = db.prepare('SELECT type,data FROM agent_run_events WHERE run_id=? AND type IN (?,?) ORDER BY id')
+        .all(run, TRAINING_GAME, AGENT_EVENT.benchmark) as { type: string; data: string }[];
+      const games = new Map<string, unknown>();
+      for (const row of rows) {
+        const data = JSON.parse(row.data);
+        for (const item of row.type === TRAINING_GAME ? [data] : data.matches ?? []) {
+          if (item.replayId && !games.has(item.replayId)) games.set(item.replayId, item);
+        }
+      }
+      return [...games.values()];
     },
     /** 只移除本人的这一场及其改稿任务。事件由外键级联删除。 */
     remove(owner: number, game: string, id: string) {

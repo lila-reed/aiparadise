@@ -9,6 +9,7 @@ import {
 } from '../../../resources/scripts/common/games/snake01/index.js';
 import { createSnakeSeats } from '../../../resources/scripts/common/games/snake01/snake_rules.js';
 import { renderAgentText } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_text.ts';
+import { decisionTimer } from './decision_time.mjs';
 
 const CANDIDATE = SNAKE01_MATCH.candidatePlayerId;
 const BASELINE = SNAKE01_MATCH.baselinePlayerId;
@@ -32,6 +33,13 @@ const REPLAY_EXPORT_MARGIN_MS = 1500;
 const workerStartedAt = performance.now();
 const RANDOM_SCALE = MAX_MATCH_SEED + 1;
 const LIVE_TICK_MS = 100;
+
+/** 计时包围实际方向决策，包括失败的调用。 */
+function timedBot(bot, timer) {
+  const decide = bot.getDirection.bind(bot);
+  bot.getDirection = () => timer.measure(decide);
+  return bot;
+}
 
 /** 以单调时钟推进，等待时间不占用原有计算预算。 */
 async function playLiveGame(game, maxTurns, deadline, players, progress) {
@@ -228,16 +236,17 @@ function runMatch(quickJS, data, { seed, mode, seat }, includeReplay) {
       isSystemBot ? SNAKE01_MATCH.systemBotUsername : identity?.username, identity?.nickname);
   });
   const game = new SnakeGame(config, seed);
+  const timers = order.map(() => decisionTimer());
   const sandbox = source === null ? null : loadBot(quickJS, source, interfaceSource, settings, seed);
   try {
     const playerNumber = order.indexOf(CANDIDATE) + FIRST_BOT_PLAYER_NUMBER;
     if (sandbox) sandbox.start(playerNumber);
-    for (const id of order) {
+    for (const [index, id] of order.entries()) {
       const bot = id === CANDIDATE && sandbox ? new SandboxedBot(sandbox) : new SnakeGameBotExample();
-      new SnakeGameBotContainer(bot).registerToGame(game, id);
+      new SnakeGameBotContainer(timedBot(bot, timers[index])).registerToGame(game, id);
     }
     const replay = playGame(game, settings.maxTurns);
-    const summary = { mode, seed, seat, ...summarizeGame(game, replay) };
+    const summary = { mode, seed, seat, ...summarizeGame(game, replay), decisions: timers.map(timer => timer.summary()) };
     if (includeReplay) return { summary, replay };
     const lastTurn = replay.turns.at(-1);
     const before = replay.turns.at(-2)?.players ?? replay.players;
@@ -289,6 +298,7 @@ async function runCompetition(quickJS, { bots, interfaceSource, settings, rules,
   const sizeScale = Math.sqrt((rules.width * rules.height) / (settings.width * settings.height));
   const matchSettings = { ...settings, turnTimeoutMs: settings.turnTimeoutMs * Math.max(1, sizeScale) };
   const sandboxes = [];
+  const timers = bots.map(() => decisionTimer());
   try {
     for (const [index, { source, playerId }] of bots.entries()) {
       let sandbox;
@@ -303,7 +313,7 @@ async function runCompetition(quickJS, { bots, interfaceSource, settings, rules,
         }
       }
       const bot = source === null ? new SnakeGameBotExample() : new CompetitionBot(sandbox, playerId, failures);
-      new SnakeGameBotContainer(bot).registerToGame(game, playerId);
+      new SnakeGameBotContainer(timedBot(bot, timers[index])).registerToGame(game, playerId);
     }
     const turnBudget = bots.length * matchSettings.turnTimeoutMs;
     const reserve = Math.min(settings.workerTimeoutMs / 2, turnBudget + REPLAY_EXPORT_MARGIN_MS);
@@ -311,7 +321,7 @@ async function runCompetition(quickJS, { bots, interfaceSource, settings, rules,
     const replay = live ? await playLiveGame(game, maxTurns, deadline, bots) : playGame(game, maxTurns, deadline);
     const summary = summarizeGame(game, replay);
     return { summary: { seed, ...summary, timeLimitReached: summary.truncated && game.turnCount < maxTurns,
-      botFailures: Object.fromEntries(failures) }, replay };
+      botFailures: Object.fromEntries(failures), decisions: timers.map(timer => timer.summary()) }, replay };
   } finally {
     for (const sandbox of sandboxes) sandbox.close();
   }
@@ -334,6 +344,7 @@ async function runArena(quickJS, { seats, interfaceSource, settings, rules, fixt
   const scale = Math.sqrt((rules.width * rules.height) / (settings.width * settings.height));
   const matchSettings = { ...settings, turnTimeoutMs: settings.turnTimeoutMs * Math.max(1, scale) };
   const sandboxes = [];
+  const timers = seats.map(() => decisionTimer());
   try {
     for (const [index, seat] of seats.entries()) {
       let sandbox = null;
@@ -348,7 +359,7 @@ async function runArena(quickJS, { seats, interfaceSource, settings, rules, fixt
       }
       const bot = seat.source === null ? new SnakeGameBotExample()
         : new CompetitionBot(sandbox, seat.playerId, failures);
-      new SnakeGameBotContainer(bot).registerToGame(game, seat.playerId);
+      new SnakeGameBotContainer(timedBot(bot, timers[index])).registerToGame(game, seat.playerId);
     }
     const budget = seats.filter(seat => seat.source !== null).length * matchSettings.turnTimeoutMs;
     const reserve = Math.min(settings.workerTimeoutMs / 2, budget + REPLAY_EXPORT_MARGIN_MS);
@@ -383,7 +394,7 @@ async function runArena(quickJS, { seats, interfaceSource, settings, rules, fixt
         winnerTeam: firstTeams.length === 1 ? firstTeams[0] : null,
         stopReason: livingTeams.size > 1 ? 'timeout' : 'elimination',
         ranks, scores: stats.map(item => item.kills), stats, tick: game.turnCount,
-        botFailures: Object.fromEntries(failures),
+        botFailures: Object.fromEntries(failures), decisions: timers.map(timer => timer.summary()),
       },
       replay,
     };
@@ -399,20 +410,30 @@ function benchmark(quickJS, data) {
   const duelCount = matchesPerTest - soloCount;
   const solo = [];
   const duel = [];
+  const save = game => parentPort.postMessage({ benchmark: game });
   /** 优先使用配置中的种子，再从最后一个种子向后取值。 */
   const seedAt = (index) => benchmarkSeeds[index]
     ?? (benchmarkSeeds.at(-1) + index - benchmarkSeeds.length + 1) % RANDOM_SCALE;
   for (let index = 0; index < soloCount; index++) {
     const seed = seedAt(index);
     const args = { seed, mode: MATCH_MODE.solo, seat: PRIMARY_MATCH_SEAT };
-    const candidate = runMatch(quickJS, data, args, false).summary;
-    const baseline = runMatch(quickJS, { ...data, source: null }, args, false).summary;
+    const candidateGame = runMatch(quickJS, data, args, true);
+    const baselineGame = runMatch(quickJS, { ...data, source: null }, args, true);
+    const { decisions: _candidateTimes, ...candidate } = candidateGame.summary;
+    const { decisions: _baselineTimes, ...baseline } = baselineGame.summary;
+    const difference = candidate.players[0].survivalTurns - baseline.players[0].survivalTurns;
+    save({ ...candidateGame, candidateSeat: 0, result: difference > 0 ? '胜' : difference < 0 ? '负' : '平' });
+    save({ ...baselineGame, candidateSeat: null, result: difference < 0 ? '胜' : difference > 0 ? '负' : '平' });
     solo.push({ seed, candidate: candidate.players[0], baseline: baseline.players[0], eliminated: candidate.eliminations[CANDIDATE] });
   }
   for (let index = 0; index < duelCount; index++) {
-    duel.push(runMatch(quickJS, data, {
+    const game = runMatch(quickJS, data, {
       seed: seedAt(index), mode: MATCH_MODE.duel, seat: index % STARTING_DIRECTIONS.length,
-    }, false).summary);
+    }, true);
+    const { decisions: _times, ...summary } = game.summary;
+    duel.push(summary);
+    save({ ...game, candidateSeat: index % STARTING_DIRECTIONS.length,
+      result: summary.winner === CANDIDATE ? '胜' : summary.winner === BASELINE ? '负' : '平' });
   }
   const wins = duel.filter(match => match.winner === CANDIDATE).length;
   const losses = duel.filter(match => match.winner === BASELINE).length;

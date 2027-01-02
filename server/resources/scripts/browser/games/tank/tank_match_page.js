@@ -1,3 +1,4 @@
+import { competitionMetrics } from '../../shared/competition_metrics.js';
 import { avatarStack, bindPlayerCard } from '../../shared/player_card.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
 import { competitionPreferences } from '../../shared/competition_preferences.js';
@@ -8,8 +9,10 @@ import { AGENT_LAB_API as API, COMPETITION_STATUS } from '../../../common/agent_
 import { TANK_ARENAS } from '../../../common/games/tank/tank_protocol.js';
 import { TANK_FORMATS, tankFixtures } from '../../../common/games/tank/tank_tournament.js';
 import { element, icon, node, selectChoice, setupTankPage, TEAMS } from './tank_ui.js';
-import { MATCH_ROOT, clearResult, inspectPlayer, renderResult, request } from './tank_match_results.js';
+import { MATCH_ROOT, clearResult, inspectPlayer, renderResult, request, watch } from './tank_match_results.js';
 
+const dashboard = competitionMetrics('tank', request, openMatch, notify, g => g.kind === 'official' ? watch(g.index)
+  : watch(0, '/' + match.id + '/players/' + g.runId + '/tests/' + g.replayId));
 const POLL_MS = 1500;
 const STATUS = { running: '编程中', queued: '排队中', completed: '已交卷', interrupted: '已中断', failed: '未交卷' };
 const RUNTIME = { mastra: 'Mastra', codex: 'Codex' };
@@ -168,6 +171,7 @@ function update() {
 
 /** 切换比赛时使旧轮询失效。地址栏只记录比赛 ID，鉴权仍由服务端执行。 */
 function changeView(id) {
+  dashboard(null);
   viewer.update();
   viewRevision++;
   clearTimeout(timer);
@@ -186,6 +190,7 @@ function changeView(id) {
 /** 成绩页切换既有模拟时同步显示当时的赛制，方便固定种子交叉比较。 */
 function showSeries(series) {
   currentSeries = series;
+  dashboard({ id: match.id, players: match.players, simulation: series.id, finished: Boolean(series.summary) });
   setRules(series.summary.rules);
   renderResult(match, series);
   element('series-nav').hidden = !series.previousId && !laterSeries.length;
@@ -290,6 +295,9 @@ async function openMatch(id) {
     notify();
     busy = false;
     match = data;
+    const restart = data.cancellation && !data.simulation && !data.progress?.running && data.status !== COMPETITION_STATUS.running;
+    dashboard({ id, players: data.players, restart,
+      resume: restart && !data.players.some(p => p.status !== 'completed' && p.countdown?.remainingMs === 0) });
     viewer.update(data.progress?.running && data.progress.playback === 'live' ? MATCH_ROOT + path + '/view' : null);
     roster = data.players;
     setRules(data.simulation?.summary.rules ?? data.rules);

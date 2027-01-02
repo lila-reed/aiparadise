@@ -1,6 +1,7 @@
 import { runSimulationWorker } from './simulation_worker.js';
 import { localLiveLimits, type LocalFrame } from './local_live.js';
 import type { ArenaFixture, ArenaHighlight, ArenaResult, ArenaSeat } from './arena_types.js';
+import type { DecisionTime } from './decision_time.mjs';
 import { TANK_ARENAS, TANK_GAME, TANK_REPLAY_VERSION } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
 import { TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
 import { tankReplayGames, TankPlayback } from '../../../resources/scripts/common/games/tank/tank_match.js';
@@ -24,7 +25,8 @@ export async function playTankArena(settings: unknown, rules: unknown, seats: Ar
   void rules;
   const result = await runSimulationWorker<{
     summary: { winnerTeam: number | null; reason: string; tick: number; kills: number[]; survivors: boolean[];
-      deathTicks: number[]; shots: number[]; highlights: ArenaHighlight[]; botFailures: Record<string, string> };
+      deathTicks: number[]; shots: number[]; highlights: ArenaHighlight[]; botFailures: Record<string, string>;
+      decisions?: (DecisionTime | null)[] };
     replay: Record<string, unknown>;
   }>(WORKER_URL, { operation: 'arena', live: Boolean(onView), seats: players, settings: safeSettings, options: {
     seed: fixture.seed, teams: fixture.teams.map(team => team - 1), arena: fixture.map, maxTicks: safeSettings.maxTicks,
@@ -54,7 +56,7 @@ export async function playTankArena(settings: unknown, rules: unknown, seats: Ar
     scores: summary.kills, tick: summary.tick,
     stats: rows.map(row => ({ kills: row.kills, survival: row.death, shots: row.shots,
       alive: Number(row.alive) })),
-    botFailures: summary.botFailures, highlights: summary.highlights,
+    botFailures: summary.botFailures, highlights: summary.highlights, decisions: summary.decisions,
   }, replay };
 }
 

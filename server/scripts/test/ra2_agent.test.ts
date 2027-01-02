@@ -14,6 +14,7 @@ import { LLMConfig } from '../../lilanode/server/scripts/llm_apis/config.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
+import { openingProgress, requestDiagnostic } from '../features/agent_lab/ra2_recovery.js';
 import { trainingService } from '../features/agent_lab/ra2_training.js';
 import { ra2RulesFor } from '../features/agent_lab/ra2_configuration.js';
 import { AgentWorkspace, hashSource } from '../features/agent_lab/agent_workspace.js';
@@ -204,6 +205,54 @@ test('红警的对照报告、录像翻页和代码隔离仅限本席位实际�
   await assert.rejects(readRa2Review(workspace, new Set(), { section: 'events', replayId }), /本任务/);
   await assert.rejects(readRa2Review(workspace, allowed, { section: 'commands', replayId: '../bot.js' }));
   await assert.rejects(readRa2Review(workspace, allowed, { section: 'overview', replayId, path: 'bot.js' }));
+});
+
+test('旧档续编退回取消训练，校验草稿版本，保留陪练设置、已用额度与录像权限', async t => {
+  const id = randomUUID();
+  const workspace = await AgentWorkspace.open('ra2_test_records', id, 10000, true);
+  t.after(() => rm(new URL('../../../.bin/ra2_test_records/' + id, import.meta.url), { recursive: true, force: true }));
+  const hash = await workspace.writeDraft('class EditedBot {}');
+  const replayId = randomUUID();
+  const training = { map: 'xmp32s8', opponents: ['adaptive'] };
+  const event = (type: string, data: object) => ({ type, data: JSON.stringify(data) });
+  const events = [
+    event('tool-call', { toolName: RA2_TOOLS.knowledge }),
+    event('tool-call', { toolName: RA2_TOOLS.review }),
+    event('tool-result', { args: training, result: { report: JSON.stringify(training) } }),
+    event('benchmark', { hash, passed: false, report: '比赛已取消：模型中断' }),
+    event('benchmark', { hash, passed: false, report: '对局已取消' }),
+    event('benchmark', { hash, passed: true, matches: [{ replayId }] }),
+  ];
+  const restored = await openingProgress(workspace, 12345, events);
+  assert.deepEqual([restored.batches, restored.knowledge, restored.reviews, restored.remainingMs], [1, 1, 1, 12345]);
+  assert.deepEqual(restored.training, training);
+  assert.equal(restored.passed, true);
+  assert.deepEqual([...restored.recordings], [replayId]);
+  await workspace.writeDraft('class NewBot {}');
+  assert.equal((await openingProgress(workspace, 12345, events)).passed, false);
+  const diagnostic = requestDiagnostic(new Error('private', { cause: { code: 'ECONNRESET', statusCode: 502, body: 'private' } }));
+  assert.deepEqual(diagnostic, { name: 'Error', code: 'ECONNRESET', status: 502 });
+});
+
+test('同一轮保持原播放方式，下轮前可以更改，不改变已封存的赛制', async () => {
+  const { service } = localService();
+  const modes: string[] = [];
+  const play = service.play;
+  service.play = (...args) => {
+    modes.push(args[10]?.playback ?? '');
+    return play(...args);
+  };
+  const runtime = createRa2Runtime(configuration.simulation, service);
+  const bots = Array.from({ length: 3 }, (_, i) => ({ nickname: 'Bot' + i, playerId: randomUUID(), source: 'class EditedBot {}' }));
+  const rules = { ...RULES, rounds: 3, slots: [], roundRules: true, drawRules: true, playback: 'simulate' };
+  let round = 0;
+  const result = await runtime.simulateMatch(bots, '', rules, 900, 123, new AbortController().signal, {
+    starting() {}, save: async () => {}, checkpoint: async () => {},
+    beforeRound() { round++; },
+    playback: () => round === 2 ? 'live' : 'simulate',
+  });
+  assert.deepEqual(modes, [...Array(3).fill('simulate'), ...Array(3).fill('live'), ...Array(3).fill('simulate')]);
+  assert.equal(result.summary.rules.playback, 'simulate');
 });
 
 test('杯赛从已保存的战报恢复晋级队伍，拒绝错签、错配和缺失的录像', async t => {
@@ -593,6 +642,17 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   await api(ROOT, { ...payload, rules: { ...RULES, slots: [RULES.slots[0]] } }, 400);
   await api(ROOT, { ...payload, rules: { ...RULES, slots: [], format: 'team2' }, seats: [...seats, ...seats] }, 400);
   assert.equal(fixture.calls.length, 0);
+  // 模拟 GLM 一类无状态码的流式异常。重试必须在同一席位上进行，不应取消其他选手。
+  const createSession = manager.createGameSession.bind(manager);
+  let streamInterrupted = false;
+  t.mock.method(manager, 'createGameSession', async (...args: Parameters<typeof createSession>) => {
+    const session = await createSession(...args);
+    if (!streamInterrupted && args[0].runtime === 'mastra') {
+      streamInterrupted = true;
+      t.mock.method(session, 'generate', async () => { throw new Error('unexpected stream end'); }, { times: 1 });
+    }
+    return session;
+  });
   const created = await api(ROOT, payload, 202);
   const path = ROOT + '/' + created.id;
   await api(path + '/replays', {}, 409);
@@ -612,6 +672,11 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   await api(path + '/invite', { gameId: 'other' }, 409);
   await api(path + '/invite', { gameId: 'live-1', choices: [0] }, 400);
   await api(path + '/invite', { gameId: 'live-1' }, 403);
+  await api(path + '/playback', { playback: 'pause' }, 404, outsider);
+  await api(path + '/playback', { playback: 'live' }, 409);
+  await api(path + '/playback', { playback: 'simulate' });
+  assert.equal((await api(path)).progress.nextPlayback, 'simulate');
+  await api(path + '/playback', { playback: 'pause' });
   firstGame.resolve();
   const poll = async () => {
     const deadline = Date.now() + 30_000;
@@ -624,10 +689,24 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
     assert.ok(!match.progress?.running);
     return match;
   };
+  const paused = await poll();
+  assert.equal(paused.simulation.incomplete, true);
+  assert.equal(paused.simulation.summary.games.length, 1);
+  assert.equal(state.games, 1);
+  await api(path + '/replays', { resumeId: paused.simulation.id, playback: 'live' }, 503);
+  await api(path + '/replays', { resumeId: paused.simulation.id, playback: 'simulate' }, 202);
   const match = await poll();
+  assert.equal(match.simulation.id, paused.simulation.id);
+  assert.deepEqual(match.simulation.summary.games[0], paused.simulation.summary.games[0]);
   assert.deepEqual(state.opponents, Array(4).fill('adaptive'));
   const calls = fixture.calls.length;
   const first = match.simulation;
+  await api(path + '/restart-opening', {}, 409);
+  await api(path + '/metrics', undefined, 404, outsider);
+  const metrics = await api(path + '/metrics');
+  assert.equal(metrics.overall.length, 2);
+  assert.equal(metrics.games.filter((g: any) => g.kind === 'training').length, 4);
+  assert.ok(metrics.programs.every((p: any) => p.lines && p.tools.test_bot === 1 && p.submissions === 1));
   assert.equal(first.summary.games.length, 2);
   const profile = await api('/profiles/' + seats[0].aiUserId + '/ra2');
   assert.equal(profile.stats.entries, 1);
@@ -651,6 +730,8 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.equal(published.items[1].published, false);
   assert.equal((await api(bots, { runId, publish: false })).items[0].published, false);
   const events = (await api(left)).events;
+  assert.equal(streamInterrupted, true);
+  assert.equal(events.filter((event: { type: string }) => event.type === 'model-retry').length, 1);
   const batch = events.find((event: { type: string }) => event.type === 'benchmark');
   assert.equal(batch.matches.length, 2);
   const download = '/tests/' + batch.matches[0].replayId;
@@ -865,6 +946,38 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.equal(stopped.live, false);
   assert.ok(stopped.stopped);
   assert.ok(stopped.players.every((p: { status: string }) => p.status === 'interrupted'));
+  // 沿用原席位、倒计时和工作区；中断的训练没有产出战报，不应令唯一一次训练额度失效。
+  await api(pausedPath + '/restart-opening', {}, 404, outsider);
+  await api(pausedPath + '/restart-opening', { seed: 1 }, 400);
+  const newOpening = await api(pausedPath + '/restart-opening', {}, 202);
+  assert.notEqual(newOpening.id, stopping.id);
+  const newPath = ROOT + '/' + newOpening.id;
+  await api(newPath + '/stop', {});
+  const restarted = await api(newPath);
+  assert.deepEqual(restarted.rules, stopped.rules);
+  assert.ok(restarted.players.every((p: any, i: number) => p.runId !== stopped.players[i].runId));
+  await api(newPath + '/delete', { id: newOpening.id });
+  await api(pausedPath + '/resume-opening', {}, 404, outsider);
+  await api(pausedPath + '/resume-opening', { seed: 1 }, 400);
+  state.hold = false;
+  const resumedOpening = await api(pausedPath + '/resume-opening', {}, 202);
+  assert.equal(resumedOpening.resumed, 6);
+  await api(pausedPath + '/resume-opening', {}, 409);
+  let recovered;
+  const until = Date.now() + 30_000;
+  do {
+    await delay(80);
+    recovered = await api(pausedPath);
+  } while (recovered.live && Date.now() < until);
+  assert.equal(recovered.status, 'ready', JSON.stringify(recovered.cancellation));
+  assert.equal(recovered.stopped, 0);
+  assert.equal(recovered.simulation, null);
+  for (const [i, seat] of recovered.players.entries()) {
+    assert.equal(seat.runId, stopped.players[i].runId);
+    assert.ok(seat.countdown.remainingMs <= stopped.players[i].countdown.remainingMs);
+  }
+  await api(pausedPath + '/resume-opening', {}, 409);
+  state.hold = true;
   await api(pausedPath + '/delete', { id: stopping.id });
   await api(pausedPath + '/stop', {}, 404);
 

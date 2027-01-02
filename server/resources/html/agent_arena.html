@@ -11,6 +11,7 @@
   <link id="engine-theme" rel="stylesheet" href="../css/tank.css">
   <link rel="stylesheet" href="../css/agent_arena.css">
   <script type="module" src="../scripts/browser/arena/entry.js"></script>
+  <link rel="stylesheet" href="../css/competition_metrics.css">
 </head>
 <body class="arena">
   <header id="user-bar-host" class="site-topbar" data-page-name="AI 编程赛"></header>
@@ -50,7 +51,7 @@
       <div class="arena-main">
         <form id="setup" hidden>
           <div class="section-heading"><h2>创建赛事</h2><select id="preset" aria-label="赛程模板">
-            <option value="ranking">双阶段混战排名赛</option><option value="cup">循环联赛 → 单败淘汰</option>
+            <option value="three">混战排名 → 瑞士轮 → 双败淘汰</option><option value="ranking">双阶段混战排名赛</option><option value="cup">循环联赛 → 单败淘汰</option>
             <option value="swiss">瑞士轮 → 双败淘汰</option><option value="solo">单阶段联赛</option>
           </select></div>
           <section class="arena-box">

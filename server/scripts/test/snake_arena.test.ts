@@ -1,3 +1,4 @@
+import { decisionHistogram } from '../features/agent_lab/decision_time.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -26,6 +27,12 @@ test('Snake01 arena produces rank, seat statistics, and native replay', async ()
   assert.equal(result.summary.ranks.length, 3);
   assert.equal(result.summary.scores.length, 3);
   assert.equal(result.summary.stats.length, 3);
+  assert.equal(result.summary.decisions?.length, seats.length);
+  for (const time of result.summary.decisions ?? []) {
+    assert.ok(time && time.count > 0 && time.totalUs >= 0 && time.maxUs >= time.medianUs);
+    assert.equal(decisionHistogram(time).reduce((count: number, [, n]: [number, number]) => count + n, 0), time.count);
+  }
+  assert.ok(!('decisions' in result.replay));
   assert.deepEqual(result.summary.highlights, snakeBattleHighlights(result.replay));
   for (const [i, item] of result.summary.highlights!.entries()) {
     assert.equal(item.reason === 'survived', Boolean(result.summary.stats[i].alive));

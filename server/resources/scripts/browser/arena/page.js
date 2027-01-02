@@ -1,3 +1,5 @@
+import { competitionMetrics } from '../shared/competition_metrics.js';
+import { roundPlayback } from '../shared/competition_execution.js';
 import { avatarStack } from '../shared/player_card.js';
 import { initializeUserBar } from '../auth/user-bar.js';
 import { openAuthDialog } from '../auth/auth_dialog.js';
@@ -11,6 +13,7 @@ import { preferences, execution, prepareSetup } from './setup.js';
 import { exhibition, gameTable, playerWork, scores } from './results.js';
 import { jumpMovie, playMovie, stopMovie } from './playback.js';
 
+const dashboard = competitionMetrics(game, request, openMatch, notice, g => showReview({ replayId: g.replayId, from: 1 }));
 const viewer = localSpectator(tank);
 const inProgress = status => !['paused', 'finished', 'ready'].includes(status);
 const POLL_MS = 1200;
@@ -87,7 +90,11 @@ async function loadHistory(more = false) {
   }
 }
 
+const roundMode = roundPlayback((id, playback) => request('/' + id + '/playback', { playback }), notice);
+
 function reset() {
+  roundMode.render(null);
+  dashboard(null);
   viewer.update();
   execution.waiting(null);
   clearTimeout(timer);
@@ -238,6 +245,8 @@ function renderClips() {
 }
 
 function renderHeader() {
+  dashboard({ id: match.id, players: match.entrants, finished: match.status === 'finished', offline: archive,
+    restart: !archive && match.status === 'paused' && !match.stage && !match.startedAt && !match.games.length });
   const live = inProgress(match.status);
   el('live-state').textContent = stateLabel[match.status];
   el('live-state').classList.toggle('pulsing', live);
@@ -292,6 +301,9 @@ async function poll(id, view, first = false) {
     if (view !== revision) return;
     const wasLive = match && inProgress(match.status);
     match = latest;
+    const running = match.status === 'playing' || match.status === 'coding' && match.games.length > 0;
+    roundMode.render(!archive && (running || match.status === 'paused' && !match.resumeIssue) ? id : null, running,
+      match.playback, running ? match.nextPlayback : undefined);
     execution.waiting(!archive && match.status === 'ready' ? match : null, playback => resume({ playback }));
     viewer.update(!archive && match.status === 'playing' && match.playback === 'live' ? base + '/' + id + '/view' : null);
     attempts = 0;
@@ -348,7 +360,7 @@ el('stop-match').onclick = async () => {
   } catch (error) { notice(error.message); }
   finally { el('stop-match').disabled = false; }
 };
-el('resume').onclick = () => resume({});
+el('resume').onclick = () => resume({ playback: roundMode.value() });
 async function resume(options) {
   const id = match.id;
   el('resume').disabled = true;

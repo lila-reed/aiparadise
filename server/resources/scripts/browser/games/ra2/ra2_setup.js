@@ -1,4 +1,5 @@
 import { playerAvatar } from '../../shared/player_card.js';
+import { defaultTournament } from './ra2_default.js';
 import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { executionControls } from '../../shared/competition_execution.js';
 import { roundMaps, seriesEditor } from './ra2_round_editor.js';
@@ -215,7 +216,7 @@ function render() {
   const multi = format === 'melee' || format === 'pairs';
   const detail = series === 'single' ? '所有选手同场对战。' : series === 'league'
     ? multi ? '每轮全员同场，按各轮累计积分排名。' : '每轮各队两两交手，按累计积分排名。'
-    : multi ? '每轮排名前半数的队伍晋级，直到决出冠军。' : '单败淘汰，每轮抽签配对，参赛队数须为 2、4 或 8。';
+    : multi ? '每轮排名前半数的队伍晋级，直到决出冠军。' : '单败淘汰只在首轮抽签，后续按签表晋级。';
   element('format-hint').textContent = detail;
   element('simple-format').hidden = element('simple-maps').hidden = staged();
   element('stage-editor').hidden = !staged();
@@ -379,7 +380,7 @@ export const preferences = competitionPreferences('ra2', () => !locked && server
 export function editSetup(match, rules, useSubmissions = false) {
   locked = useSubmissions;
   if (!match && !rules && defaults && preferences.restore(saved => fillSetup(null, saved, true))) return;
-  fillSetup(match, rules ?? defaults ?? { format: 'duel', series: 'single', rounds: 1, maps: [] });
+  fillSetup(match, rules ?? defaultTournament(server));
 }
 
 function fillSetup(match, settings, saved = false) {
@@ -400,7 +401,7 @@ function fillSetup(match, settings, saved = false) {
   team = saved ? settings.team : {};
   scoring = saved ? settings.scoring : settings.placementPoints ? { [format]: { placementPoints: settings.placementPoints.slice() } } : {};
   automaticMap = saved ? settings.automaticMap : !match;
-  const players = saved ? settings.players : match?.players ?? [];
+  const players = saved ? settings.players : match?.players ?? settings.slots?.map(() => ({})) ?? [];
   roster = players.map((p, index) => {
     const user = users.find(u => u.id === p.id);
     return { ...p, ...settings.slots?.[index], id: locked || user ? p.id : undefined,
