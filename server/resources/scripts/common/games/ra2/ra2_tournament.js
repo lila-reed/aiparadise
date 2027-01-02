@@ -131,6 +131,23 @@ function orderedTeams(result, teamIds, seed, placementPoints) {
   return teamResults(result, teamIds, seed, placementPoints).sort((a, b) => a.rank - b.rank || b.kills - a.kills || a.tie - b.tie);
 }
 
+/** 普通杯赛每局后半数出局。晋级与中场改稿邀请使用相同的平局判定和队伍编号。 */
+function cupOrder(result, teams) {
+  return orderedTeams(result, teams, result.seed).map(row => row.globalTeam);
+}
+
+export function ra2CupEliminated(rules, games) {
+  const size = RA2_FORMATS[rules.format].teamSize;
+  const eliminated = new Set();
+  for (const game of games) {
+    const teams = [...new Set(game.players.map(player => Math.floor(player / size)))];
+    for (const id of cupOrder(game, teams).slice(Math.ceil(teams.length / 2))) {
+      for (const player of playersForTeam(rules, id)) eliminated.add(player);
+    }
+  }
+  return eliminated;
+}
+
 /** 构造联赛场次，除两种混战外每支队伍分别对阵其他队伍。 */
 function leagueFixtures(rules, count, seed) {
   const size = RA2_FORMATS[rules.format].teamSize;
@@ -164,8 +181,7 @@ function nextCupFixture(rules, count, seed, results) {
       const fixture = makeFixture(rules, seed, round, stage, alive, index++);
       const result = findResult(results, fixture);
       if (!result) return fixture;
-      const ordered = orderedTeams(result, alive, fixture.seed);
-      pending.push(...ordered.slice(0, Math.ceil(ordered.length / 2)).map(row => row.globalTeam));
+      pending.push(...cupOrder(result, alive).slice(0, Math.ceil(alive.length / 2)));
     } else {
       // 首轮补齐到下一轮的二次幂签位，避免同一支队伍连续轮空。
       const playing = 2 * (alive.length - 2 ** (Math.ceil(Math.log2(alive.length)) - 1));
@@ -174,7 +190,7 @@ function nextCupFixture(rules, count, seed, results) {
         const fixture = makeFixture(rules, seed, round, stage, group, index++);
         const result = findResult(results, fixture);
         if (!result) return fixture;
-        pending.push(orderedTeams(result, group, fixture.seed)[0].globalTeam);
+        pending.push(cupOrder(result, group)[0]);
       }
       pending.push(...alive.slice(playing));
     }
@@ -210,7 +226,7 @@ export function ra2Standings(rules, count, results, seed = 0) {
   if (invalid) throw new RangeError(invalid);
   if (!Array.isArray(results)) throw new TypeError("结算记录必须是数组。");
   const teamSize = RA2_FORMATS[rules.format].teamSize;
-  const teams = Array.from({ length: count / teamSize }, (_, team) => ({ team: team + 1, played: 0, wins: 0, draws: 0, losses: 0, points: 0, score: 0, cupRound: 0, cupRank: Infinity }));
+  const teams = Array.from({ length: count / teamSize }, (_, team) => ({ team: team + 1, rank: 0, played: 0, wins: 0, draws: 0, losses: 0, points: 0, score: 0, cupRound: 0, cupRank: Infinity }));
   for (const result of results) {
     if (!result || !Array.isArray(result.players) || !Array.isArray(result.teams) || !Array.isArray(result.ranks) || !Array.isArray(result.scores)
       || result.players.length !== result.teams.length || result.players.length !== result.ranks.length || result.players.length !== result.scores.length) throw new TypeError("结算字段必须与本局选手等长。");

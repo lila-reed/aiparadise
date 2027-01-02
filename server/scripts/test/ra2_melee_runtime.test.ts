@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { RA2_GAME, RA2_REPLAY_VERSION } from '../../resources/scripts/common/games/ra2/ra2_protocol.js';
-import { ra2RulesFor } from '../features/agent_lab/ra2_configuration.js';
+import { ra2MapError, ra2RulesFor, resolveRa2Modes } from '../features/agent_lab/ra2_configuration.js';
 import { createRa2Runtime, type Ra2Recording, type Ra2Service } from '../features/agent_lab/ra2_simulation.js';
 import configuration from '../../config/agents/ra2.json' with { type: 'json' };
 
@@ -15,6 +15,37 @@ const rules = {
       groups: 1, advance: 0, maps: ['arena'], mods: [] },
   ],
 } as const;
+
+test('四支双人队按最大单场查图，阶段玩法整池校验，允许下阶段单独换玩法', () => {
+  const maps = [
+    { id: 'small', players: 6, title: '小地图', modes: ['standard'] },
+    { id: 'large', players: 8, title: '大地图', modes: ['standard', 'unholy'] },
+    { id: 'rich', players: 8, title: '巨富图', modes: ['megawealth'] },
+  ];
+  const stage = { ...rules.stages[0], advance: 0, maps: ['large'] };
+  const plan = (first: object, rest: object[] = [], top = {}) => ra2RulesFor({
+    ...rules, ...top, stages: [{ ...stage, ...first }, ...rest],
+  }, 8);
+  assert.match(ra2MapError(plan({ maps: ['large', 'small'] }), maps)!, /最多支持 6/);
+  assert.equal(ra2MapError(plan({ sampleTeams: 3, placementPoints: [10, 4, 0], maps: ['small'] }), maps), null);
+  assert.match(ra2MapError(plan({ maps: ['large', 'rich'] }), maps)!, /游戏模式/);
+  assert.match(ra2MapError(plan({ maps: ['rich'] }, [], { gameMode: 'standard' }), maps)!, /游戏模式/);
+  const different = plan({}, [{ ...stage, maps: ['rich'] }]);
+  assert.equal(ra2MapError(different, maps), null);
+  resolveRa2Modes(different, maps);
+  assert.equal(different.stages![1].gameMode, 'megawealth');
+  const override = plan({}, [{ ...stage, gameMode: 'megawealth', maps: ['rich'] }], {
+    gameMode: 'standard', intermission: { minutes: 12, training: 2, every: 3 },
+  });
+  assert.equal(ra2MapError(override, maps), null);
+  assert.deepEqual(override.stages?.map(s => s.gameMode), ['standard', 'megawealth']);
+  assert.deepEqual(override.stages?.map(s => s.intermission?.every), [3, 3]);
+  assert.throws(() => plan({ timeoutRule: 'cash' }));
+  assert.throws(() => plan({ maxTicks: 108001 }));
+  assert.throws(() => plan({ intermission: { minutes: 10, training: 1, every: 0 } }));
+  assert.throws(() => plan({ opening: { minutes: 0, training: 1 } }));
+  assert.throws(() => plan({ opening: { minutes: 10, training: 33 } }));
+});
 
 test('混战积分赛按每局队伍名次计分、晋级整队，并可从中断处续赛', async () => {
   const calls: number[][] = [];

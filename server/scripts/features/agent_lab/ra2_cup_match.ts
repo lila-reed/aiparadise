@@ -46,14 +46,15 @@ export class Ra2CupMatch {
 
   private constructor(readonly record: CupRecord, readonly root: AgentWorkspace) {}
 
-  static async create(owner: number, entrants: CupEntrant[], simulation: Ra2Simulation, maxSourceBytes: number, mods?: string[]) {
+  static async create(owner: number, entrants: CupEntrant[], simulation: Ra2Simulation, maxSourceBytes: number, mods?: string[],
+    timeoutRule?: CupRecord['timeoutRule']) {
     if (entrants.length !== ADAPTIVE_TEAM || new Set(entrants.map(e => e.aiUserId)).size !== ADAPTIVE_TEAM) {
       throw new Error('组队杯赛需要三位不同的 AI');
     }
     const id = randomUUID();
     const root = await AgentWorkspace.open(DIRECTORY, id, maxSourceBytes, true);
     const cup = new Ra2CupMatch({
-      id, owner, entrants, simulation, mods, seed: randomInt(MAX_MATCH_SEED + 1), createdAt: new Date().toISOString(),
+      id, owner, entrants, simulation, mods, timeoutRule, seed: randomInt(MAX_MATCH_SEED + 1), createdAt: new Date().toISOString(),
       stage: 'L1', status: 'coding', games: [], runs: [],
     }, root);
     await cup.save();
@@ -84,7 +85,7 @@ export class Ra2CupMatch {
       ({ stage: round, ...cupScore(round, games, seed) }));
     return {
       id, stage, status, createdAt, finishedAt, mods: cup.mods, error: status === 'paused' ? error : undefined, seed, names: cupNames(cup), games, series,
-      maxTicks: cup.simulation.maxTicks, standings: cupStandings(games, seed),
+      maxTicks: cup.simulation.maxTicks, timeoutRule: cup.timeoutRule, standings: cupStandings(games, seed),
       active: [...this.active.values()].map(game => ({ ...game, broadcast: publicBroadcast(this.broadcasts.get(game.index)) })),
       podium: status === 'finished' ? cupPodium(games, seed) : undefined,
       runs: cup.runs.map(r => {
@@ -184,7 +185,7 @@ export class Ra2CupMatch {
       cup.finishedAt = new Date().toISOString();
     } catch (error) {
       cup.status = 'paused';
-      cup.error = host.signal.aborted ? '服务停止，已保留赛程' : (error as Error).message;
+      cup.error = host.signal.aborted ? '比赛已中止，已保留赛程' : (error as Error).message;
     } finally { await this.save(); }
   }
 
@@ -300,7 +301,7 @@ export class Ra2CupMatch {
           host.signal, tick => { progress.tick = tick; }, room => {
             if (room) this.broadcasts.set(index, room);
             else this.broadcasts.delete(index);
-          }, cup.mods, row => { progress.stats[row.player] = row; });
+          }, cup.mods, row => { progress.stats[row.player] = row; }, { timeoutRule: cup.timeoutRule });
         const replayId = randomUUID();
         await this.root.writeReplay(replayId, replay);
         const winner = summary.winnerTeam === null ? null : teams[summary.winnerTeam - 1];

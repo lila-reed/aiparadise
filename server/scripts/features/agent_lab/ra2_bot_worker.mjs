@@ -5,7 +5,12 @@ import { createRa2Bot } from './ra2_orders.mjs';
 import { reviewRa2 } from './ra2_replay.mjs';
 
 /** 对战期间只有独立的授权席位能提交输入，录像校验与分析在对局结束之后执行。 */
-async function run({ root, port, options }) {
+async function run({ root, port, options, validate }) {
+  if (validate) {
+    const bot = createRa2Bot(await getQuickJS(), validate.source, validate.settings, 0);
+    bot.close();
+    return true;
+  }
   let kit;
   try { kit = loadRa2Kit(root); }
   catch { throw new Error('本机缺少配套的 ra2remake 包或地图，请检查 RA2_PACKAGE_ROOT'); }
@@ -25,7 +30,7 @@ async function run({ root, port, options }) {
     }, stats => {
       if (options.formal) parentPort.postMessage({ stats });
     });
-    return reviewRa2(kit, live, options);
+    return reviewRa2(kit, live, { ...options, gameMode: live.gameMode });
   } finally {
     for (const controller of controllers) controller?.close();
   }

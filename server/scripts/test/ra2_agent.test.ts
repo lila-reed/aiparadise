@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AGENT_LAB_API as API } from '../../resources/scripts/common/agent_lab_protocol.js';
-import { RA2_GAME, RA2_REPLAY_VERSION } from '../../resources/scripts/common/games/ra2/ra2_protocol.js';
+import { RA2_GAME, RA2_REPLAY_VERSION, RA2_TOOLS } from '../../resources/scripts/common/games/ra2/ra2_protocol.js';
 import { getAgentManager, initializeAgentManager } from '../../lilanode/server/scripts/agent_tools/mastra/agent_manager.js';
 import { LLMConfig } from '../../lilanode/server/scripts/llm_apis/config.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
@@ -16,8 +16,11 @@ import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { initializeAIUserManager } from '../ai_user/ai_user_manager.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
 import { ra2RulesFor } from '../features/agent_lab/ra2_configuration.js';
-import { AgentWorkspace } from '../features/agent_lab/agent_workspace.js';
-import { createRa2Runtime, ra2Availability, readRa2Review, rejectedRa2Orders, type Ra2Recording, type Ra2Service } from '../features/agent_lab/ra2_simulation.js';
+import { AgentWorkspace, hashSource } from '../features/agent_lab/agent_workspace.js';
+import { MatchArchive, type MatchRecord } from '../features/agent_lab/match_archive.js';
+import { Ra2Intermissions, readRevisions } from '../features/agent_lab/ra2_intermission.js';
+import { createRa2Runtime, ra2Availability, readRa2Review, rejectedRa2Orders, verifyRa2Bot,
+  type Ra2Recording, type Ra2Service, type PlayedGame } from '../features/agent_lab/ra2_simulation.js';
 import { initializeLoginManager } from '../login/login_manager.js';
 import { initializeUploadManager } from '../utility/upload_manager.js';
 import { startAgentModelServer } from './fixtures/agent_model_server.js';
@@ -32,14 +35,19 @@ const RULES = {
 
 /** 在对战边界替换掉外部服务。模型、工具、比赛调度、权限、工作区和 HTTP 都走实际实现。 */
 function localService(pauseFirst?: Promise<void>) {
-  const state = { online: false, games: 0, failOn: 0, opponents: [] as string[] };
+  const state = { online: false, games: 0, failOn: 0, opponents: [] as string[], hold: false, waiting: 0 };
   const service: Ra2Service = {
     async availability() {
       const maps = RULES.maps.map(id => ({ id, players: 2, title: id }));
+      maps.push({ id: 'doubletrouble', players: 4, title: '超级大麻烦' });
       return { available: state.online, port: 1, maps, opponents: ['adaptive', 'classic'], message: 'offline' };
     },
     async play(_settings, seats, map, seed, _ticks, signal, onProgress, broadcast) {
       signal.throwIfAborted();
+      if (state.hold) {
+        state.waiting++;
+        try { await delay(30_000, undefined, { signal }); } finally { state.waiting--; }
+      }
       assert.ok('source' in seats[0] && seats[0].source.includes('EditedBot'));
       const opponent = seats[1];
       if ('bot' in opponent) {
@@ -287,6 +295,106 @@ test('自定义多阶段赛制逐局应用阶段 MOD、进度和断点续赛签�
   assert.deepEqual(started.slice(-6).map(x => x.stage), ['资格赛', '资格赛', '资格赛', '资格赛', '资格赛', '决赛']);
 });
 
+test('阶段改稿只邀请晋级者，实战版本可作黑盒陪练，续赛不重复发放时长与工具额度', async t => {
+  const { service } = localService();
+  const { play } = service;
+  const signal = new AbortController().signal;
+  const opening = { minutes: 15, training: 1, matchesPerTest: 1, opponents: true, reviews: 1, knowledge: 0 };
+  const rules = ra2RulesFor({ ...RULES, slots: [], series: 'stages', stages: [
+    { name: '小组', system: 'groups', groups: 2, teamSize: 1, advance: 2, maps: RULES.maps },
+    { name: '决赛', system: 'league', teamSize: 1, rounds: 2, maps: RULES.maps,
+      gameMode: 'standard', maxTicks: 900, timeoutRule: 'destroyed', opening,
+      intermission: { ...opening, every: 1, training: 0, opponents: false } },
+  ] }, 4);
+  const record: MatchRecord = {
+    id: randomUUID(), owner: 1, rules, createdAt: new Date().toISOString(), maxTurns: 3000,
+    players: rules.slots.map((_, i) => ({
+      id: i + 1, username: 'owner' + i, name: 'Bot' + i, avatarPath: null,
+      input: { id: randomUUID() } as MatchRecord['players'][number]['input'],
+    })),
+  };
+  const { archive } = await MatchArchive.create(RA2_GAME, record, 10000);
+  t.after(() => archive.workspace.removeCompetition(record.id, 'ra2_matches', () => {}));
+  const originals = record.players.map(p => ({ username: p.username, nickname: p.name, playerId: p.input.id,
+    source: 'class EditedBot {} // PRIVATE-' + p.id }));
+  const practice: string[] = [];
+  service.play = (...args) => {
+    const [, seats, map, , ticks, , , , , , room] = args;
+    if ('source' in seats[0] && seats[0].source.endsWith('practice')) {
+      assert.ok('source' in seats[1]);
+      assert.equal(map, RULES.maps[1]);
+      assert.equal(ticks, 900);
+      assert.deepEqual(room, { gameMode: 'standard', timeoutRule: 'destroyed' });
+      practice.push(seats[1].source);
+    }
+    return play(...args);
+  };
+  const runtime = createRa2Runtime(configuration.simulation, service);
+  const simulation = await archive.createSimulation(true);
+  const bots = originals.slice();
+  const visited: number[] = [];
+  const intermissions = new Ra2Intermissions({ simulationId: simulation.id, runs: [] }, archive, simulation.directory,
+    rules, 42, bots, runtime.simulation, service, signal, async program => {
+      const { run } = program;
+      visited.push(run.player);
+      const history = JSON.parse(program.history({ offset: 0 }).report);
+      assert.doesNotMatch(JSON.stringify(history), /PRIVATE|source|recording/);
+      assert.ok(run.player === 0 || run.player === 1);
+      assert.equal(history.games.length, run.after);
+      assert.equal(program.canUse(RA2_TOOLS.knowledge), false);
+      assert.throws(() => program.consume(RA2_TOOLS.knowledge), /用完/);
+      program.consume(RA2_TOOLS.review);
+      assert.throws(() => program.consume(RA2_TOOLS.review), /用完/);
+      const report = await program.review(new Set(), { replayId: history.games[0].replayId, section: 'overview' });
+      assert.equal(JSON.parse(report.report).ownSeat, history.games[0].ownSeat);
+      await assert.rejects(program.review(new Set(), { replayId: randomUUID(), section: 'events' }), /本任务/);
+      if (run.after === 2) {
+        assert.equal(history.standings.length, 4);
+        assert.equal(history.standings[0].points, 3);
+        const enemy = 'P' + (2 - run.player) + '-G0';
+        const choose = (opponent: string) => program.setTraining({ opponents: [opponent], map: RULES.maps[1] });
+        assert.throws(() => choose('P' + (run.player + 1) + '-G0'), /对手版本/);
+        assert.throws(() => choose('P2-G2'), /对手版本/);
+        assert.throws(() => program.setTraining({ opponents: [], map: 'other' }), /地图/);
+        choose('adaptive');
+        choose(enemy);
+        const battle = await program.benchmark('class EditedBot {} // practice', 1, signal);
+        assert.deepEqual(battle.matches[0].opponents, [enemy]);
+        assert.doesNotMatch(battle.report, /PRIVATE|source|read_ra2_replay/);
+        await assert.rejects(program.benchmark('extra', 2, signal), /额度/);
+      } else {
+        assert.equal(run.after, 3);
+        assert.ok(history.games.every((g: { opponents: string[] }) => g.opponents.length === 0));
+        assert.throws(() => program.setTraining({ opponents: [], map: '' }), /额度/);
+        assert.match(program.previous!, /after 2/);
+      }
+      const source = program.previous + ' after ' + run.after;
+      await program.workspace.writeFinal(source);
+      run.hash = hashSource(source);
+    }, () => {});
+  const result = await runtime.simulateMatch(bots, '', rules, 3000, 42, signal, {
+    starting() {}, save: simulation.saveGame, checkpoint: simulation.checkpoint,
+    prepare: intermissions.prepare.bind(intermissions),
+  });
+  const games = result.summary.games as PlayedGame[];
+  assert.equal(games.length, 4);
+  assert.deepEqual(visited.sort(), [0, 0, 1, 1]);
+  assert.deepEqual(practice.sort(), originals.slice(0, 2).map(p => p.source).sort());
+  assert.deepEqual(games.at(-1)!.versions, ['P2-G3', 'P1-G3']);
+  const log = await readRevisions(archive);
+  const resumed = new Ra2Intermissions(log!, archive, simulation.directory, rules, 42, originals.slice(),
+    runtime.simulation, service, signal, async () => assert.fail('已改稿的窗口不能重新分配'), () => {});
+  for (const g of games) assert.deepEqual(resumed.versionsFor(g), g.versions);
+  assert.deepEqual(await resumed.prepare(games[3], games.slice(0, 3), originals.slice()), games[3].versions);
+});
+
+test('关闭训练仍在 QuickJS 中隔离检查交卷模块', async () => {
+  const signal = new AbortController().signal;
+  assert.equal(await verifyRa2Bot('export default class Valid { decide() { return {} } }', configuration.simulation, signal), true);
+  await assert.rejects(verifyRa2Bot('export default class Invalid {}', configuration.simulation, signal));
+  await assert.rejects(verifyRa2Bot('import fs from "node:fs"; export default class Invalid {}', configuration.simulation, signal));
+});
+
 test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离及部分失败后的历史录像', { timeout: 90_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'ra2-agent-'));
   // 按真实 npm 包名解析，使用只存在于此次回归的临时目录，不读取本机已发布的稿件。
@@ -317,7 +425,10 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
       else process.env[name] = value;
     }
   });
-  const fixture = await startAgentModelServer({ source: 'export default class Bot { decide() { return {build: []} } }', className: 'Bot' });
+  const fixture = await startAgentModelServer({
+    source: 'export default class Bot { decide() { return {build: []} } }', className: 'Bot', versionedEdits: true,
+    directSubmissionModels: ['no-training'],
+  });
   const provider = (await LLMConfig.load()).getProvider('deepseek').definition;
   provider.client_urls = { completions: fixture.baseUrl + '/chat/completions', responses: fixture.baseUrl + '/responses', anthropic: '' };
   initializeSqliteManager(':memory:');
@@ -391,7 +502,7 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   await api(ROOT, { ...payload, rules: { ...RULES, slots: [{ country: '?', position: 4 }, RULES.slots[1]] } }, 400);
   await api(ROOT, { ...payload, rules: { ...RULES, slots: [RULES.slots[0]] } }, 400);
   await api(ROOT, { ...payload, rules: { ...RULES, slots: [], format: 'team2' }, seats: [...seats, ...seats] }, 400);
-  assert.deepEqual(fixture.calls, []);
+  assert.equal(fixture.calls.length, 0);
   const created = await api(ROOT, payload, 202);
   const path = ROOT + '/' + created.id;
   await api(path + '/replays', {}, 409);
@@ -441,6 +552,7 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.match(published.items[0].label, /mastra · 单挑联赛/);
   assert.doesNotMatch(JSON.stringify(published), /source|EditedBot|\.js|controllerId/);
   assert.ok((await api(bots)).items[0].published);
+  await api(path + '/delete', { id: created.id }, 409);
   assert.equal(published.items[1].published, false);
   assert.equal((await api(bots, { runId, publish: false })).items[0].published, false);
   const events = (await api(left)).events;
@@ -535,4 +647,143 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.equal(review.players[1].nickname, '经典');
   assert.equal(review.recording, undefined);
   await api(singleReview, undefined, 404, outsider);
+
+  // 同一份交卷的重赛不改稿，初次自动赛程在每个实际对局间隔计次。
+  const opening = { minutes: 1, training: 1, matchesPerTest: 1, knowledge: 2, reviews: 4 };
+  const custom = { ...payload, rules: { ...RULES, opening, intermission: { every: 1, ...opening } } };
+  const runId2 = (await api(ROOT, custom, 202)).id;
+  const revised = ROOT + '/' + runId2;
+  const waitEnd = async () => {
+    const end = Date.now() + 30_000;
+    let view = await api(revised);
+    while (view.live && Date.now() < end) { await delay(40); view = await api(revised); }
+    assert.equal(view.live, false);
+    assert.equal(view.status, 'ready', JSON.stringify(view.cancellation));
+    assert.equal(view.progress?.error, undefined, view.progress?.error);
+    return view;
+  };
+  const edited = await waitEnd();
+  assert.deepEqual(edited.simulation.summary.games.map((g: { versions: string[] }) => g.versions), [
+    ['P1-G0', 'P2-G0'], ['P2-G1', 'P1-G1'],
+  ]);
+  assert.equal(edited.revisions.runs.length, 2);
+  for (const revision of edited.revisions.runs) {
+    assert.equal(revision.status, 'completed');
+    assert.equal(revision.trainingUsed, 1);
+    assert.equal(revision.finalized, true);
+    assert.notEqual(revision.hash, revision.inherited);
+    const player = revised + '/players/' + revision.runId;
+    assert.match((await api(player + '/source')).source, /EditedBot/);
+    await api(player + '/source', undefined, 404, outsider);
+  }
+  const label = { title: '海岛季后赛', category: '冬季' };
+  await api(revised + '/organize', label, 404, outsider);
+  await api(revised + '/organize', { ...label, title: 'x'.repeat(65) }, 400);
+  await api(revised + '/organize', label);
+  const page = await api(ROOT + '/history?category=' + encodeURIComponent(label.category));
+  assert.equal(page.matches.length, 1);
+  assert.equal(page.matches[0].title, label.title);
+  assert.equal(page.matches[0].playerCount, 2);
+  assert.deepEqual(page.categories, [label.category]);
+  const priorCalls = fixture.calls.length;
+  await api(revised + '/replays', {}, 202);
+  const unchanged = await waitEnd();
+  assert.equal(unchanged.simulation.previousId, edited.simulation.id);
+  assert.equal(unchanged.simulation.summary.games[0].versions, undefined);
+  assert.equal(fixture.calls.length, priorCalls);
+  await api(revised + '/delete', { id: runId2 }, 404, outsider);
+  await api(revised + '/delete', { id: created.id }, 400);
+  await api(revised + '/delete', { id: runId2 });
+  await api(revised, undefined, 404);
+  assert.deepEqual((await api(ROOT + '/history')).categories, []);
+  assert.ok(!(await AgentWorkspace.list('ra2_matches')).includes(runId2));
+  await api(recording);
+
+  // 手动重赛同样可中止。历史完整赛程仍能打开。
+  state.hold = true;
+  async function waitForRoom() {
+    const until = Date.now() + 15_000;
+    while (!state.waiting && Date.now() < until) await delay(30);
+    assert.ok(state.waiting);
+  }
+  await api(path + '/replays', {}, 202);
+  await waitForRoom();
+  await api(path + '/stop', {});
+  assert.equal((await api(path)).live, false);
+  assert.equal(state.waiting, 0);
+  await api(recording);
+  await api(path + '/delete', { id: created.id });
+
+  // 两种后端均以零工具额度完成报名，服务端不为关闭的工具创建对局。
+  const directUsers = ['mastra', 'codex'].map(runtime => {
+    const user = db.createUser('direct-' + runtime, EUserRole.AIAgent, { nickname: runtime, avatarPath: '', aiBaseId: 'deepseek' });
+    db.models.setRoutes(user.id, [{ provider: 'deepseek', model: 'no-training' }]);
+    return { aiUserId: user.id, runtime };
+  });
+  const beforeStart = fixture.calls.length;
+  const direct = await api(ROOT, { seats: directUsers, autoPlay: false, rules: {
+    ...RULES, opening: { minutes: 1, training: 0, knowledge: 0, reviews: 0 },
+  } }, 202);
+  const directPath = ROOT + '/' + direct.id;
+  const cutoff = Date.now() + 20_000;
+  let noTraining = await api(directPath);
+  while (noTraining.live && Date.now() < cutoff) { await delay(50); noTraining = await api(directPath); }
+  assert.equal(noTraining.status, 'ready', JSON.stringify(noTraining.cancellation));
+  assert.equal(state.waiting, 0);
+  for (const lane of ['mastra', 'codex']) {
+    const directCalls = fixture.calls.slice(beforeStart).filter(call => call.startsWith(lane + ':'));
+    assert.deepEqual(directCalls, ['get_game_spec', 'save_bot', 'submit_bot', 'finalize_bot', 'final'].map(name => lane + ':' + name));
+  }
+  const archived = await MatchArchive.open(RA2_GAME, direct.id, 10000);
+  for (const { input } of archived.record.players) {
+    assert.equal(input.runOptions.matchesPerTest, 0);
+    assert.ok(!['test_bot', 'set_ra2_training', 'read_ra2_replay', 'search_ra2_knowledge'].some(name => input.tools[name]));
+  }
+  await api(directPath + '/delete', { id: direct.id });
+
+  // 六位报名者超过并发上限。中止应传递到所有 Agent、训练房间与排队席位。
+  const extra = Array.from({ length: 4 }, (_, i) => {
+    const user = db.createUser('ra2-extra' + i, EUserRole.AIAgent, { nickname: '补位' + i, avatarPath: '', aiBaseId: 'deepseek' });
+    db.models.setRoutes(user.id, [{ provider: 'deepseek', model: 'offline-extra-' + i }]);
+    return { aiUserId: user.id, runtime: 'mastra' };
+  });
+  const stopping = await api(ROOT, { ...custom, seats: seats.concat(extra), rules: { ...custom.rules, slots: [] } }, 202);
+  const pausedPath = ROOT + '/' + stopping.id;
+  await waitForRoom();
+  assert.ok((await api(pausedPath)).players.some((p: { status: string }) => p.status === 'queued'));
+  await api(pausedPath + '/stop', {}, 404, outsider);
+  await api(pausedPath + '/delete', { id: stopping.id }, 409);
+  await api(pausedPath + '/stop', {});
+  assert.equal(state.waiting, 0);
+  const stopped = await api(pausedPath);
+  assert.equal(stopped.live, false);
+  assert.ok(stopped.stopped);
+  assert.ok(stopped.players.every((p: { status: string }) => p.status === 'interrupted'));
+  await api(pausedPath + '/delete', { id: stopping.id });
+  await api(pausedPath + '/stop', {}, 404);
+
+  // 专用杯赛也应在选手尚未交卷时停止，保留可分类、可删除的中断记录。
+  const cupPath = '/' + API.ra2Cups;
+  const early = await api(cupPath, { seats: extra.slice(1) }, 202);
+  assert.equal((await api(cupPath)).cups[0].id, early.id);
+  await api(cupPath + '/' + early.id + '/stop', {});
+  assert.equal((await api(cupPath)).cups[0].id, early.id);
+  await api(cupPath + '/' + early.id + '/delete', { id: early.id });
+  const cup = await api(cupPath, { seats: extra.slice(1), maxTicks: 900, timeoutRule: 'remaining' }, 202);
+  const cupId = cupPath + '/' + cup.id;
+  await waitForRoom();
+  await api(cupId + '/stop', {}, 404, outsider);
+  await api(cupId + '/stop', {});
+  const snapshot = await api(cupId);
+  assert.equal(snapshot.live, false);
+  assert.equal(snapshot.status, 'paused');
+  assert.equal(snapshot.maxTicks, 900);
+  assert.equal(snapshot.timeoutRule, 'remaining');
+  assert.equal(state.waiting, 0);
+  await api(cupId + '/organize', label);
+  const catalog = await api(cupPath + '?category=' + encodeURIComponent(label.category));
+  assert.deepEqual(catalog.cups.map((c: { title: string }) => c.title), [label.title]);
+  assert.equal((await api(cupPath + '?category=')).cups.length, 0);
+  await api(cupId + '/delete', { id: cup.id });
+  assert.equal((await api(cupPath)).cups.length, 0);
 });

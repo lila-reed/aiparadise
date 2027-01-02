@@ -11,7 +11,7 @@ import { teamPlacements } from '../../../resources/scripts/common/games/ra2/ra2_
 import { isArtifactId, type AgentWorkspace } from './agent_workspace.js';
 import { runSimulationWorker, type CompetitionBot, type MatchPlayerIdentity } from './simulation_worker.js';
 import {
-  ra2CompetitionPrompt, ra2EntryError, ra2MapError, ra2RulesFor, RA2_MODE_SCHEMA, RA2_REMATCH_SCHEMA, RA2_RULE_SCHEMA,
+  ra2CompetitionPrompt, ra2EntryError, ra2MapError, ra2RulesFor, resolveRa2Modes, RA2_MODE_SCHEMA, RA2_REMATCH_SCHEMA, RA2_RULE_SCHEMA,
   RA2_REVIEW_KIND_LIMIT, RA2_REVIEW_SECTIONS, RA2_SIMULATION_SCHEMA, RA2_SLOT, type Ra2Map, type Ra2Mod, type Ra2Rules, type Ra2Simulation,
 } from './ra2_configuration.js';
 import { reviewCommands } from './ra2_replay.mjs';
@@ -31,7 +31,8 @@ const REVIEW_SCHEMA = z.strictObject({
   fromTick: z.int().nonnegative().default(0), offset: z.int().nonnegative().default(0),
 });
 
-type Fixture = Omit<Ra2StagedFixture, 'stageIndex'> & { stageIndex?: number };
+export type Fixture = Omit<Ra2StagedFixture, 'stageIndex'> & { stageIndex?: number };
+export type Ra2RoomRules = Pick<Ra2Rules, 'timeoutRule' | 'gameMode'>;
 const LIVE_STATS = z.strictObject({
   player: z.int().positive().max(RA2_MAX_SEATS), tick: z.int().nonnegative(),
   credits: z.number(), income: z.number(), total: z.int().nonnegative(), kills: z.int().nonnegative(),
@@ -67,6 +68,9 @@ export type Ra2Summary = {
   map: string; title: string; tick: number; tickRate: number; seed: number; winnerTeam: number | null;
   roster: (Assignment & { team: number })[]; reason: string; ranks: number[]; scores: number[];
   mods?: string[];
+  gameMode?: string;
+  timeoutRule?: Ra2Rules['timeoutRule'];
+  timeoutScores?: number[];
   stats: { structures?: number; units?: number; accepted: number; rejected: number; produced: number; kills: number; losses: number; income: number; defeatedAt: number | null }[];
   botFailures: Record<string, string>;
   /** 只供发起者核对原生录像。旧服和无管理配置时缺省。 */
@@ -80,7 +84,7 @@ export interface Ra2Recording {
   samples: { tick: number; players: object[]; positions?: { player: number; id?: number; type?: string }[] }[];
   events: { tick: number; kind: string; player: number; reason?: string; sequence?: number }[]; commandCount: number;
 }
-type PlayedGame = Fixture & Ra2Summary & { replayId: string };
+export type PlayedGame = Fixture & Ra2Summary & { replayId: string; versions?: string[] };
 export type Ra2Result = { summary: Ra2Summary; replay: Ra2Recording };
 type Inventory = {
   maps: Ra2Map[]; opponents: string[]; mods?: Ra2Mod[];
@@ -88,11 +92,18 @@ type Inventory = {
 };
 type Availability = Inventory & { available: boolean; port: number | null; message: string };
 /** 通用赛程提供报名规则，固定杯赛仅指定地图、MOD 和本席约束。 */
-type Practice = Pick<Ra2Rules, 'maps' | 'mods' | 'stages' | 'placementPoints'> &
-  Partial<Pick<Ra2Rules, 'format' | 'slots'>> & { slot: Assignment };
+export type Practice = Pick<Ra2Rules, 'maps' | 'mods' | 'stages' | 'placementPoints' | 'maxTicks' | 'gameMode' | 'timeoutRule'> &
+  Partial<Pick<Ra2Rules, 'format' | 'slots'>> & { slot: Assignment;
+    /** 改稿时只使用当前阶段，陪练由宿主按已参赛的版本白名单解析。 */
+    stageIndex?: number; rivals?: (CompetitionBot | null)[]; trainingMap?: string; allowReview?: boolean;
+  };
 
 /** 联赛逐局持久化，内存中只保留战报和当前一局。 */
 export interface Ra2Progress {
+  /** 仅新建的自动赛程及其续赛进入改稿。重赛不启动模型。 */
+  prepare?: (fixture: Fixture, games: PlayedGame[], bots: CompetitionBot[]) => Promise<string[]>;
+  versions?: (fixture: Fixture) => string[];
+  withRoom?: (play: () => Promise<Ra2Result>) => Promise<Ra2Result>;
   starting: (fixture: Fixture) => void;
   frame?: (tick: number) => void;
   broadcast?: Ra2Broadcast;
@@ -267,7 +278,7 @@ export async function readRa2Review(workspace: AgentWorkspace, allowed: Set<stri
   // 账号、房间和局号仅用于后台登记及赛后核验，分析工具不需要这些字段。
   const { competition: _competition, ...summary } = replay.summary;
   return { report: JSON.stringify({
-    replayId, section, fromTick, player, kind, availableKinds, sampleTick, summary: { ...summary, botFailures }, total: readable.length,
+    replayId, section, fromTick, player, kind, ownSeat: ownPlayer, availableKinds, sampleTick, summary: { ...summary, botFailures }, total: readable.length,
     rejections: section === 'overview' ? rejections : undefined,
     rejectedOrders: section === 'overview' ? rejectedRa2Orders(replay, fromTick, player) : undefined,
     items: readable.slice(offset, end), nextOffset: end < readable.length ? end : null,
@@ -276,10 +287,11 @@ export async function readRa2Review(workspace: AgentWorkspace, allowed: Set<stri
 
 /** 单局由全新 Worker 托管联机客户端，候选代码只进入其中单独的 QuickJS 上下文。 */
 function play(settings: Ra2Simulation, seats: Ra2Seat[], map: string, seed: number, maxTicks: number, signal: AbortSignal,
-  onProgress?: (tick: number) => void, broadcast?: Ra2Broadcast, mods?: string[], onStats?: Ra2Progress['stats']) {
+  onProgress?: (tick: number) => void, broadcast?: Ra2Broadcast, mods?: string[], onStats?: Ra2Progress['stats'], room?: Ra2RoomRules) {
   // 私训也可能上报进度，只有正式赛调度器才会持有广播回调。
   return runSimulationWorker<Ra2Result>(WORKER, {
-    ...endpoint(), options: { seats, map, seed, maxTicks, settings, mods, trackProgress: Boolean(onProgress), formal: Boolean(broadcast) },
+    ...endpoint(), options: { seats, map, seed, maxTicks, settings, mods, gameMode: room?.gameMode, timeoutRule: room?.timeoutRule,
+      trackProgress: Boolean(onProgress), formal: Boolean(broadcast) },
   }, {
     ...settings, cleanupTimeoutMs: 1500, onProgress, workerEnv: workerEnv(),
     onStats: value => {
@@ -297,26 +309,42 @@ function play(settings: Ra2Simulation, seats: Ra2Seat[], map: string, seed: numb
 export const RA2_SERVICE = { availability: ra2Availability, play };
 export type Ra2Service = typeof RA2_SERVICE;
 
+/** 禁用训练时也要隔离校验模块能否装载，不能执行宿主端的动态导入。 */
+export function verifyRa2Bot(source: string, settings: Ra2Simulation, signal: AbortSignal) {
+  return runSimulationWorker<boolean>(WORKER, { validate: { source, settings } }, {
+    ...settings, workerTimeoutMs: settings.loadTimeoutMs + 5000,
+  }, signal);
+}
+
 /** 固定对照轮换阵营和起点。已指定国家、阵营或出生位时按该选手的报名约束。 */
 function practice(service: Ra2Service, settings: Ra2Simulation, source: string, mode: keyof typeof RA2_OPPONENTS, seed: number,
   index: number, signal: AbortSignal, assignment?: Practice, identity?: MatchPlayerIdentity) {
   const stages = assignment?.stages;
-  const stage = stages?.[index % stages.length];
+  const stageIndex = assignment?.stageIndex ?? (stages ? index % stages.length : 0);
+  const stage = stages?.[stageIndex];
   const maps = stage?.maps ?? assignment?.maps ?? settings.practiceMaps;
   const mods = stage?.mods ?? assignment?.mods;
-  const pass = stages ? Math.floor(index / stages.length) : index;
+  const pass = stages && assignment?.stageIndex === undefined ? Math.floor(index / stages.length) : index;
+  const room = { gameMode: stage?.gameMode ?? assignment?.gameMode, timeoutRule: stage?.timeoutRule ?? assignment?.timeoutRule };
+  const limit = Math.min(stage?.maxTicks ?? assignment?.maxTicks ?? settings.practiceTicks, settings.practiceTicks);
+  const map = assignment?.trainingMap ?? maps[pass % maps.length];
   const slot = assignment?.slot ?? RA2_SLOT;
   const melee = stage ? stage.melee : assignment?.format === 'melee' || assignment?.format === 'pairs';
-  if (melee && assignment?.slots && assignment.format) {
+  if ((melee || assignment?.stageIndex !== undefined) && assignment?.slots && assignment.format) {
     let entrants = assignment.slots.length;
-    if (stages) for (const prior of stages.slice(0, index % stages.length)) entrants = prior.advance || entrants;
+    if (stages) for (const prior of stages.slice(0, stageIndex)) entrants = prior.advance || entrants;
     const teamSize = stage?.teamSize ?? RA2_FORMATS[assignment.format].teamSize;
-    const seatCount = stage ? stageCapacity(stage, entrants) : entrants;
+    const seatCount = stage ? stageCapacity(stage, entrants) : melee ? entrants : teamSize * 2;
     // 陪练随机分配出生位，避免占用参赛者的指定位。不向陪练提供正式选手身份。
     const seats: Ra2Seat[] = Array.from({ length: seatCount }, (_, i) => i === 0
       ? { ...slot, team: 1, source, ...(identity?.username && { identity }) }
       : { ...RA2_SLOT, team: Math.floor(i / teamSize) + 1, bot: mode });
-    return service.play(settings, seats, maps[pass % maps.length], seed, settings.practiceTicks, signal, undefined, undefined, mods);
+    for (const [i, rival] of (assignment.rivals ?? []).entries()) {
+      if (!rival || i + teamSize >= seats.length) continue;
+      seats[i + teamSize] = { ...RA2_SLOT, team: seats[i + teamSize].team, source: rival.source,
+        identity: { username: rival.username, nickname: rival.nickname } };
+    }
+    return service.play(settings, seats, map, seed, limit, signal, undefined, undefined, mods, undefined, room);
   }
   const countries = mods?.includes('ww:yr') ? ['yuricountry', 'americans', 'russians'] : ['russians', 'americans'];
   const country = slot.country === '?' ? countries[pass % countries.length] as Assignment['country'] : slot.country;
@@ -324,19 +352,20 @@ function practice(service: Ra2Service, settings: Ra2Simulation, source: string, 
   return service.play(settings, [
     { team: 1, country, position, source, ...(identity?.username && { identity }) },
     { team: 2, country: index % 2 ? 'russians' : 'americans', position: position === 0 ? 1 : 0, bot: mode },
-  ], maps[pass % maps.length], seed, settings.practiceTicks, signal, undefined, undefined, mods);
+  ], map, seed, limit, signal, undefined, undefined, mods, undefined, room);
 }
 
 /** 保存整批原生录像，只把可选局的战报和随机 ID 放入模型上下文。 */
-async function benchmark(service: Ra2Service, settings: Ra2Simulation, source: string, count: number, signal: AbortSignal,
+export async function ra2Benchmark(service: Ra2Service, settings: Ra2Simulation, source: string, count: number, signal: AbortSignal,
   workspace: Pick<AgentWorkspace, 'writeReplayBatch'>, assignment?: Practice, identity?: MatchPlayerIdentity, batchNumber = 1) {
   const batch = new AbortController();
   const shared = AbortSignal.any([signal, batch.signal]);
   const tasks = Array.from({ length: count }, async (_, i) => {
     const seed = settings.benchmarkSeeds[i % settings.benchmarkSeeds.length];
     const stages = assignment?.stages;
-    const index = stages ? (batchNumber - 1) * count + i : i;
-    const stage = stages?.[index % stages.length];
+    const index = stages || assignment?.stageIndex !== undefined ? (batchNumber - 1) * count + i : i;
+    const stageIndex = assignment?.stageIndex ?? (stages ? index % stages.length : 0);
+    const stage = stages?.[stageIndex];
     const { summary, replay } = await practice(service, settings, source, 'adaptive', seed, index, shared, assignment, identity);
     const { map, roster, winnerTeam, tick, stats, reason, botFailures } = summary;
     const teams = roster.map(seat => seat.team);
@@ -346,7 +375,9 @@ async function benchmark(service: Ra2Service, settings: Ra2Simulation, source: s
     return { id, replay, item: { replayId: id, result, map, seed, roster, tick, reason, stats, failure: botFailures[0],
       teams, ranks: summary.ranks, winnerTeam,
       ...(new Set(teams).size > 2 && { teamRank: placement.rank, points: placement.points }),
-      ...(stage && { stage: stage.name, stageIndex: index % stages!.length }), mods: stage?.mods ?? assignment?.mods } };
+      ...(assignment?.rivals?.length && { opponents: assignment.rivals.map(rival => rival?.playerId ?? 'adaptive') }),
+      ...(summary.timeoutScores && { timeoutScores: summary.timeoutScores }), timeoutRule: summary.timeoutRule,
+      ...(stage && { stage: stage.name, stageIndex }), mods: stage?.mods ?? assignment?.mods } };
   });
   let games;
   try { games = await Promise.all(tasks); }
@@ -362,8 +393,9 @@ async function benchmark(service: Ra2Service, settings: Ra2Simulation, source: s
   const tally = (value: string) => matches.filter(m => m.result === value).length;
   const wins = tally(RA2_RESULT.win), draws = tally(RA2_RESULT.draw), losses = tally(RA2_RESULT.loss);
   const report = JSON.stringify({
-    opponent: 'adaptive', wins, draws, losses, matches,
-    advice: passed ? '先提交，再用 read_ra2_replay 分析实战。你是 player 1。' : '必须每局合法运行且实际完成至少一个生产项目，请核对程序错误、阵营、可用项目和队列。',
+    opponent: matches[0]?.opponents ?? 'adaptive', wins, draws, losses, matches,
+    advice: passed ? '先提交。你是 player 1。' + (assignment?.allowReview === false ? '' : '可用 read_ra2_replay 分析实战。')
+      : '必须每局合法运行且实际完成至少一个生产项目，请核对程序错误、阵营、可用项目和队列。',
   });
   return { passed, report, matches };
 }
@@ -383,8 +415,9 @@ async function resumeGames(progress: Ra2Progress, rules: Ra2Rules, count: number
     const replay = await readRa2Recording(workspace, saved.replayId).catch(() => {
       throw new Error('已归档的对局录像不可用，无法继续赛程');
     });
+    const versions = progress.versions?.(fixture);
     if (replay.summary.seed !== fixture.seed || replay.summary.map !== fixture.map ||
-      !isDeepStrictEqual(saved, { ...fixture, ...replay.summary, replayId: saved.replayId })) {
+      !isDeepStrictEqual(saved, { ...fixture, ...replay.summary, replayId: saved.replayId, ...(versions && { versions }) })) {
       throw new Error('已归档录像与赛程不符');
     }
     games.push(saved);
@@ -392,7 +425,7 @@ async function resumeGames(progress: Ra2Progress, rules: Ra2Rules, count: number
   return games;
 }
 
-/** 每一阶段都由已经落盘的前序战果决定，续赛和重赛不会再次请求模型。 */
+/** 每次先恢复签表，再按阶段改稿，最后才占用联机槽位，避免训练与正式赛互相等待。 */
 async function competition(service: Ra2Service, settings: Ra2Simulation, bots: CompetitionBot[], raw: unknown, ticks: number,
   seed: number, signal: AbortSignal, progress: Ra2Progress) {
   const rules = ra2RulesFor(raw, bots.length);
@@ -404,18 +437,23 @@ async function competition(service: Ra2Service, settings: Ra2Simulation, bots: C
   let fixture: Fixture | null;
   while ((fixture = ra2Schedule(rules, bots.length, seed, games))) {
     signal.throwIfAborted();
+    const versions = await progress.prepare?.(fixture, games, bots);
+    signal.throwIfAborted();
     progress.starting(fixture);
     const teams = fixture.teams;
     const seats = fixture.players.map((index: number, i: number) => ({
       ...rules.slots[index], team: teams[i], source: bots[index].source,
       ...(bots[index].username && { identity: { username: bots[index].username, nickname: bots[index].nickname } }),
     }));
-    const mods = rules.stages?.[fixture.stageIndex ?? 0].mods ?? rules.mods;
-    const { summary, replay } = await service.play(settings, seats, fixture.map, fixture.seed, ticks, signal,
-      progress.frame, progress.broadcast, mods, progress.stats);
+    const stage = rules.stages?.[fixture.stageIndex ?? 0];
+    const current = fixture;
+    const run = () => service.play(settings, seats, current.map, current.seed, stage?.maxTicks ?? rules.maxTicks ?? ticks, signal,
+      progress.frame, progress.broadcast, stage?.mods ?? rules.mods, progress.stats,
+      { gameMode: stage?.gameMode ?? rules.gameMode, timeoutRule: stage?.timeoutRule ?? rules.timeoutRule });
+    const { summary, replay } = await (progress.withRoom ? progress.withRoom(run) : run());
     const replayId = randomUUID();
     await progress.save(replayId, replay);
-    games.push({ ...fixture, ...summary, replayId });
+    games.push({ ...fixture, ...summary, replayId, ...(versions && { versions }) });
     await progress.checkpoint(seed, report());
   }
   return {
@@ -444,17 +482,19 @@ export function createRa2Runtime(input: unknown, service: Ra2Service = RA2_SERVI
       if (!info.available) return { unavailable: true, message: info.message };
       if (!info.opponents.includes(opponent)) return { unavailable: true, message: '对战服务缺少所选内置 Bot' };
       const issue = ra2MapError(rules ?? { format: 'duel', series: 'single', rounds: 1, maps: settings.practiceMaps, slots: [] }, info.maps, info.mods);
+      if (!issue && rules) resolveRa2Modes(rules, info.maps);
       return issue && { unavailable: false, message: issue };
     },
-    readSpec: async () => ({
+    readSpec: async (training?: boolean) => ({
       rules: '红色警戒 2（以比赛所选 MOD 和实际可用项目为准），资源 ' + settings.credits + '，战争迷雾，快速游戏，开局已展开。消灭敌方基地获胜。' +
         '决策间隔约 ' + settings.decisionTicks + ' 帧，单次最多 ' + settings.turnTimeoutMs + ' 毫秒。' +
-        '对照局最多 ' + settings.practiceTicks + ' 帧，未决记平。每局正常运行并完成生产才可提交，不设胜率门槛。',
+        (training === false ? '本轮不开放训练，可直接提交。' : '对照局最多 ' + settings.practiceTicks +
+          ' 帧，' + (training ? '按本轮规则和限时训练。' : '未决记平。') + '每局正常运行并完成生产才可提交，不设胜率门槛。'),
       botInterface: await readFile(BOT_API, 'utf8'),
       exampleBot: 'export default class Bot { decide(v) { return {build:[], orders:[]}; } } // 仅接口骨架，须自行实现策略。',
     }),
     benchmark: (source: string, _api: string, count: number, signal: AbortSignal, workspace: Pick<AgentWorkspace, 'writeReplayBatch'>, identity?: MatchPlayerIdentity, batchNumber?: number) =>
-      benchmark(service, settings, source, count, signal, workspace, assignment, identity, batchNumber),
+      ra2Benchmark(service, settings, source, count, signal, workspace, assignment, identity, batchNumber),
     simulate: async (source: string, _api: string, mode: string, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) => {
       const opponent = RA2_MODE_SCHEMA.parse(mode);
       const result = await practice(service, settings, source, opponent, seed, seed % settings.practiceMaps.length, signal, undefined, candidate);

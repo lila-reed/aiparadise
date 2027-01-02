@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AGENT_RUNTIME } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import { RA2_CUP_MAP } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
 import type { AgentWorkspace } from './agent_workspace.js';
-import type { Ra2Simulation } from './ra2_configuration.js';
+import type { Ra2Rules, Ra2Simulation } from './ra2_configuration.js';
 import type { Ra2Seat, Ra2Summary } from './ra2_simulation.js';
 
 export const CUP_GAME = 'ra2_cup';
@@ -81,6 +81,7 @@ export interface CupRecord {
   entrants: CupEntrant[];
   mods?: string[];
   simulation: Ra2Simulation;
+  timeoutRule?: Ra2Rules['timeoutRule'];
   stage: CupStage;
   status: 'coding' | 'playing' | 'paused' | 'finished';
   error?: string;

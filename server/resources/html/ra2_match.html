@@ -46,6 +46,7 @@
             </div>
             <p class="hint" id="format-hint"></p>
             <div id="simple-points"></div>
+            <div id="simple-rules"></div>
             <div id="stage-editor" hidden></div>
             <div id="simple-maps">
             <div class="division"></div>
@@ -84,12 +85,14 @@
             <div id="live-stats"></div>
             <ol class="players" id="players"></ol>
             <div class="match-actions">
+              <button class="secondary bad" id="stop" hidden>中止比赛</button>
               <button class="primary" id="watch" hidden>实时观战</button>
               <button class="secondary" id="bots" hidden>管理比赛 Bot</button>
               <button class="secondary" id="copy">沿用阵容新建</button>
               <button class="primary" id="rematch">用原提交重赛</button>
               <button class="primary" id="resume" hidden>继续赛程</button>
             </div>
+            <div id="revision-list"></div>
           </div>
         </section>
         <section class="panel" id="results" aria-labelledby="results-title" hidden>
@@ -120,6 +123,7 @@
         <section class="panel">
           <div class="section-head"><h2>我的比赛</h2><button id="refresh" class="link" disabled>刷新</button></div>
           <div class="section-body">
+            <div id="history-filter"></div>
             <ol class="history" id="history"></ol>
             <p class="hint" id="empty">登录后查看历史比赛。</p>
             <button class="link" id="more" hidden>查看更早比赛 ↓</button>
@@ -129,13 +133,13 @@
           <div class="section-head"><h2>比赛流程</h2></div>
           <ol>
             <li><strong>独立编程</strong><p>选手检索基础知识库，在各自的沙箱里编写 Bot。</p></li>
-            <li><strong>实战训练</strong><p>挑战内置强力 Bot，自选胜负局复盘，调试后交卷。</p></li>
+            <li><strong>实战训练</strong><p>按本阶段额度挑战强力 Bot 或已上场的历史对手。训练期间停表。</p></li>
             <li><strong>正式对战</strong><p>全部交卷后自动开赛。关闭页面不影响比赛，稍后可从历史记录查看。</p></li>
           </ol>
           <details><summary>积分和晋级规则</summary>
-            <p>双队对战胜 3 分、平 1 分、负 0 分。混战默认每领先一队得 1 分，也可逐名设分。并列取所占名次的最低分。积分相同依次比胜场和击杀，同队共享战绩。</p>
-            <p>混战排名积分赛可以全部同场或等队数分场。每队每轮打 1 局，分场时每轮重新抽签。选择瑞士轮混战可按即时排名重新匹配。</p>
-            <p>普通杯赛按队伍淘汰，混战每轮晋级前半数，奇数向上取整。同名次依次按本局击杀和赛程种子决定晋级。到达帧上限未分胜负记平。</p>
+            <p>双队对战胜 3 分、平 1 分、负 0 分。混战默认每领先一队得 1 分，也可逐名设分。并列取所占名次的最低分。积分相同依次比胜场和击杀。整届固定搭档按队计分，其他方式按个人计分。</p>
+            <p>混战排名积分赛可以全部同场、等队数分场或每轮随机抽取部分队伍。地图从本阶段同一模式的地图池内抽取。选择瑞士轮混战可按即时排名重新匹配。</p>
+            <p>普通杯赛按队伍淘汰，混战每轮晋级前半数，奇数向上取整。超时可判平，或按全队剩余单位、摧毁敌军的总价值排名，建筑计入价值。游戏钟每分钟 900 帧。</p>
             <p>多阶段按上阶段排名重新组队。小组赛先比组内名次。双队瑞士轮轮空得 3 分。混战淘汰每组取前半数，双败胜者组后半数进入败者组。淘汰赛平局按局内名次、击杀和阶段队序决定晋级。</p>
           </details>
         </section>
@@ -145,6 +149,7 @@
   <dialog id="map-picker" aria-labelledby="map-title">
     <div class="section-head"><h2 id="map-title">选择地图</h2><button class="close" data-close aria-label="关闭">×</button></div>
     <div class="map-tools">
+      <select id="map-mode" aria-label="筛选并切换本阶段游戏模式"></select>
       <input type="search" id="map-query" placeholder="搜索地图名称或编号" aria-label="搜索地图名称或编号">
       <button class="link" id="select-all">全选可用</button><button class="link" id="clear">清空</button>
     </div>

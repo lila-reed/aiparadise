@@ -14,7 +14,9 @@ const SCRIPT = [
 ] as const;
 
 /** 按线路与请求次序启动本机假模型，供离线集成测试使用。 */
-async function startAgentModelServer(bot?: { source: string; className: string }): Promise<{ baseUrl: string; close: () => Promise<void>; calls: string[] }> {
+async function startAgentModelServer(bot?: {
+  source: string; className: string; versionedEdits?: boolean; directSubmissionModels?: string[];
+}): Promise<{ baseUrl: string; close: () => Promise<void>; calls: string[] }> {
   const source = bot?.source ?? await readFile(new URL('./snake_agent_bot.js', import.meta.url), 'utf8');
   const edits = {
     save_bot: { source, summary: 'offline' },
@@ -29,7 +31,7 @@ async function startAgentModelServer(bot?: { source: string; className: string }
     try {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
-      const { model } = JSON.parse(Buffer.concat(chunks).toString());
+      const { model, input } = JSON.parse(Buffer.concat(chunks).toString());
       if (request.headers.authorization === 'Bearer rejected' || model === 'unavailable') {
         calls.push(lane + (request.headers.authorization === 'Bearer rejected' ? ':bad-key' : ':bad-model'));
         response.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"message":"invalid credential"}}');
@@ -37,13 +39,20 @@ async function startAgentModelServer(bot?: { source: string; className: string }
       }
       const channel = lane + '/' + model;
       const index = counters.get(channel) ?? 0;
-      counters.set(channel, index + 1);
-      const step = SCRIPT[index % SCRIPT.length];
+      const script = bot?.directSubmissionModels?.includes(model)
+        ? SCRIPT.filter(step => step.name !== 'test_bot' && step.name !== 'edit_bot') : SCRIPT;
+      // 改稿阶段的 Codex 会先收到强制读取本人上次提交的步骤。
+      const prompt = Array.isArray(input) ? input.at(-1) : input;
+      const readPrevious = lane === 'codex' && JSON.stringify(prompt ?? '').includes('\\"required\\":\\"read_bot\\"');
+      if (!readPrevious) counters.set(channel, index + 1);
+      const step = readPrevious ? { type: 'tool', name: 'read_bot', argumentsJson: '{}', text: '' } as const : script[index % script.length];
       if (step.type === 'final') calls.push(`${lane}:final`);
       else calls.push(`${lane}:${step.name}`);
 
-      const args = step.name === 'save_bot' || step.name === 'edit_bot'
-        ? JSON.stringify(edits[step.name]) : step.argumentsJson;
+      // 复盘时实际改变一次代码，否则提交的仍是保底稿，模型不会获得重复提交的权限。
+      const args = step.name === 'edit_bot' && bot?.versionedEdits
+        ? JSON.stringify({ ...edits.edit_bot, after: 'class EditedBot' + Math.floor(index / script.length) })
+        : step.name === 'save_bot' || step.name === 'edit_bot' ? JSON.stringify(edits[step.name]) : step.argumentsJson;
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       if (lane === 'mastra') {
         const delta = step.type === 'tool' ? {

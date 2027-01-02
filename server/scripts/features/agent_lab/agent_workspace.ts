@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import toolFeedback from '../../../lilanode/server/config/agents/tool_feedback.json' with { type: 'json' };
 import { REPLAY_FILE_EXTENSION, SNAKE01_MATCH } from '../../../resources/scripts/common/agent_lab_protocol.js';
@@ -24,7 +24,8 @@ const INVALID_REPLAY_ID = '对局 ID 无效';
 const REPLAY_VERSION_FIELD = 'formatVersion';
 
 /** 比赛组和单局模拟使用的固定元数据文件名。 */
-type MatchMetadataFile = 'match.json' | 'latest_simulation.json' | 'simulation.json' | 'arena.json' | 'index.json';
+type MatchMetadataFile = 'match.json' | 'latest_simulation.json' | 'simulation.json' | 'arena.json' | 'index.json' | 'revisions.json';
+const LARGE_FILES = new Set<MatchMetadataFile>(['arena.json', 'latest_simulation.json', 'simulation.json', 'revisions.json']);
 
 /** 一批模拟中单局回放的保存参数。 */
 interface ReplayArtifact {
@@ -102,16 +103,29 @@ class AgentWorkspace {
     return new AgentWorkspace(await AgentWorkspace.requireDirectory(directory, this.directory), this.maxSourceBytes);
   }
 
+  /** 仅删除已验证的红警赛事根目录。先隔离目录，索引事务失败时原位恢复。 */
+  public async removeCompetition(id: string, collection: 'ra2_matches' | 'ra2_cups', removeIndex: () => void) {
+    const base = await AgentWorkspace.requireDirectory(BIN_DIRECTORY);
+    const parent = await AgentWorkspace.requireDirectory(join(base, collection), base);
+    if (!isArtifactId(id) || basename(this.directory) !== id ||
+      await AgentWorkspace.requireDirectory(this.directory, parent) !== this.directory) throw new Error('比赛归档路径不匹配');
+    const retired = join(parent, '.deleting-' + randomUUID());
+    await rename(this.directory, retired);
+    try { removeIndex(); }
+    catch (error) { await rename(retired, this.directory); throw error; }
+    await rm(retired, { recursive: true, maxRetries: 3 });
+  }
+
   /** 保存可独立查阅的比赛元数据。 */
   public writeMetadata(name: MatchMetadataFile, value: object): Promise<void> {
-    const json = name === 'arena.json' ? JSON.stringify(value) : JSON.stringify(value, null, 2);
-    if (name === 'arena.json' && Buffer.byteLength(json) > MAX_ARENA_BYTES) throw new Error('赛事档案超过容量限制');
+    const json = LARGE_FILES.has(name) ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+    if (Buffer.byteLength(json) > (LARGE_FILES.has(name) ? MAX_ARENA_BYTES : MAX_METADATA_BYTES)) throw new Error('赛事档案超过容量限制');
     return this.writeArtifact(name, json);
   }
 
   /** 读取并解码固定名称的比赛元数据。 */
   public async readMetadata<T>(name: MatchMetadataFile): Promise<T> {
-    return JSON.parse(await this.readArtifact(name, name === 'arena.json' ? MAX_ARENA_BYTES : MAX_METADATA_BYTES)) as T;
+    return JSON.parse(await this.readArtifact(name, LARGE_FILES.has(name) ? MAX_ARENA_BYTES : MAX_METADATA_BYTES)) as T;
   }
 
   /** 将可分页查询的工作记录同步归档为逐行 JSON。 */

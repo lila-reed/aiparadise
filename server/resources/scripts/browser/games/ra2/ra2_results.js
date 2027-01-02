@@ -7,10 +7,14 @@ import { playRecording } from './ra2_game.js';
 import { scoreboard } from './ra2_scoreboard.js';
 import { SYSTEMS, modName } from './ra2_stage_editor.js';
 import { renderRa2Review } from './ra2_review.js';
+import { timeoutReport } from './ra2_rule_editor.js';
+import { PARTNER_LABELS, TIMEOUT_LABELS, ra2Version } from '../../../common/games/ra2/ra2_rules.js';
+import { ra2ModeName } from '../../../common/games/ra2/ra2_modes.js';
 
 const TOOL_NAMES = {
   read_ra2_replay: '读取对局录像', search_ra2_knowledge: '检索基础知识库', get_game_spec: '查看规则与接口',
-  read_bot: '检查代码', save_bot: '保存候选代码', edit_bot: '修改候选代码', test_bot: '对战强力 Bot',
+  read_bot: '检查代码', save_bot: '保存候选代码', edit_bot: '修改候选代码', test_bot: '运行训练赛',
+  list_ra2_games: '查看历史对战', set_ra2_training: '选择训练地图与陪练',
   submit_bot: '提交 Bot', rollback_submission: '回滚提交', finalize_bot: '确认交卷', get_remaining_time: '检查剩余时间',
 };
 const work = element('work');
@@ -20,7 +24,7 @@ const tabs = element('tabs');
 let revision = 0, reviewRevision = 0, logTimer;
 
 function reason(game) {
-  if (game.reason === 'time-limit') return '到达帧上限';
+  if (game.reason === 'time-limit') return timeoutReport(game);
   if (game.reason === 'bot-error') return 'Bot 运行故障';
   return game.winnerTeam == null ? '未分胜负' : '淘汰对手';
 }
@@ -41,9 +45,15 @@ function replayLinks(path, names) {
 }
 
 /** 训练候选固定在首席，其余陪练按局内队号标记。 */
-function practiceNames(roster, name) {
-  return roster.map((seat, i) => i === 0 ? name : roster.length === 2 ? '强力 Bot' :
-    (seat.team === roster[0].team ? '搭档' : '对手') + ' · 强力 Bot ' + (i + 1));
+function practiceNames(roster, name, opponents, players) {
+  let rival = 0;
+  return roster.map((seat, i) => {
+    if (!i) return name;
+    if (seat.team === roster[0].team) return '搭档 · 强力 Bot ' + (i + 1);
+    const version = opponents?.[rival++];
+    const index = Number(/^P(\d+)-/.exec(version)?.[1]) - 1;
+    return players?.[index] ? players[index].name + ' · ' + version : '强力 Bot ' + (i + 1);
+  });
 }
 
 export function openLabReview(run, replay) {
@@ -112,13 +122,15 @@ export function inspectPlayer(match, player, initialTab) {
         }
         const count = label => matches.filter(g => g.result === label).length;
         const totals = count('胜') + ' 胜 ' + count('平') + ' 平 ' + count('负') + ' 负';
-        add(node('h3', '', '第 ' + (++batches) + ' 批 · 对强力 Bot · ' + totals));
+        add(node('h3', '', '第 ' + (++batches) + ' 批 · ' + totals));
         for (const game of matches) {
           const card = node('div', 'game');
+          const names = practiceNames(game.roster, player.name, game.opponents, match.players);
           const place = game.teamRank ? ' · 第 ' + game.teamRank + ' / ' + new Set(game.teams).size + ' 名 · ' + game.points + ' 分' : '';
           card.append(node('strong', '', game.result + place + ' · ' + game.map + ' · ' + game.tick + ' 帧'),
             node('p', 'minor', assignment(game.roster[0]) + ' · ' + reason(game)),
-            replayLinks(path + '/' + API.tests + '/' + game.replayId, practiceNames(game.roster, player.name)));
+            node('p', 'minor', '陪练 ' + names.slice(1).join('、')),
+            replayLinks(path + '/' + API.tests + '/' + game.replayId, names));
           if (game.stage || game.mods?.length) card.append(node('p', 'minor',
             [game.stage && '第 ' + (game.stageIndex + 1) + ' 阶段 · ' + game.stage, game.mods?.map(modName).join('、') || '原版'].filter(Boolean).join(' · ')));
           if (game.stats?.length) {
@@ -207,6 +219,12 @@ export function renderSeries(match, simulation, later) {
   if (!simulation?.summary) return;
   const { rules, standings, games, stages } = simulation.summary;
   const name = i => (i + 1) + ' 席 ' + match.players[i].name;
+  const versions = new Map(match.players.map((p, i) => [ra2Version(i, 0), p]));
+  if (simulation.id === match.revisions?.simulationId) {
+    for (const run of match.revisions.runs) {
+      if (run.status === 'completed') versions.set(ra2Version(run.player, run.after), { ...match.players[run.player], ...run });
+    }
+  }
   element('older').disabled = !simulation.previousId;
   element('newer').disabled = !later;
   element('series-info').textContent = [dateTime(simulation.createdAt), rules.stages ? rules.stages.length + ' 个阶段'
@@ -232,24 +250,30 @@ export function renderSeries(match, simulation, later) {
   details.replaceChildren();
   const active = stages?.[selected ?? (stages.length - 1)];
   const config = rules.stages?.[selected ?? active?.stageIndex] ?? rules;
+  const settings = [ra2ModeName(config.gameMode ?? rules.gameMode ?? 'standard'),
+    (config.maxTicks ?? rules.maxTicks ?? match.maxTurns) + ' 帧上限',
+    TIMEOUT_LABELS[config.timeoutRule ?? rules.timeoutRule ?? 'draw']];
   if (stages) {
     const text = [config.name, config.name !== SYSTEMS[config.system] && SYSTEMS[config.system], config.teamSize + ' 人一队',
-      config.teamsPerGame ? '每局 ' + config.teamsPerGame + ' 队' : config.melee ? '混战' : '两队对阵',
+      config.sampleTeams ? '每轮抽 ' + config.sampleTeams + ' 队' : config.teamsPerGame ? '每局 ' + config.teamsPerGame + ' 队' : config.melee ? '混战' : '两队对阵',
+      config.teamSize > 1 && PARTNER_LABELS[config.partnerMode ?? 'fixed'], ...settings,
       config.mods.map(modName).join('、') || '原版', config.maps.length + ' 张地图',
       config.advance ? '晋级 ' + config.advance + ' 人' : '', !active ? '尚未开始' : active.complete ? '已结束' : '进行中'].filter(Boolean);
     details.append(node('p', 'hint', (selected == null ? '排名取自 ' : '') + text.join(' · ')));
     if (selected != null && active) {
       const participants = node('div', 'run-links');
       for (const id of active.rows.flatMap(r => r.players)) {
-        const player = match.players[id];
+        const revision = simulation.id === match.revisions?.simulationId && match.revisions.runs.findLast(r =>
+          r.player === id && r.stageIndex <= selected && r.status === 'completed');
+        const player = revision ? { ...match.players[id], ...revision } : match.players[id];
         const links = node('div', 'links');
         links.append(node('strong', '', player.name), button('交卷', () => inspectPlayer(match, player, 'source')),
           button('训练', () => inspectPlayer(match, player, 'tests')));
         participants.append(links);
       }
-      details.append(node('p', 'minor', '沿用赛前交卷与训练记录'), participants);
+      details.append(node('p', 'minor', '本阶段各选手最后交卷与训练记录'), participants);
     }
-  } else if (rules.mods?.length) details.append(node('p', 'hint', rules.mods.map(modName).join('、')));
+  } else details.append(node('p', 'hint', [...settings, rules.mods?.map(modName).join('、') || '原版'].join(' · ')));
   const melee = stages ? config.melee && !['single', 'double'].includes(config.system)
     : ['melee', 'pairs'].includes(rules.format) && rules.series === 'league';
   if (melee) details.append(node('p', 'hint', (config.placementPoints
@@ -284,7 +308,8 @@ export function renderSeries(match, simulation, later) {
     head.append(node('strong', '', [(game.index + 1), game.stage, game.group && game.group + ' 组', part,
       stages && '第 ' + game.round + ' 轮', game.table && '第 ' + game.table + ' 场', game.title].filter(Boolean).join(' · ')),
       node('strong', 'ok', winners.length ? winners.join(' / ') + ' 胜' : '平局'));
-    card.append(head, node('p', 'minor', game.map + ' · ' + reason(game) + ' · ' + game.tick + ' 帧 · 种子 ' + game.seed));
+    card.append(head, node('p', 'minor', [game.map, game.gameMode && ra2ModeName(game.gameMode),
+      reason(game), game.tick + ' 帧', '种子 ' + game.seed].filter(Boolean).join(' · ')));
     if (new Set(game.teams).size > 2) {
       const phase = rules.stages?.[game.stageIndex];
       card.append(placementLine(game, name, phase?.placementPoints ?? rules.placementPoints,
@@ -293,10 +318,23 @@ export function renderSeries(match, simulation, later) {
     const report = node('details');
     report.append(node('summary', '', '查看阵容与战损'));
     const wrap = node('div', 'scroll');
-    wrap.append(table(['选手', '队', '国家与位置', '名次', '击杀', '损失', '建造', '生产', '收入'], game.players.map((id, i) => {
+    const lineup = table(['选手', '队', '国家与位置', '名次', '击杀', '损失', '建造', '生产', '收入',
+      ...(game.timeoutScores ? ['判分价值'] : []), ...(game.versions ? ['上场版本'] : [])], game.players.map((id, i) => {
       const stats = game.stats[i];
-      return [name(id), game.teams[i], assignment(game.roster[i]), game.ranks[i], stats.kills, stats.losses, stats.structures ?? '—', stats.units ?? '—', stats.income];
-    })));
+      return [name(id), game.teams[i], assignment(game.roster[i]), game.ranks[i], stats.kills, stats.losses, stats.structures ?? '—', stats.units ?? '—', stats.income,
+        ...(game.timeoutScores ? [game.timeoutScores[i]] : []), ...(game.versions ? [game.versions[i]] : [])];
+    }));
+    // 由本局封存的版本定位交卷。比赛进行新一轮改稿后，旧对局仍打开原来的代码和训练。
+    game.versions?.forEach((version, i) => {
+      const player = versions.get(version);
+      if (!player || player.status !== 'completed') return;
+      const links = node('div', 'links');
+      const code = button(version, () => inspectPlayer(match, player, 'source'));
+      code.title = '查看' + player.name + '本局使用的代码';
+      links.append(code, button('训练', () => inspectPlayer(match, player, 'tests')));
+      lineup.tBodies[0].rows[i].lastElementChild.replaceChildren(links);
+    });
+    wrap.append(lineup);
     report.append(wrap);
     for (const [index, message] of Object.entries(game.botFailures)) {
       report.append(node('p', 'bad', name(game.players[index]) + ' · ' + message));
@@ -309,6 +347,7 @@ export function renderSeries(match, simulation, later) {
 
 /** 仅更新已有席位的状态，轮询时保留焦点和用户正在展开的战报。 */
 export function renderPlayers(match) {
+  renderRevisions(match);
   const players = element('players');
   const { rules } = match;
   if (players.dataset.match !== match.id) {
@@ -318,7 +357,9 @@ export function renderPlayers(match) {
       const identity = node('div', 'identity');
       identity.append(node('strong', '', p.name + ' · ' + assignment(rules.slots[i])),
         node('p', 'minor', [p.runtime === 'codex' ? 'Codex' : 'Mastra', p.subscription ? '订阅' : '', p.model].filter(Boolean).join(' · ')));
-      row.append(teamBadge(i, rules.stages?.[0].teamSize ?? RA2_FORMATS[rules.format].teamSize), identity, node('span', 'minor'), node('div', 'links'));
+      const first = rules.stages?.[0];
+      const size = ['game', 'round'].includes(first?.partnerMode) ? 1 : first?.teamSize ?? RA2_FORMATS[rules.format].teamSize;
+      row.append(teamBadge(first?.partners?.indexOf(i) ?? i, size), identity, node('span', 'minor'), node('div', 'links'));
       return row;
     }));
   }
@@ -332,6 +373,44 @@ export function renderPlayers(match) {
     const links = row.lastElementChild;
     links.replaceChildren(button('记录', () => inspectPlayer(match, p, 'log')), button('训练录像', () => inspectPlayer(match, p, 'tests')));
     if (p.status === 'completed') links.append(button('代码', () => inspectPlayer(match, p, 'source')));
+  }
+}
+
+/** 每个窗口的代码、日志与训练回放保留独立入口。 */
+function renderRevisions(match) {
+  const host = element('revision-list');
+  const runs = match.revisions?.runs ?? [];
+  const current = match.progress?.editingAfter;
+  const key = JSON.stringify([match.id, current, runs.map(r => [r.id, r.status, r.finishedAt, r.countdown?.remainingMs, r.countdown?.paused])]);
+  if (host.dataset.key === key) return;
+  host.dataset.key = key;
+  const expanded = new Set([...host.querySelectorAll('details[open]')].map(el => el.dataset.after));
+  host.replaceChildren();
+  const windows = new Map();
+  for (const run of runs) {
+    if (!windows.has(run.after)) windows.set(run.after, []);
+    windows.get(run.after).push(run);
+  }
+  for (const [after, rows] of [...windows].reverse()) {
+    const details = node('details', 'program-editor');
+    details.dataset.after = String(after);
+    details.open = current === after || expanded.has(String(after));
+    const first = rows[0];
+    const label = '第 ' + (first.stageIndex + 1) + ' 阶段 · ' + (first.stageGames ? '第 ' + first.stageGames + ' 局后' : '阶段开始前');
+    details.append(node('summary', '', label + ' · 复盘改稿 · ' + rows.length + ' 人'));
+    for (const run of rows.sort((a, b) => a.player - b.player)) {
+      const p = { ...match.players[run.player], ...run };
+      const row = node('div', 'revision-row');
+      const timer = run.countdown ? ' · ' + clock(run.countdown.remainingMs / 1000) + (run.countdown.paused ? ' 停表' : '') : '';
+      const usage = run.finishedAt ? ' · 训练 ' + (run.trainingUsed ?? 0) + ' 批 · 检索 ' + (run.knowledgeUsed ?? 0) +
+        ' 次 · 录像 ' + (run.reviewsUsed ?? 0) + ' 次' : '';
+      row.append(node('strong', '', p.name + ' · ' + ra2Version(run.player, after)),
+        node('span', 'minor', RUN_STATUS[p.status] + timer + (p.hash && p.hash === p.inherited ? ' · 沿用' : '') + usage),
+        button('记录', () => inspectPlayer(match, p, 'log')), button('训练录像', () => inspectPlayer(match, p, 'tests')));
+      if (p.status === 'completed') row.append(button('代码', () => inspectPlayer(match, p, 'source')));
+      details.append(row);
+    }
+    host.append(details);
   }
 }
 

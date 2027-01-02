@@ -2,6 +2,7 @@ import {
   RA2_ALLIED_COUNTRIES, RA2_COUNTRIES, RA2_GAME, RA2_RANDOM_POSITION, RA2_REPLAY_VERSION,
 } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
 import { ra2Terrain } from './ra2_orders.mjs';
+import { RA2_TIMEOUT_RULES, ra2RemainingValues, ra2DestructionTracker, ra2TimeoutPlacings } from './ra2_timeout.mjs';
 
 const SAMPLE_INTERVAL = 600;
 const EVENT_TYPES = new Set([
@@ -39,6 +40,7 @@ export function matchesRa2Room(file, roster, options, map, expectedCompetition, 
     || file.bots.length !== roster.length || roster.length !== seats.length
     || new Set(roster.map(s => s.position)).size !== seats.length) return false;
   const recorded = file.launch.options;
+  if ((recorded.mode ?? 'standard') !== (options.gameMode ?? 'standard')) return false;
   const expected = enabled ?? options.mods ?? [];
   if (enabled && enabled.length !== file.launch.enabled?.length) return false;
   if (expected.some(id => !file.launch.enabled?.includes(id))) return false;
@@ -84,10 +86,13 @@ export function reviewRa2(kit, live, options) {
   const teams = roster.map(s => s.team);
   const metrics = roster.map(() => ({ accepted: 0, rejected: 0, losses: 0, structures: 0, units: 0, defeatedAt: null }));
   const events = [], samples = [];
+  let destruction, timeoutSnapshot;
+  const timeoutRule = RA2_TIMEOUT_RULES.includes(options.timeoutRule) ? options.timeoutRule : 'draw';
   const inputs = kit.records.openRecord(file).data.input.runs;
   const game = kit.localMatch(world.packs, world.id, file.seed, false, {
     file,
     audit({ tick, decisions, events: changes }) {
+      if (timeoutSnapshot) return;
       for (const d of decisions) {
         const m = metrics[d.playerId - 1];
         if (d.rejected) {
@@ -96,6 +101,7 @@ export function reviewRa2(kit, live, options) {
         } else m.accepted++;
       }
       for (const { type, data } of changes) {
+        destruction?.event(type, data);
         if (!EVENT_TYPES.has(type)) continue;
         const { owner, unit, x, y, entity, ability, previous } = data;
         const m = metrics[owner - 1];
@@ -110,6 +116,9 @@ export function reviewRa2(kit, live, options) {
     },
   });
   try {
+    if (options.timeoutRule === 'destroyed') {
+      destruction = ra2DestructionTracker(game.overview().query().rows, game.rules.units, game.players, teams);
+    }
     function capture() {
       const positions = [];
       const players = game.players.map(id => sample(game, id, positions));
@@ -117,16 +126,30 @@ export function reviewRa2(kit, live, options) {
     }
     capture();
     while (!game.ended) {
-      game.advance(Math.min(SAMPLE_INTERVAL, file.end - game.nextTick));
-      capture();
+      const untilLimit = game.nextTick < options.maxTicks ? options.maxTicks - game.nextTick : Infinity;
+      game.advance(Math.min(SAMPLE_INTERVAL, file.end - game.nextTick, untilLimit));
+      // 联机终局请求存在传输延迟，按上限帧取分，再继续校验完整录像。
+      if (game.nextTick === options.maxTicks && !Object.keys(faults).length
+        && !game.observe(game.players[0]).query().info.outcome) {
+        timeoutSnapshot = {
+          // 赛后胜负、杀敌、经济、用时都以同一帧为准，原生录像仍完整保存。
+          economy: game.players.map(id => ({ ...game.observe(id).query().info.economy })),
+          values: timeoutRule === 'remaining' ? ra2RemainingValues(game.overview().query().rows, game.rules.units, game.players)
+            : timeoutRule === 'destroyed' ? [...destruction.values] : undefined,
+        };
+      }
+      if (!timeoutSnapshot || game.nextTick <= options.maxTicks) capture();
     }
     const results = game.results();
-    const outcome = results[0].outcome;
-    const stats = results.map(({ economy: e }, index) => ({
-      ...metrics[index], produced: metrics[index].structures + metrics[index].units,
-      income: e.harvested + e.passiveIncome, kills: e.killed, built: e.built,
-      lossesUnits: metrics[index].losses,
-    }));
+    const outcome = timeoutSnapshot ? null : results[0].outcome;
+    const stats = results.map(({ economy }, index) => {
+      const e = timeoutSnapshot?.economy[index] ?? economy;
+      return {
+        ...metrics[index], produced: metrics[index].structures + metrics[index].units,
+        income: e.harvested + e.passiveIncome, kills: e.killed, built: e.built,
+        lossesUnits: metrics[index].losses,
+      };
+    });
     let winnerTeam = outcome?.winner ? teams[outcome.winner - 1] : null;
     const eliminated = stats.map(m => m.defeatedAt);
     // 发生故障的席位按第 0 帧出局，双人局立即弃权。队友仍可正常取胜。
@@ -136,10 +159,21 @@ export function reviewRa2(kit, live, options) {
       if (remaining.length === 1) winnerTeam = remaining[0];
       else if (!remaining.includes(winnerTeam)) winnerTeam = null;
     }
+    let ranks = ra2Ranks(teams, eliminated, winnerTeam);
+    let timeoutScores;
+    // 仅在录像达到限制且引擎尚未判定胜负时应用超时规则。故障仍按原规则处理。
+    if (timeoutSnapshot) {
+      timeoutScores = timeoutSnapshot.values;
+      if (timeoutScores) ({ ranks, winnerTeam } = ra2TimeoutPlacings(teams, timeoutScores));
+      // 平局沿用仍存活队伍并列、已淘汰队伍按出局时间排列的规则。
+    }
     const summary = {
-      mods: file.launch.enabled, map: options.map, title: file.launch.map.title, seed: file.seed, tick: file.end, tickRate: file.tickRate,
+      mods: file.launch.enabled, map: options.map, title: file.launch.map.title, seed: file.seed,
+      tick: timeoutSnapshot ? options.maxTicks : file.end, tickRate: file.tickRate,
       roster, winnerTeam, reason: Object.keys(faults).length ? 'bot-error' : outcome?.reason ?? 'time-limit',
-      ranks: ra2Ranks(teams, eliminated, winnerTeam), scores: stats.map(s => s.kills), stats, botFailures: faults,
+      ranks, scores: stats.map(s => s.kills), stats, botFailures: faults,
+      ...(options.gameMode !== undefined ? { gameMode: options.gameMode } : {}),
+      timeoutRule, ...(timeoutScores ? { timeoutScores } : {}),
       ...(competition ? { competition } : {}),
     };
     return {

@@ -74,7 +74,7 @@ type MatchSimulation = {
 
 /** 管理一场比赛的元数据、选手工作区及模拟产物。 */
 class MatchArchive {
-  private constructor(readonly record: MatchRecord, private readonly workspace: AgentWorkspace) {}
+  private constructor(readonly record: MatchRecord, readonly workspace: AgentWorkspace) {}
 
   /** 创建统一的比赛目录和每个 Agent 的独立工作区。 */
   public static async create(game: CompetitionGame, record: MatchRecord, maxSourceBytes: number) {
@@ -111,6 +111,7 @@ class MatchArchive {
     };
     return {
       id,
+      directory,
       resumed: resume?.summary && { workspace: directory, summary: resume.summary },
       /** 长赛程按局归档，避免把数十份原生录像拼成一个超大 JSON。 */
       saveGame: (gameId: string, replay: object) => directory.writeReplay(gameId, replay),

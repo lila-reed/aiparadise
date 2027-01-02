@@ -19,14 +19,15 @@ try {
   const signal = AbortSignal.timeout(180000);
   const discovery = await RA2_SERVICE.availability(signal);
   assert.ok(discovery.available, discovery.message);
-  const map = discovery.maps.find(item => item.players >= 8 && !item.requiredMods?.length);
+  const map = discovery.maps.find(item => item.players >= 8 && !item.requiredMods?.length && item.modes.includes('standard'));
   assert.ok(map, '需要一张有八个出生位的原版地图');
   const source = `export default class Fixture {
     decide(v) { return {build: [v.faction === 'soviet' ? 'napowr' : 'gapowr']}; }
   }`;
   const maps = [map.id];
   const stages = [
-    { system: 'ranking', name: '四队混战', teamSize: 2, rounds: 2, placementPoints: [10, 6, 3, 0], advance: 6, maps },
+    { system: 'ranking', name: '四队混战', teamSize: 2, rounds: 2, placementPoints: [10, 6, 3, 0], advance: 6,
+      partnerMode: 'round', gameMode: 'standard', timeoutRule: 'draw', maps },
     { system: 'ranking', name: '三队混战', teamSize: 2, maps },
     { system: 'ranking', name: '六人混战', teamSize: 1, maps },
   ];
@@ -68,7 +69,36 @@ try {
     assert.equal(game.winnerTeam, null);
   }
   assert.ok(summary.stages[0].rows.every(r => r.points === 0 && r.draws === 2));
+  assert.equal(summary.stages[0].rows.length, 8);
   console.log('混战训练与正式赛录像核对通过', map.id, '训练', match.tick, '帧', summary.games.map(g => g.stage + '@' + g.tick));
+
+  // 通过联机服务和原生录像验证玩法与超时取分，避免只在签表里变更显示名称。
+  const special = discovery.maps.find(item => item.modes.includes('megawealth') && !item.modes.includes('standard'));
+  assert.ok(special, '需要一张巨富专属地图');
+  const seats = [source, 'export default class Idle { decide() { return {} } }'].map((code, i) => ({
+    country: 'americans', position: i, team: i + 1, source: code,
+  }));
+  for (const [arena, gameMode, timeoutRule] of [[map, 'standard', 'remaining'], [special, 'megawealth', 'destroyed']]) {
+    const result = await RA2_SERVICE.play(configuration.simulation, seats, arena.id, 1931, 603, signal,
+      undefined, undefined, arena.requiredMods, undefined, { gameMode, timeoutRule });
+    const { summary: game, replay } = result;
+    assert.equal(game.reason, 'time-limit');
+    assert.equal(game.gameMode, gameMode);
+    assert.equal(game.timeoutRule, timeoutRule);
+    assert.equal(game.tick, 603);
+    assert.equal(replay.samples.at(-1).tick, 603);
+    assert.deepEqual(game.botFailures, {});
+    if (timeoutRule === 'remaining') {
+      assert.ok(game.timeoutScores[0] > game.timeoutScores[1]);
+      assert.deepEqual(game.ranks, [1, 2]);
+      assert.equal(game.winnerTeam, 1);
+    } else {
+      assert.deepEqual(game.timeoutScores, [0, 0]);
+      assert.deepEqual(game.ranks, [1, 1]);
+      assert.equal(game.winnerTeam, null);
+    }
+    console.log('原生录像判定通过', arena.id, gameMode, timeoutRule, game.timeoutScores, '判定帧', game.tick);
+  }
 } finally {
   await server.close();
 }

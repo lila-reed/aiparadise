@@ -10,6 +10,7 @@ import {
   ADAPTIVE, ADAPTIVE_TEAM, CUP_PLAN, CUP_STAGES, cupNames, cupSeats, cupSource, defaultPlan, versionId, type CupRecord, type CupRun,
 } from './ra2_cup_field.js';
 import { readRa2Review, type Ra2Service } from './ra2_simulation.js';
+import { TIMEOUT_LABELS } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
 
 export const CUP_TOOLS = { plan: 'set_cup_plan', history: 'list_cup_games' } as const;
 const PLAN_DESCRIPTION = '同时指定上、下边的个人出生点 topSeat 和 bottomSeat（left/right），选边 picks（top、bottom 或按己方每次选边排列的三个 T/B，例如 TBT）及下批训练的 opponent（双强力填 adaptive，或填 list_cup_games 给出的历史版本，例如 L1-2）。每次提交全部四项。';
@@ -115,7 +116,7 @@ export class Ra2CupProgram {
       timeLimitSeconds: limitSeconds, matchesPerTest: config.matchesPerTest, maxTestBatches: config.maxTestBatches,
       taskPrompt: ['你是第 ' + (team + 1) + ' 队的 AI，当前阶段 ' + stage + '。' + task, budget,
         '正式赛目标上限 ' + this.cup.simulation.maxTicks + ' 帧，训练 ' + this.cup.simulation.practiceTicks +
-          ' 帧。存活到时限未分胜负计平。队友独立决策，不能直接指挥或通信。自己出局后队友仍可能取胜。',
+          ' 帧。' + TIMEOUT_LABELS[this.cup.timeoutRule ?? 'draw'] + '。队友独立决策，不能直接指挥或通信。自己出局后队友仍可能取胜。',
         '默认安排 ' + JSON.stringify(plan) + '。请先查时间、规则和地图资料，明确选择自己的站位。',
         ...(stage === 'L1' ? [] : ['先用 read_bot 读取本人上一版，再用 list_cup_games、read_ra2_replay 复盘。至少进行一批有针对性的实测，优先用历史对手。']),
         ...(previousAttempt ? ['本阶段上次会话未改稿、未训练或确认交卷。继续原计时，剩余 ' + previousAttempt.remainingMs +
@@ -153,14 +154,15 @@ export class Ra2CupProgram {
       const progress = { side, tick: 0, finished: false };
       this.training.set(side, progress);
       const { summary, replay } = await this.service.play(settings, seats, RA2_CUP_MAP, seed, settings.practiceTicks, shared,
-        tick => { progress.tick = tick; }, undefined, this.cup.mods);
+        tick => { progress.tick = tick; }, undefined, this.cup.mods, undefined, { timeoutRule: this.cup.timeoutRule });
       progress.tick = summary.tick;
       progress.finished = true;
       const { winnerTeam, stats, botFailures, roster, reason, tick, map } = summary;
       const id = randomUUID();
       const result = winnerTeam === null ? RA2_RESULT.draw : winnerTeam === 1 ? RA2_RESULT.win : RA2_RESULT.loss;
       return { id, replay, practice: { replayId: id, hash, batch, side, opponent: plan.opponent, result, summary },
-        item: { replayId: id, result, side, seed, map, tick, roster, reason, stats, failure: botFailures[0] } };
+        item: { replayId: id, result, side, seed, map, tick, roster, reason, stats, failure: botFailures[0],
+          timeoutRule: summary.timeoutRule, timeoutScores: summary.timeoutScores } };
     });
     let games;
     try { games = await Promise.all(tasks); }

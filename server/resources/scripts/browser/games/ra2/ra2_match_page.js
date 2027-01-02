@@ -7,6 +7,7 @@ import { editSetup, setOptions, setupRequest, submitting } from './ra2_setup.js'
 import { openLabReview, renderPlayers, renderSeries } from './ra2_results.js';
 import { liveTable } from './ra2_scoreboard.js';
 import { closeGame, gameFeatures, manageBots, watchGame } from './ra2_game.js';
+import { historyTools } from './ra2_history.js';
 
 const POLL_MS = 3000;
 const recent = element('history');
@@ -17,6 +18,7 @@ const later = [];
 let loggedIn = false, busy = false, online = false;
 let timer, match, simulation;
 let view = 0, historyRevision = 0, serviceRevision = 0, seriesRevision = 0;
+const records = historyTools(request, loadHistory, () => match, openMatch, () => edit());
 
 /** 历史和比赛详情不要求外部对战服务当前可用。 */
 async function checkServer(reset = false) {
@@ -62,21 +64,23 @@ async function loadHistory(append = false) {
   const offset = append ? recent.children.length : 0;
   more.disabled = refresh.disabled = true;
   try {
-    const page = await request('/' + API.history + '?' + API.offsetParam + '=' + offset);
+    const page = await request('/' + API.history + '?' + API.offsetParam + '=' + offset + records.query());
     if (token !== historyRevision) return;
-    if (!append) recent.replaceChildren();
+    if (!append) { recent.replaceChildren(); records.categories(page.categories); }
     for (const entry of page.matches) {
       const row = node('li');
       row.dataset.match = entry.id;
       const item = button('', () => openMatch(entry.id), '');
-      const status = entry.status === STATUS.ready ? '已交卷' : entry.status === STATUS.running ? '编程中' : '已中止';
+      const status = entry.stopped ? '已中止' : entry.live ? '进行中' : entry.status === STATUS.ready ? '已交卷'
+        : entry.status === STATUS.running ? '编程中' : '已中止';
       item.append(node('strong', '', entry.names), node('span', 'minor',
         dateTime(entry.createdAt) + ' · ' + entry.completedCount + '/' + entry.playerCount + ' ' + status));
       row.append(item);
+      records.decorate(row, entry);
       recent.append(row);
     }
     highlight();
-    element('empty').textContent = recent.children.length ? '' : '还没有比赛，先选择 AI 参赛。';
+    element('empty').textContent = recent.children.length ? '' : '当前分类下没有比赛。';
     more.hidden = !page.hasMore;
   } catch (error) { if (token === historyRevision) element('empty').textContent = error.message; }
   finally { if (token === historyRevision) more.disabled = refresh.disabled = false; }
@@ -162,18 +166,21 @@ function showMatch() {
   const frames = element('frames');
   frames.hidden = !progress?.running || !fixture || !Number.isInteger(progress.tick);
   if (!frames.hidden) {
-    frames.max = match.maxTurns;
+    frames.max = progress.maxTicks ?? match.maxTurns;
     frames.value = progress.tick;
   }
-  if (cancellation) state.textContent = '比赛中止 · ' + cancellation.player + ' · ' + cancellation.message;
+  if (match.stopped) state.textContent = '发起者已中止比赛，已完成的交卷与录像已保留。';
+  else if (cancellation) state.textContent = '比赛中止 · ' + cancellation.player + ' · ' + cancellation.message;
   else if (active) state.textContent = 'AI 编程与训练中 · 已交卷 ' + count + ' / ' + players.length;
+  else if (progress?.editingAfter != null) state.textContent = '已完成 ' + progress.editingAfter + ' 局 · 选手正在复盘改稿';
   else if (progress?.running) state.textContent = '正在进行正式赛' + currentMap +
-    (frames.hidden ? '' : ' · ' + progress.tick + ' / ' + match.maxTurns + ' 帧');
+    (frames.hidden ? '' : ' · ' + progress.tick + ' / ' + frames.max + ' 帧');
   else if (progress?.error) state.textContent = '对战中止 · ' + progress.error;
   else if (match.simulation?.incomplete) state.textContent = '赛程未完成。已保留结束场次，可以从中断处继续。';
   else state.textContent = match.simulation ? '比赛已结束' : '全部交卷，可以开赛';
   const archived = Boolean(match.simulation) && !match.simulation.incomplete && !progress?.running;
-  element('match-title').textContent = archived ? '整届比赛复盘' : '比赛进度';
+  element('match-title').textContent = match.title || (archived ? '整届比赛复盘' : '比赛进度');
+  element('stop').hidden = !match.live;
   element('match-info').textContent = ['报名时', dateTime(match.createdAt),
     rules.stages ? rules.stages.length + ' 个阶段' : RA2_FORMATS[rules.format].name + RA2_SERIES[rules.series],
     (rules.stages ? '至多 ' : '') + ra2GameCount(rules, players.length) + ' 局',
@@ -193,7 +200,7 @@ function showMatch() {
     simulation?.summary?.games.length !== latest?.summary?.games.length || element('results').hidden)) showSeries(latest);
   else showSeriesActions();
   if (later.length) later[0] = latest;
-  return active || progress?.running;
+  return active || progress?.running || match.live;
 }
 
 async function openMatch(id) {
@@ -204,6 +211,9 @@ async function openMatch(id) {
   element('frames').hidden = true;
   element('match-info').textContent = '';
   element('players').replaceChildren();
+  element('revision-list').replaceChildren();
+  delete element('revision-list').dataset.key;
+  element('stop').hidden = true;
   delete element('players').dataset.match;
   element('copy').disabled = true;
   element('rematch').hidden = true;
@@ -215,8 +225,9 @@ async function openMatch(id) {
       if (token !== view) return;
       notify();
       const previous = match?.status;
+      const live = match?.live;
       match = data;
-      if (previous !== match.status) void loadHistory();
+      if (previous !== match.status || live !== match.live) void loadHistory();
       if (showMatch()) timer = setTimeout(poll, POLL_MS);
     } catch (error) {
       if (token !== view) return;
@@ -266,6 +277,7 @@ async function enter(user) {
   clearTimeout(timer);
   view++;
   recent.replaceChildren();
+  records.reset();
   more.hidden = true;
   refresh.disabled = check.disabled = !loggedIn;
   match = simulation = undefined;

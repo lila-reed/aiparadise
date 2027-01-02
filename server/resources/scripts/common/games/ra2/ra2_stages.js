@@ -9,14 +9,14 @@ export { STAGE_SYSTEMS, stageCapacity } from '../shared/tournament_stages.js';
 
 /** 红警赛程保留原有八席限制和调用签名。 */
 export function stagedError(stages, count) {
-  return sharedStagedError(stages, count, RA2_MAX_SEATS);
+  return sharedStagedError(stages, count, RA2_MAX_SEATS, true);
 }
 export function stagedGameCount(stages, count) {
-  return sharedStagedGameCount(stages, count, RA2_MAX_SEATS);
+  return sharedStagedGameCount(stages, count, RA2_MAX_SEATS, true);
 }
 export function stagedSchedule(stages, count, seed, results) {
-  return sharedStagedSchedule(stages, count, seed, results, RA2_MAX_SEATS);
+  return sharedStagedSchedule(stages, count, seed, results, RA2_MAX_SEATS, true);
 }
 export function stagedStandings(stages, count, seed, results) {
-  return sharedStagedStandings(stages, count, seed, results, RA2_MAX_SEATS);
+  return sharedStagedStandings(stages, count, seed, results, RA2_MAX_SEATS, true);
 }

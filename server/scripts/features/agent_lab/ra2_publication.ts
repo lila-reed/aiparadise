@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { RA2_FORMATS, RA2_SERIES } from '../../../resources/scripts/common/games/ra2/ra2_tournament.js';
 import { hashSource, isArtifactId } from './agent_workspace.js';
 import type { MatchArchive } from './match_archive.js';
+import type { Ra2Revision } from './ra2_program.js';
 import { ra2RulesFor } from './ra2_configuration.js';
 import { cupSource, versionId } from './ra2_cup_field.js';
 import type { Ra2CupMatch } from './ra2_cup_match.js';
@@ -89,15 +90,21 @@ function version(record: { id: string; owner: number; createdAt: string }, title
 }
 
 /** 常规赛只接受本场已完成的交卷，重赛仍使用同一份快照。 */
-export function matchVersions(archive: MatchArchive, submitted: (runId: string) => string | undefined) {
+export function matchVersions(archive: MatchArchive, submitted: (runId: string) => string | undefined, revisions: Ra2Revision[] = []) {
   const { record } = archive;
   const rules = ra2RulesFor(record.rules, record.players.length);
   const title = rules.stages ? rules.stages.length + ' 阶段赛' : RA2_FORMATS[rules.format].name + RA2_SERIES[rules.series];
-  return record.players.flatMap(player => {
+  const opening = record.players.flatMap(player => {
     const id = player.input.id, hash = submitted(id);
     if (!hash) return [];
     return [version(record, title, record.players, player, id, hash, async () => (await archive.openPlayer(id)).readFinal(hash))];
   });
+  return opening.concat(revisions.flatMap(run => {
+    const player = record.players[run.player], hash = submitted(run.id);
+    if (!player || !hash || run.hash !== hash || run.status !== 'finished') return [];
+    return [version(record, title + ' 第' + run.after + '局后', record.players, player, run.id, hash,
+      async () => (await archive.openPlayer(run.id)).readFinal(hash))];
+  }));
 }
 
 /** 只列已上场的杯赛版本，过滤练习、失败尝试、未出场的稿件与内置 Bot。 */

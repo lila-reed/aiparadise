@@ -9,6 +9,7 @@ export const STAGE_SYSTEMS = Object.freeze({
 
 /** 赛前预检、训练与地图选择共用相同的单局最大席位数。 */
 export function stageCapacity(stage, entrants) {
+  if (stage.sampleTeams != null) return stage.sampleTeams * stage.teamSize;
   if (!stage.melee) return 2 * stage.teamSize;
   if (stage.teamsPerGame != null) return stage.teamsPerGame * stage.teamSize;
   const groups = stage.system === 'groups' ? stage.groups : 1;
@@ -22,17 +23,29 @@ function mix(seed, salt) {
   return (value ^ (value >>> 16)) >>> 0;
 }
 
-function validate(stages, count, maxSeats = MAX_REPLAY_PLAYERS) {
+function validate(stages, count, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
   if (!Array.isArray(stages) || !stages.length) return "赛程至少需要一个阶段。";
   if (stages.length > 12) return "赛程最多支持12个阶段。";
   if (!Number.isInteger(maxSeats) || maxSeats < 2 || maxSeats > MAX_REPLAY_PLAYERS) return '赛程单局席位上限无效。';
   if (!Number.isInteger(count) || count < 2 || count > MAX_REPLAY_PLAYERS) return `报名人数应为2至${MAX_REPLAY_PLAYERS}人。`;
-  let stagePlayers = count, total = 0;
+  let stagePlayers = count, total = 0, fixedSize = null;
   for (let i = 0; i < stages.length; i++) {
     const s = stages[i];
     if (!s || typeof s !== "object") return `第${i + 1}阶段配置无效。`;
     if (!Object.hasOwn(STAGE_SYSTEMS, s.system)) return `第${i + 1}阶段赛制无效。`;
     if (!SIZES.has(s.teamSize)) return `第${i + 1}阶段队伍人数必须为1至4。`;
+    if (s.partnerMode !== undefined && !['preset', 'game', 'round', 'fixed'].includes(s.partnerMode)) return `第${i + 1}阶段队友模式无效。`;
+    if (fixedSize !== null && (s.partnerMode !== undefined && s.partnerMode !== 'fixed' || s.teamSize !== fixedSize)) return `第${i + 1}阶段须保持整届固定队伍及人数。`;
+    if (s.partners !== undefined) {
+      if (!['preset', 'fixed'].includes(s.partnerMode) || !Array.isArray(s.partners)
+        || s.partners.length !== stagePlayers || new Set(s.partners).size !== stagePlayers
+        || s.partners.some(n => !Number.isInteger(n) || n < 0 || n >= stagePlayers)) return `第${i + 1}阶段队友排列无效。`;
+      if (fixedSize !== null) for (let j = 0; j < stagePlayers; j += fixedSize) {
+        const group = Math.floor(s.partners[j] / fixedSize);
+        if (s.partners.slice(j, j + fixedSize).some(n => Math.floor(n / fixedSize) !== group)) return `第${i + 1}阶段不能拆分固定队伍。`;
+      }
+    }
+    if (s.partnerMode === 'fixed') fixedSize = s.teamSize;
     if (typeof s.melee !== "boolean") return `第${i + 1}阶段混战配置无效。`;
     if (!Number.isInteger(s.rounds) || s.rounds < 1) return `第${i + 1}阶段轮数必须为正整数。`;
     if (!Number.isInteger(s.groups) || s.groups < 1) return `第${i + 1}阶段小组数必须为正整数。`;
@@ -44,9 +57,12 @@ function validate(stages, count, maxSeats = MAX_REPLAY_PLAYERS) {
     if (stagePlayers % s.teamSize !== 0) return `第${i + 1}阶段晋级人数必须能按队伍人数${s.teamSize}整组。`;
     const teams = stagePlayers / s.teamSize;
     if (teams < 2) return `第${i + 1}阶段至少需要两支队伍。`;
-    if (s.advance > stagePlayers || s.advance % s.teamSize) return `第${i + 1}阶段晋级人数须保留完整队伍，且不能超过参赛人数。`;
-    if (s.rounds > 12 || (["single", "double"].includes(s.system) && s.rounds !== 1)) return "轮数超出范围，淘汰赛轮数由人数自动决定。";
+    if (s.advance > stagePlayers || (!['preset', 'game', 'round'].includes(s.partnerMode) && s.advance % s.teamSize)) return `第${i + 1}阶段晋级人数须保留完整队伍，且不能超过参赛人数。`;
+    if (s.rounds > (allowPartners && s.system === 'ranking' ? 256 : 12) || (["single", "double"].includes(s.system) && s.rounds !== 1)) return "轮数超出范围，淘汰赛轮数由人数自动决定。";
     if (s.system === "groups" && (s.groups < 2 || s.groups * 2 > teams)) return `第${i + 1}阶段至少分两组，每组至少两队。`;
+    if (s.sampleTeams !== undefined && (!allowPartners || s.system !== 'ranking'
+      || s.teamsPerGame !== undefined || !Number.isInteger(s.sampleTeams)
+      || s.sampleTeams < 3 || s.sampleTeams > 8 || s.sampleTeams >= teams)) return `第${i + 1}阶段抽选队数无效。`;
     const issue = meleeError(s, teams, maxSeats);
     if (issue) return '第' + (i + 1) + '阶段' + issue;
     total += gameLimit(s, teams);
@@ -62,7 +78,7 @@ function meleeError(stage, teams, maxSeats) {
   if (system === 'ranking' && !melee) return '混战排名积分赛须开启混战。';
   const split = melee && (system === 'ranking' || system === 'swiss');
   if (teamsPerGame !== undefined && !split) return '只有混战排名积分赛和混战瑞士轮可以指定每局队数。';
-  if (split) {
+  if (split && stage.sampleTeams == null) {
     const size = teamsPerGame ?? teams;
     if (!Number.isInteger(size) || size < 3 || size > teams || teams % size) {
       return '混战每局至少 3 队，参赛队数须能按每局队数整分。';
@@ -89,7 +105,7 @@ function makeFixture(s, teams, ids, stageIndex, round, index, seed) {
 /** 报名时按最坏情况核算，双败包含胜者组冠军首次落败后的决胜局。 */
 function gameLimit(stage, n) {
   if (stage.system === 'ranking' || stage.system === 'swiss' && stage.melee) {
-    return stage.rounds * (n / (stage.teamsPerGame ?? n));
+    return stage.sampleTeams != null ? stage.rounds : stage.rounds * (n / (stage.teamsPerGame ?? n));
   }
   if (stage.melee && (stage.system === 'single' || stage.system === 'double')) {
     // 每组每轮合打一局，胜者组后半数从下一轮进入败者组。
@@ -156,17 +172,24 @@ function meleeTables(order, size, history) {
 }
 
 /** 逐局重建签表。生成器只从已核对的前一局读取结果，未结束的整轮不重新配对。 */
-function* pairings(s, rows, seed) {
+function* pairings(s, rows, seed, prepareRound = () => {}) {
   const ids = rows.map((_, i) => i);
   if (s.system === 'ranking' || s.system === 'swiss' && s.melee) {
     const history = new Map();
     for (let round = 1; round <= s.rounds; round++) {
+      prepareRound(round, [ids]);
       const order = ids.slice();
       if (s.system === 'swiss') order.sort((a, b) => ranking(rows[a], rows[b]));
       else {
         const size = s.teamsPerGame ?? ids.length;
         const draw = mix(seed, s.rotateSeats && size === ids.length ? 0x73656174 : round);
         order.sort((a, b) => mix(draw, a) - mix(draw, b));
+      }
+      if (s.sampleTeams != null) {
+        const draw = mix(seed, round);
+        order.sort((a, b) => rows[a].played - rows[b].played || mix(draw, a) - mix(draw, b));
+        yield { round, ids: order.slice(0, s.sampleTeams) };
+        continue;
       }
       const tables = meleeTables(order, s.teamsPerGame ?? ids.length, history);
       for (const [i, members] of tables.entries()) {
@@ -178,6 +201,7 @@ function* pairings(s, rows, seed) {
   if (s.system === 'league' || s.system === 'groups') {
     const groups = s.system === 'groups' ? s.groups : 1;
     for (let round = 1; round <= s.rounds; round++) {
+      prepareRound(round, Array.from({ length: groups }, (_, i) => ids.filter(id => rows[id].group === i + 1)));
       for (let group = 1; group <= groups; group++) {
         const members = ids.filter(i => rows[i].group === group);
         if (s.melee) yield { round, ids: members };
@@ -191,6 +215,7 @@ function* pairings(s, rows, seed) {
   if (s.system === 'swiss') {
     const history = new Map();
     for (let round = 1; round <= s.rounds; round++) {
+      prepareRound(round, [ids]);
       const order = ids.slice().sort((a, b) => ranking(rows[a], rows[b]));
       if (order.length % 2) {
         const byes = Math.min(...rows.map(r => r.byes));
@@ -212,6 +237,7 @@ function* pairings(s, rows, seed) {
   let upper = ids, lower = [], round = 0;
   while (upper.length > 1 || lower.length > 1) {
     round++;
+    prepareRound(round, [upper, lower]);
     const survivors = [], dropped = [], winners = [];
     for (const group of [upper, lower]) {
       const next = group === upper ? winners : survivors;
@@ -266,23 +292,76 @@ function settle(rows, ids, result, stage) {
   return order.sort((a, b) => a.rank - b.rank || b.kills - a.kills || a.id - b.id).map(row => row.id);
 }
 
-function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upcoming = null) {
-  const error = validate(stages, count, maxSeats);
+function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upcoming = null, allowPartners = false) {
+  const error = validate(stages, count, maxSeats, allowPartners);
   if (error) throw new RangeError(error);
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_MATCH_SEED || !Array.isArray(results)) throw new Error('无效赛程种子或赛果');
   const standings = [];
   let entrants = Array.from({ length: count }, (_, i) => i), index = 0;
   for (const [stageIndex, s] of stages.entries()) {
     const groups = s.system === 'groups' ? s.groups : 1;
-    const teams = Array.from({ length: entrants.length / s.teamSize }, (_, i) => entrants.slice(i * s.teamSize, (i + 1) * s.teamSize));
+    const order = s.partners ? s.partners.map(i => entrants[i]) : entrants.slice();
+    const teams = Array.from({ length: entrants.length / s.teamSize }, (_, i) => order.slice(i * s.teamSize, (i + 1) * s.teamSize));
+    const individual = ['preset', 'game', 'round'].includes(s.partnerMode);
+    const people = new Map(entrants.map(player => [player, {
+      player, players: [player], team: player + 1, rank: 0, group: 1, groupRank: 0, qualified: false,
+      played: 0, byes: 0, points: 0, score: 0, wins: 0, draws: 0, losses: 0, out: 0,
+    }]));
+    function regroup(slots, salt) {
+      const members = slots.flatMap(id => teams[id]);
+      members.sort((a, b) => (s.sampleTeams != null ? people.get(a).played - people.get(b).played : 0)
+        || mix(mix(seed, stageIndex + 1), mix(salt, a)) - mix(mix(seed, stageIndex + 1), mix(salt, b)));
+      slots.forEach((id, i) => {
+        teams[id] = members.slice(i * s.teamSize, (i + 1) * s.teamSize);
+        rows[id].players = teams[id];
+        const row = rows[id];
+        for (const field of ['points', 'score', 'wins', 'draws', 'losses', 'played']) {
+          row[field] = teams[id].reduce((sum, p) => sum + people.get(p)[field], 0) / s.teamSize;
+        }
+      });
+    }
     const rows = teams.map((players, i) => ({
       players, team: i + 1, group: i % groups + 1, played: 0, byes: 0, points: 0,
       score: 0, wins: 0, draws: 0, losses: 0, out: 0, groupRank: 0, qualified: false, rank: 0,
     }));
-    const schedule = pairings(s, rows, mix(seed, stageIndex + 1));
-    let next = schedule.next(), pending = null;
+    if (individual) for (const row of rows) for (const player of row.players) people.get(player).group = row.group;
+    const schedule = pairings(s, rows, mix(seed, stageIndex + 1), (round, pools) => {
+      if (individual && s.partnerMode === 'round' && s.teamSize > 1) {
+        for (const [pool, slots] of pools.entries()) {
+          if (slots.length > 1) regroup(slots.slice(), round * 1000 + pool);
+        }
+      }
+    });
+    function advanceSchedule(order) {
+      const byes = rows.map(row => row.byes);
+      const next = schedule.next(order);
+      if (individual) rows.forEach((row, id) => {
+        if (row.out) for (const player of teams[id]) people.get(player).out ||= row.out;
+        const delta = row.byes - byes[id];
+        if (delta > 0) for (const player of teams[id]) {
+          const person = people.get(player);
+          person.byes += delta;
+          if (s.system === 'swiss') person.points += 3 * delta;
+        }
+      });
+      return next;
+    }
+    let next = advanceSchedule(), pending = null;
     while (!next.done) {
       const { round, ids, bracket, table } = next.value;
+      let restore = () => {};
+      if (individual && s.teamSize > 1 && s.partnerMode === 'game') {
+        // 循环赛和小组赛只在本局交换队友，下一局恢复签表席位。
+        // 淘汰赛保留本局组合，以免已淘汰选手重新入场。
+        if (s.system === 'league' || s.system === 'groups') {
+          const original = ids.map(id => teams[id].slice());
+          restore = () => ids.forEach((id, i) => {
+            teams[id] = original[i];
+            rows[id].players = teams[id];
+          });
+        }
+        regroup(ids.slice(), index + 1);
+      }
       const seatIds = ids.slice();
       if (s.rotateSeats && seatIds.length > 1) {
         const offset = (round - 1) % seatIds.length;
@@ -296,17 +375,41 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
         pending ??= fixture;
         if (!upcoming || s.system === 'swiss' && pending.round !== round) break;
         upcoming.push(fixture);
+        restore();
         // 淘汰签表等待上一局的晋级者。瑞士轮只公开当前轮，其余固定赛程可预览到阶段末。
         if (s.system === 'single' || s.system === 'double') break;
         index++;
-        next = schedule.next();
+        next = advanceSchedule();
         continue;
       }
       const game = results[index++];
       if (Object.keys(fixture).some(field => JSON.stringify(game[field]) !== JSON.stringify(fixture[field]))) {
         throw new Error('已完成的对局与当前签表不符');
       }
-      next = schedule.next(settle(rows, seatIds, game, s));
+      const order = settle(rows, seatIds, game, s);
+      if (individual) {
+        const placed = teamPlacements(game, s.placementPoints);
+        seatIds.forEach((id, i) => {
+          const placement = placed.get(i + 1);
+          for (const player of teams[id]) {
+            const person = people.get(player);
+            person.played++;
+            person.points += placement.points;
+            person[placement.outcome]++;
+            person.score += game.scores[game.players.indexOf(player)];
+            if (s.melee) (person.placements ??= []).push({
+              index: game.index, round: game.round, rank: placement.rank, points: placement.points,
+            });
+          }
+        });
+        restore();
+        rows.forEach((row, id) => {
+          for (const field of ['points', 'score', 'wins', 'draws', 'losses', 'played']) {
+            row[field] = teams[id].reduce((sum, player) => sum + people.get(player)[field], 0) / s.teamSize;
+          }
+        });
+      }
+      next = advanceSchedule(order);
     }
     // 分组赛优先比较组内名次，保证每个组的第一名排在所有组的第二名之前。
     if (groups > 1) for (let i = 1; i <= groups; i++) {
@@ -318,20 +421,52 @@ function trace(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, upco
       row.rank = i + 1;
       row.qualified = !pending && (i + 1) * s.teamSize <= advance;
     });
-    standings.push({ stageIndex, rows, complete: !pending });
-    if (pending) return { pending, standings };
-    entrants = rows.filter(row => row.qualified).flatMap(row => row.players);
+    if (individual) {
+      const comparePeople = (a, b) => (b.out || Infinity) - (a.out || Infinity)
+        || ranking({ ...a, team: a.player }, { ...b, team: b.player });
+      const individualRows = [...people.values()];
+      if (groups > 1) for (let group = 1; group <= groups; group++) {
+        individualRows.filter(person => person.group === group).sort(comparePeople)
+          .forEach((person, i) => { person.groupRank = i + 1; });
+      }
+      individualRows.sort((a, b) => (b.out || Infinity) - (a.out || Infinity)
+        || a.groupRank - b.groupRank || comparePeople(a, b));
+      individualRows.forEach((person, i) => {
+        person.team = person.player + 1;
+        person.players = [person.player];
+        person.rank = i + 1;
+        person.qualified = !pending && i < advance;
+      });
+      standings.push({ stageIndex, rows: individualRows, complete: !pending });
+      if (pending) return { pending, standings };
+      entrants = individualRows.filter(row => row.qualified).flatMap(row => row.players);
+    } else {
+      standings.push({ stageIndex, rows, complete: !pending });
+      if (pending) return { pending, standings };
+      entrants = rows.filter(row => row.qualified).flatMap(row => row.players);
+    }
   }
   if (index !== results.length) throw new Error('赛程结束后仍有额外赛果');
   return { pending: null, standings };
 }
 
-export function stagedError(stages, count, maxSeats = MAX_REPLAY_PLAYERS) {
-  return validate(stages, count, maxSeats);
+/** 未启用队友扩展的游戏保持原有赛程语义。 */
+function stageOptions(stages, allowPartners) {
+  if (allowPartners || !Array.isArray(stages)) return stages;
+  return stages.map(stage => {
+    if (!stage || typeof stage !== 'object') return stage;
+    const { partnerMode, partners, sampleTeams, ...legacy } = stage;
+    return legacy;
+  });
 }
 
-export function stagedGameCount(stages, count, maxSeats = MAX_REPLAY_PLAYERS) {
-  const error = validate(stages, count, maxSeats);
+export function stagedError(stages, count, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
+  return validate(stageOptions(stages, allowPartners), count, maxSeats, allowPartners);
+}
+
+export function stagedGameCount(stages, count, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
+  stages = stageOptions(stages, allowPartners);
+  const error = validate(stages, count, maxSeats, allowPartners);
   if (error) throw new RangeError(error);
   let total = 0;
   for (const stage of stages) {
@@ -341,17 +476,17 @@ export function stagedGameCount(stages, count, maxSeats = MAX_REPLAY_PLAYERS) {
   return total;
 }
 
-export function stagedSchedule(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS) {
-  return trace(stages, count, seed, results, maxSeats).pending;
+export function stagedSchedule(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
+  return trace(stageOptions(stages, allowPartners), count, seed, results, maxSeats, null, allowPartners).pending;
 }
 
-/** 在独立签表中预览当前阶段确定的对阵。无需虚构胜负，不会把未赛局计入排名。 */
-export function stagedUpcoming(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS) {
+/** 在独立签表中预览当前阶段确定的对阵。 */
+export function stagedUpcoming(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
   const upcoming = [];
-  trace(stages, count, seed, results, maxSeats, upcoming);
+  trace(stageOptions(stages, allowPartners), count, seed, results, maxSeats, upcoming, allowPartners);
   return upcoming;
 }
 
-export function stagedStandings(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS) {
-  return trace(stages, count, seed, results, maxSeats).standings;
+export function stagedStandings(stages, count, seed, results, maxSeats = MAX_REPLAY_PLAYERS, allowPartners = false) {
+  return trace(stageOptions(stages, allowPartners), count, seed, results, maxSeats, null, allowPartners).standings;
 }

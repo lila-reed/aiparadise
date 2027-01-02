@@ -117,8 +117,9 @@ test('SuperGrok 在 Mastra 与 Codex 逐步授权，工具、凭据和计费来�
         assert.match(request.body.input[0].content, /先检查，再回复/);
         assert.doesNotMatch(JSON.stringify(request.body), /environment_context|skills_instructions|client_metadata|prompt_cache_key|reasoning.encrypted_content/);
         assert.match(request.body.input.at(-1).content[0].text, request === requests[0] ? /开始/ : /"toolName":"check"/);
-        assert.deepEqual(request.body.tools, []);
-        assert.equal(request.body.tool_choice, 'none');
+        // SuperGrok 的宿主决策请求不发送 CLI 工具或空工具选择参数。
+        assert.equal(Object.hasOwn(request.body, 'tools'), false);
+        assert.equal(Object.hasOwn(request.body, 'tool_choice'), false);
         assert.equal(request.body.text.format.type, 'json_schema');
       } else assert.equal(request.body.tools[0].function.name, 'check');
     }

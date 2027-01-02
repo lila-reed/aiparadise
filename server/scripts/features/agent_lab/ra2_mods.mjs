@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { RA2_CUP_MAP } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
+import { ra2MapModes } from '../../../resources/scripts/common/games/ra2/ra2_modes.js';
 
 const CUP_MAP_HASH = 'bfeae37bb9a58697b53418b861c2f4e804d5c2134ee35b99db620c2ca3cd0dd1';
 
@@ -9,6 +10,7 @@ const REQUIRED_MODS = ['ww:mechanics', 'ww:ra2', 'lab:bots'];
 export function createRa2Catalog(packages, content) {
   const mods = new Map(content.mods.map(({ id, version }) => [id, { id, version, requires: {} }]));
   const mapRows = [];
+  let modeDefinitions;
   for (const pkg of packages.values()) {
     let manifest = pkg.mod;
     for (const file of ['simulation.json', 'mod.json']) {
@@ -16,6 +18,8 @@ export function createRa2Catalog(packages, content) {
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     if (manifest && mods.has(manifest.id)) mods.get(manifest.id).requires = manifest.requires ?? {};
+    // 模式由基础规则包声明，标签与模式 ID 并非一一对应。
+    if (manifest?.id === 'ww:ra2' && manifest.definitions?.modes) modeDefinitions = manifest.definitions.modes;
     const indexPath = `${pkg.dir}/maps/index.json`;
     let entries;
     try { entries = JSON.parse(readFileSync(indexPath, 'utf8')); } catch { continue; }
@@ -49,7 +53,7 @@ export function createRa2Catalog(packages, content) {
       id = `${row.name}:${row.sourcePack.replace(/[^a-zA-Z0-9_.-]/g, '-')}`;
       if (maps.has(id)) id += `:${row.hash.slice(0, 8)}`;
     }
-    maps.set(id, { ...row, id });
+    maps.set(id, { ...row, id, modes: ra2MapModes(row, modeDefinitions) });
   }
   return { mods, maps };
 }

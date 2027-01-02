@@ -317,3 +317,35 @@ pre { border-radius: 8px; padding: 18px; font-size: 13px; color: #e4f1f0; backgr
   .legend p { grid-column: 1 / -1; }
   #state { font-size: 15px; }
 }
+.rule-grid, .pair-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr)); gap: 10px; margin: 12px 0; }
+.pair-grid { grid-template-columns: repeat(var(--size),minmax(0,1fr)); }
+.rule-grid label, .pair-grid label, .archive-dialog label { display: grid; min-width: 0; gap: 4px; font-size: 13px; color: var(--muted); }
+.rule-grid :is(input, select), .pair-grid select, .stage-fields input, .archive-dialog input { width: 100%; font-size: 14px; color: var(--ink); }
+.stage-fields input[type=number] { width: 90px; }
+.rule-grid input:invalid, .stage-fields input:invalid { border-color: var(--accent); }
+.program-editor { border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px; margin-top: 15px; background: #f7fafb; }
+.program-editor > summary { color: var(--sea); font-weight: 600; }
+.program-editor > strong, .program-editor > button { display: block; margin-top: 14px; }
+.program-editor > .rule-grid { margin-block: 6px; }
+.revision-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; }
+.revision-row strong { margin-right: auto; }
+.map-tools { flex-wrap: wrap; }
+.map-tools input { min-width: 120px; }
+.map-selection { max-height: 166px; overflow: auto; }
+.history li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; align-items: center; }
+.history li button:first-child { min-width: 0; grid-template-columns: minmax(0,1fr); }
+.history .minor, .archive-tag { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.history .arrange { width: auto; padding: 6px; }
+.archive-tag { justify-self: start; max-width: 100%; padding: 0 6px; background: #e8f4f1; color: var(--sea); border-radius: 4px; font-size: 12px; }
+#history-filter select { width: 100%; margin-bottom: 10px; }
+.archive-dialog { width: min(94vw,430px); }
+.archive-dialog form { display: grid; gap: 14px; }
+.archive-dialog .links { justify-content: flex-end; }
+.archive-dialog .bad { margin-right: auto; }
+#stop { color: var(--accent); border-color: #dcaaa4; }
+@media (max-width: 600px) {
+  .pair-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .rule-grid { grid-template-columns: 1fr; }
+  .stage-fields label { max-width: 100%; }
+  #map-mode { width: 100%; }
+}

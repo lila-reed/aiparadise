@@ -8,6 +8,8 @@ import {
 import { RA2_FORMATS, RA2_SERIES, ra2RosterError } from '../../../resources/scripts/common/games/ra2/ra2_tournament.js';
 import { STAGE_SYSTEMS, stageCapacity } from '../../../resources/scripts/common/games/ra2/ra2_stages.js';
 import { MAX_PLACEMENT_POINTS } from '../../../resources/scripts/common/games/ra2/ra2_melee.js';
+import { PARTNER_LABELS, TIMEOUT_LABELS, RA2_LIMITS, DEFAULT_OPENING } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
+import { ra2ModeError, ra2ModeName, ra2PoolMode } from '../../../resources/scripts/common/games/ra2/ra2_modes.js';
 
 const keys = <T extends object>(value: T) => Object.keys(value) as (keyof T & string)[];
 const SEED = z.int().min(0).max(MAX_MATCH_SEED);
@@ -16,12 +18,33 @@ const MAP_POOL = z.array(MAP).min(1).max(512).refine(value => new Set(value).siz
 export const RA2_MODS = z.array(z.string().regex(/^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$/).max(96))
   .max(64).refine(value => new Set(value).size === value.length);
 const PLACEMENT_POINTS = z.array(z.int().min(0).max(MAX_PLACEMENT_POINTS)).min(3).max(RA2_MAX_SEATS);
+/** 每个编程窗口按人独立计时、计次，零次表示不授予相应工具。 */
+const CODING = z.strictObject({
+  minutes: z.int().min(1).max(RA2_LIMITS.minutes),
+  training: z.int().min(0).max(RA2_LIMITS.training),
+  matchesPerTest: z.int().min(1).max(RA2_LIMITS.batch).default(DEFAULT_OPENING.matchesPerTest),
+  opponents: z.boolean().default(true),
+  knowledge: z.int().min(0).max(RA2_LIMITS.reads).default(DEFAULT_OPENING.knowledge),
+  reviews: z.int().min(0).max(RA2_LIMITS.reads).default(DEFAULT_OPENING.reviews),
+});
+export type Ra2Coding = z.infer<typeof CODING>;
+export const RA2_TIME = {
+  maxTicks: z.int().min(15).max(RA2_LIMITS.ticks).optional(),
+  timeoutRule: z.enum(keys(TIMEOUT_LABELS)).optional(),
+};
+const PHASE = {
+  ...RA2_TIME, gameMode: MAP.optional(), opening: CODING.optional(),
+  intermission: CODING.extend({ every: z.int().min(1).max(RA2_LIMITS.games) }).optional(),
+};
 const STAGE = z.strictObject({
+  ...PHASE, partnerMode: z.enum(keys(PARTNER_LABELS)).optional(),
+  partners: z.array(z.int().min(0).lt(MAX_REPLAY_PLAYERS)).max(MAX_REPLAY_PLAYERS).optional(),
+  sampleTeams: z.int().min(3).max(RA2_MAX_SEATS).optional(),
   name: z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u),
   system: z.enum(keys(STAGE_SYSTEMS)),
   teamSize: z.literal([1, 2, 3, 4]), melee: z.boolean().optional(),
   teamsPerGame: z.int().min(3).max(RA2_MAX_SEATS).optional(), placementPoints: PLACEMENT_POINTS.optional(),
-  rounds: z.int().min(1).max(12).default(1), groups: z.int().min(1).max(6).default(1),
+  rounds: z.int().min(1).max(RA2_LIMITS.games).default(1), groups: z.int().min(1).max(6).default(1),
   advance: z.int().min(0).max(MAX_REPLAY_PLAYERS).default(0), maps: MAP_POOL, mods: RA2_MODS.default([]),
 }).transform(stage => ({ ...stage, melee: stage.melee ?? stage.system === 'ranking' }));
 const SLOT = z.strictObject({
@@ -31,6 +54,7 @@ export const RA2_SLOT = { country: '?', position: RA2_RANDOM_POSITION } as const
 export const RA2_REVIEW_SECTIONS = ['overview', 'events', 'commands', 'positions'] as const;
 export const RA2_REVIEW_KIND_LIMIT = 64;
 export const RA2_RULE_SCHEMA = z.strictObject({
+  ...PHASE,
   format: z.enum(keys(RA2_FORMATS)), series: z.enum(keys(RA2_SERIES)), rounds: z.int().min(1).max(5),
   maps: MAP_POOL, mods: RA2_MODS.optional(), stages: z.array(STAGE).min(1).max(12).optional(),
   placementPoints: PLACEMENT_POINTS.optional(),
@@ -58,6 +82,11 @@ export function ra2RulesFor(raw: unknown, count: number): Ra2Rules {
   if (rules.stages) {
     rules.maps = rules.stages[0].maps;
     rules.mods = rules.stages[0].mods;
+    // 顶层玩法是各阶段的默认值，预检、训练和正式开房必须选择同一种玩法。
+    for (const stage of rules.stages) {
+      if (rules.gameMode) stage.gameMode ??= rules.gameMode;
+      if (rules.intermission) stage.intermission ??= { ...rules.intermission };
+    }
   }
   if (!rules.slots.length) rules.slots = Array.from({ length: count }, () => ({ ...RA2_SLOT }));
   return rules;
@@ -75,7 +104,7 @@ export function ra2EntryError(raw: unknown, count?: number) {
 }
 
 /** 由双方联机握手取得的地图信息。不把 MOD 路径、摘要或本地安装详情返回浏览器。 */
-export interface Ra2Map { id: string; title: string; players: number; requiredMods?: string[] }
+export interface Ra2Map { id: string; title: string; players: number; requiredMods?: string[]; modes?: string[] }
 export interface Ra2Mod { id: string; version: string; requires?: string[] }
 
 /** 所有候选地图都必须能容纳该赛程的最大一局与指定出生位。 */
@@ -97,14 +126,28 @@ export function ra2MapError(rules: Ra2Rules, maps: Ra2Map[], mods: Ra2Mod[] = []
       const missing = map.requiredMods?.filter(m => !selected.includes(m));
       if (missing?.length) return map.title + ' 需要启用 ' + missing.join('、');
     }
+    const issue = ra2ModeError(stage ? { maps: stage.maps, gameMode: stage.gameMode ?? rules.gameMode } : rules, maps);
+    if (issue) return issue;
     if (stage?.advance) count = stage.advance;
   }
   return null;
 }
 
+/** 新报名时冻结隐式特殊玩法。老存档用原始字段恢复，不能在续赛时改变签表。 */
+export function resolveRa2Modes(rules: Ra2Rules, maps: Ra2Map[]) {
+  for (const pool of rules.stages ?? [rules]) {
+    const mode = ra2PoolMode({ maps: pool.maps, gameMode: pool.gameMode ?? rules.gameMode }, maps);
+    if (!pool.gameMode && mode && mode !== 'standard') pool.gameMode = mode;
+  }
+}
+
 /** 每席只获得公开的本场规则，不附带其他选手的输入、对话或代码。 */
-export function ra2CompetitionPrompt(raw: object, count: number, index: number, ticks: number) {
-  const { format, series, rounds, maps, slots, stages, mods, placementPoints } = ra2RulesFor(raw, count);
+export function ra2CompetitionPrompt(raw: object, count: number, index: number, ticks: number, customBudget: boolean | string = false) {
+  const rules = ra2RulesFor(raw, count);
+  const { format, series, rounds, maps, slots, stages, mods, placementPoints } = rules;
+  const detail = (pool: Pick<Ra2Rules, 'gameMode' | 'maxTicks' | 'timeoutRule'>) =>
+    ra2ModeName(pool.gameMode ?? 'standard') + '，每局最多 ' + (pool.maxTicks ?? rules.maxTicks ?? ticks) +
+    ' 帧，' + TIMEOUT_LABELS[pool.timeoutRule ?? rules.timeoutRule ?? 'draw'];
   const { country, position } = slots[index];
   const group = RA2_FORMATS[format];
   const pool = (ids: string[]) => ids.length <= 12 ? ids.join('、') : ids.slice(0, 12).join('、') + '等 ' + ids.length + ' 张';
@@ -118,7 +161,7 @@ export function ra2CompetitionPrompt(raw: object, count: number, index: number, 
     (position < 0 ? '随机出生位' : '出生位 ' + (position + 1)) + '。';
   let entrants = count;
   const overview = stages ? [
-    '按以下阶段比赛，使用同一份交卷。' + seat + '每局最多 ' + ticks + ' 帧。',
+    '按以下阶段比赛。' + seat + '在下一次改稿前沿用最后一次有效交卷。',
     ...stages.map((s, i) => {
       const teams = stageCapacity(s, entrants) / s.teamSize;
       const elimination = s.system === 'single' || s.system === 'double';
@@ -127,18 +170,20 @@ export function ra2CompetitionPrompt(raw: object, count: number, index: number, 
       entrants = s.advance || entrants;
       return '阶段 ' + (i + 1) + '，' + STAGE_SYSTEMS[s.system] + (elimination ? '' : ' ' + s.rounds + ' 轮') +
         '，每队 ' + s.teamSize + ' 人，' + mode + (s.advance ? '，晋级 ' + s.advance + ' 人' : '') +
+        '，' + detail(s) + (s.partnerMode ? '，' + PARTNER_LABELS[s.partnerMode] : '') +
         '，地图 ' + pool(s.maps) + '，MOD ' + (s.mods.join('、') || '原版');
     }),
   ] : [
     '本场为红色警戒 2 ' + group.name + ' · ' + RA2_SERIES[series] + '。报名 ' + count + ' 席，' +
-      (series === 'cup' ? '逐轮淘汰至决赛' : rounds + ' 轮') + '，每局最多 ' + ticks + ' 帧。',
+      (series === 'cup' ? '逐轮淘汰至决赛' : rounds + ' 轮') + '，' + detail(rules) + '。',
     '每队 ' + group.teamSize + ' 席。' + seat + '地图池 ' + pool(maps) + '。',
     ...(isMelee ? [series === 'cup' ? '混战前半数晋级，奇数向上取整。' : scoring(placementPoints)] : []),
     '附加 MOD ' + (mods?.join('、') || '无'),
   ];
+  if (customBudget === true) return [...overview, modInfo, '按每局 v.team 和 v.starts 识别队友，避免误攻。'].join('\n');
   return [...overview, modInfo,
     '实际参战和队伍编号以每局 v.player、v.team、v.starts 为准。',
-    isMelee ? '混战按整队最后一员的出局顺序排名，同队共享积分。同分比胜场、击杀。敌人可来自多队，按当前局面选择目标，避免误攻搭档。' +
+    isMelee ? '正常混战按整队最后一员的出局顺序排名，同队共享积分或按阶段规则分别记入个人。同分比胜场、击杀。敌人可来自多队，按当前局面选择目标，避免误攻搭档。' +
       '混战阶段的 test_bot 按该阶段最大阵容训练，你是 1 号，其余各席含搭档均为强力 Bot。对照报告含队伍、名次和得分。非混战阶段训练仍是单挑。'
       : '测试是对强力 Bot 的独立单挑。',
     '首次通过后提交保底，再选一局用 read_ra2_replay 复盘并迭代。训练打平或战败仍能通过运行测试，需凭战绩和战场表现选择提交。保留最后两步给提交和确认交卷。',

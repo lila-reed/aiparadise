@@ -44,6 +44,7 @@
             <div class="row roster-title"><h3>选择三位 AI</h3><span class="minor">每位选手搭档一名内置强力 Bot</span></div>
             <ol id="entrants"></ol>
             <div id="mods"></div>
+            <div id="cup-limits"></div>
             <p class="hint">每个编程阶段均会调用相应的模型，产生用量。全部选手交卷后自动开赛，关闭本页不会中止杯赛。</p>
           </div>
           <div class="action-bar">
@@ -62,6 +63,7 @@
             <div class="row">
               <strong id="state" role="status"></strong>
               <div class="links">
+                  <button class="link bad" id="stop" hidden>中止比赛</button>
                 <button class="link" id="bots" hidden>管理比赛 Bot</button>
                 <button id="resume" class="primary" hidden>继续杯赛</button>
               </div>
@@ -118,6 +120,7 @@
         <section class="panel">
           <div class="section-head"><h2>我的杯赛</h2><button id="refresh" class="link" disabled>刷新</button></div>
           <div class="section-body">
+            <div id="history-filter"></div>
             <ol class="history" id="history"></ol>
             <p class="hint" id="empty">登录后查看历次杯赛。</p>
             <button class="link" id="more" hidden>更早的比赛 ↓</button>

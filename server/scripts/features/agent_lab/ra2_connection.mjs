@@ -5,6 +5,7 @@ import { ra2Intents, ra2View } from './ra2_orders.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { probeRa2, ra2WebOrigins, registerRa2, renewRa2Seat } from './ra2_admin.mjs';
 import { createRa2Catalog, resolveRa2Mods, REQUIRED_MODS } from './ra2_mods.mjs';
+import { ra2AllowsMode } from '../../../resources/scripts/common/games/ra2/ra2_modes.js';
 
 const MECHANICS = 'ww:mechanics';
 const BASE_MODS = REQUIRED_MODS;
@@ -70,8 +71,8 @@ export async function discoverRa2(kit, port) {
       try { return compatible(message, resolveRa2Mods(kit, ids, map), kit.mods); }
       catch { return false; }
     };
-    const maps = [...kit.maps.values()].filter(m => message.maps.includes(m.hash) && supports([], m))
-      .map(({ id, title, players, requiredMods }) => ({ id, title, players, ...(requiredMods.length ? { requiredMods } : {}) }));
+    const maps = [...kit.maps.values()].filter(m => message.maps.includes(m.hash) && supports([], m) && m.modes.length)
+      .map(({ id, title, players, requiredMods, modes }) => ({ id, title, players, modes, ...(requiredMods.length ? { requiredMods } : {}) }));
     if (!maps.length) throw new Error('未找到兼容的地图，请检查客户端与对战服务的 MOD 版本');
     const opponents = message.bots.filter(b => b.owner === 'lab:bots').map(b => b.id);
     if (!opponents.includes('adaptive')) throw new Error('对战服务未启用强力 Bot');
@@ -90,14 +91,16 @@ export async function discoverRa2(kit, port) {
 }
 
 /** 联机服务负责解析随机国家和出生位。队号全部为正数，单挑和混战各自为队。 */
-export function ra2Room(map, seats, seed, settings, mods = []) {
+export function ra2Room(map, seats, seed, settings, mods = [], gameMode) {
   const selectedMods = [...new Set([...BASE_MODS, ...mods, ...(map.requiredMods ?? [])])];
+  const mode = gameMode ?? (ra2AllowsMode(map, 'standard') ? 'standard' : map.modes?.[0]);
+  if (!mode || !ra2AllowsMode(map, mode)) throw new Error('地图不支持所选游戏模式');
   return {
     name: 'AI Paradise · ' + randomUUID().slice(0, 8), map: map.hash,
     enabled: [...new Set([...selectedMods, map.sourcePack])], policies: PRIVATE_ROOM,
     seed, colors: [], slots: seats.map(s => s.bot ?? 'open'), seat: seats.findIndex(s => !s.bot) + 1,
     settings: { [MECHANICS]: {
-      sides: seats.map(s => s.country).join(','), slots: seats.map(s => s.position).join(','),
+      mode, sides: seats.map(s => s.country).join(','), slots: seats.map(s => s.position).join(','),
       teams: seats.map(s => s.team).join(','), yr: selectedMods.includes('ww:yr') ? '1' : '0', credits: String(settings.credits), initialSpeed: '5',
       yardStart: '1', fog: '1', short: '1', super: '1',
     } },
@@ -110,7 +113,7 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
   const map = kit.maps.get(mapId);
   if (!map || map.players < seats.length) throw new Error('对局地图不可用或容量不足');
   const enabledMods = resolveRa2Mods(kit, options.mods ?? [], map);
-  const setup = ra2Room(map, seats, seed, settings, enabledMods);
+  const setup = ra2Room(map, seats, seed, settings, enabledMods, options.gameMode);
   const world = kit.content.prepare(setup);
   const { promise, resolve, reject } = Promise.withResolvers();
   const prefix = 'ap_' + randomUUID().slice(0, 18) + '_';
@@ -313,7 +316,8 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
         if (!roster || receivedRecording) break;
         receivedRecording = true;
         if (registeredGameId && (!actualCompetition || !message.data?.length)) throw new Error('登记录像缺少竞赛清单');
-        resolve({ recording: message.data, roster, faults, world, enabled: setup.enabled, competition: registeredGameId ? actualCompetition : undefined });
+        resolve({ recording: message.data, roster, faults, world, enabled: setup.enabled,
+          gameMode: setup.settings[MECHANICS].mode, competition: registeredGameId ? actualCompetition : undefined });
         break;
       case 'left': reject(new Error('房间关闭，未收到录像 ' + message.reason)); break;
     }

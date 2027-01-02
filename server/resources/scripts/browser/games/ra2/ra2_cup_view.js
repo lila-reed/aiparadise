@@ -1,4 +1,5 @@
 import { RA2_COUNTRIES, RA2_REPLAY_EXTENSION, RA2_RESULT } from '../../../common/games/ra2/ra2_protocol.js';
+import { timeoutReport } from './ra2_rule_editor.js';
 import { cupGameNumber, cupStandings } from '../../../common/games/ra2/ra2_cup.js';
 import { button, choose, clock, CUP_ROOT, dateTime, element, node, requestCup, table, teamBadge } from './ra2_ui.js';
 import { liveTable, scoreboard } from './ra2_scoreboard.js';
@@ -119,7 +120,7 @@ export function renderProgress(cup, jump, openTests, selected) {
     totals.replaceChildren(scoreboard(scope + ' · 正式赛个人统计', games, names, requestCup, path,
       id => games.some(g => g.players.includes(id))));
   }
-  element('progress-title').textContent = finished ? '整届杯赛复盘' : '杯赛进度';
+  element('progress-title').textContent = cup.title || (finished ? '整届杯赛复盘' : '杯赛进度');
   const stage = selected || cup.stage;
   element('coding-title').textContent = STAGES[stage] + ' · 编程记录';
   element('latest').hidden = !selected;
@@ -206,7 +207,7 @@ export function recordingItem(cup, item, training, openReview) {
     if (item.picker !== null) info.push(cup.names[item.picker] + ' 选边');
   }
   if (summary.reason === 'bot-error') info.push('Bot 运行故障');
-  if (summary.reason === 'time-limit') info.push('到达帧上限');
+  if (summary.reason === 'time-limit') info.push(timeoutReport(summary));
   const seats = summary.roster.map(s => (s.position + 1) + ' 号位 ' + (RA2_COUNTRIES[s.country] ?? s.country));
   info.push(seats.slice(0, 2).join(' + ') + ' vs ' + seats.slice(2).join(' + '));
   row.append(header, node('p', 'hint', info.join(' · ')));

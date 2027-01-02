@@ -7,6 +7,8 @@ import { closeGame, gameFeatures, manageBots } from './ra2_game.js';
 import { scoreboard } from './ra2_scoreboard.js';
 import { modPicker } from './ra2_stage_editor.js';
 import { STAGES, recordings, recordingItem, renderProgress, renderStandings } from './ra2_cup_view.js';
+import { historyTools } from './ra2_history.js';
+import { matchFields } from './ra2_rule_editor.js';
 
 const POLL_MS = 3000;
 const CUP_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -20,6 +22,9 @@ function renderMods() {
   element('mods').replaceChildren(modPicker(catalog, mods, next => { mods = next; renderMods(); }));
 }
 let current, timer, view = 0, inventory = 0, listing = 0, reviewing = 0, recordKey;
+const limits = { timeoutRule: 'draw' };
+const records = historyTools(requestCup, loadHistory, () => current, openCup, () => { current = undefined; signup(); });
+element('cup-limits').append(matchFields(limits, validate));
 
 function control(label, options, initial, change) {
   const select = node('select');
@@ -33,6 +38,7 @@ function control(label, options, initial, change) {
 
 function validate() {
   const invalid = !loggedIn ? '登录后选择 AI 和模型。'
+    : element('cup-limits').querySelector(':invalid') ? '请填写 1 至 120 的整数分钟。'
     : !available ? '需要本机对战服务、强力 Bot 和超级大麻烦地图。'
     : seats.length !== ENTRY_COUNT || seats.some(s => !users.some(u => u.id === s.aiUserId && u.models[s.runtime]))
       ? '请为三支队伍选择可用的 AI 和模型。'
@@ -113,9 +119,9 @@ async function loadHistory(append = false) {
   const offset = append ? historyList.children.length : 0;
   element('refresh').disabled = element('more').disabled = true;
   try {
-    const result = await requestCup('?offset=' + offset);
+    const result = await requestCup('?offset=' + offset + records.query());
     if (revision !== listing) return;
-    if (!append) historyList.replaceChildren();
+    if (!append) { historyList.replaceChildren(); records.categories(result.categories); }
     for (const cup of result.cups) {
       const row = node('li');
       row.dataset.cup = cup.id;
@@ -123,6 +129,7 @@ async function loadHistory(append = false) {
       const state = cup.finished ? '已完赛' : cup.stage ? STAGES[cup.stage] + (cup.live ? '进行中' : '已中断') : '';
       link.append(node('strong', '', cup.names.join('、')), node('span', 'minor', dateTime(cup.createdAt) + ' · ' + state));
       row.append(link);
+      records.decorate(row, cup);
       historyList.append(row);
     }
     highlight();
@@ -189,6 +196,7 @@ function showCup(cup) {
     delete element('cup-totals').dataset.key;
   }
   current = cup;
+  element('stop').hidden = !cup.live;
   element('bots').hidden = !cup.games.length;
   element('setup').hidden = true;
   element('progress').hidden = element('replays').hidden = false;
@@ -249,7 +257,7 @@ async function start(resume = false) {
   renderEntries();
   notify();
   try {
-    const { id } = await requestCup(resume ? '/' + current.id + '/resume' : '', resume ? {} : { seats, mods });
+    const { id } = await requestCup(resume ? '/' + current.id + '/resume' : '', resume ? {} : { seats, mods, ...limits });
     if (revision !== view) return;
     await openCup(id);
     void loadHistory();
@@ -268,6 +276,7 @@ function enter(user) {
   users = [];
   seats = Array.from({ length: ENTRY_COUNT }, () => ({}));
   historyList.replaceChildren();
+  records.reset();
   for (const target of ['stages', 'state', 'status-detail', 'podium', 'active', 'coding', 'standings', 'bracket', 'recordings', 'team', 'cup-totals', 'training-totals']) {
     element(target).replaceChildren();
   }
