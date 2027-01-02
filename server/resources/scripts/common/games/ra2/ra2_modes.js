@@ -29,6 +29,11 @@ export function ra2MapModes(entry, definitions = RA2_MODE_MAP_TAGS) {
   });
 }
 
+// 旧版服务没有来源字段时保留原有地图。规则依赖在选图确认时补齐。
+export function packMaps(maps, enabled) {
+  return (maps ?? []).filter(map => !map.sourcePack || enabled.includes(map.sourcePack));
+}
+
 /** 已发布的地图清单包含归一化模式；旧清单缺失模式时按作战处理。 */
 export function ra2AllowsMode(map, mode) {
   return !!map && (Array.isArray(map.modes) ? map.modes : ['standard']).includes(mode);

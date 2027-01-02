@@ -186,6 +186,7 @@ dialog[open] { display: flex; flex-direction: column; }
 .map-tools { padding: 14px 24px 0; }
 .map-tools input { flex: 1; }
 #map-list { height: min(450px, 52dvh); display: grid; gap: 8px; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.map-pages { grid-column: 1 / -1; display: flex; gap: 16px; justify-content: center; align-items: center; }
 #map-list label { display: flex; gap: 8px; align-items: center; padding: 9px; border-radius: 7px; border: 1px solid var(--line); cursor: pointer; }
 #map-list label:has(:checked) { background: #e9f7f4; border-color: #51a99d; }
 #map-list label:has(:disabled) { cursor: default; opacity: .53; }

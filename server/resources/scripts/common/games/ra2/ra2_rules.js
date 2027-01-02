@@ -1,6 +1,7 @@
 /** 规则中的比赛时间按标准模拟钟表示，启动速度只影响现实用时。 */
 export const RA2_TICKS_PER_MINUTE = 15 * 60;
 export const RA2_LIMITS = Object.freeze({
+  maps: 512,
   ticks: 120 * RA2_TICKS_PER_MINUTE, minutes: 120, games: 256,
   training: 32, reads: 128, batch: 4, title: 64, category: 32,
 });

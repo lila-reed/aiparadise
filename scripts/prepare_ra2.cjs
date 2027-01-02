@@ -201,15 +201,16 @@ function main() {
       if (!fs.existsSync(indexFile)) continue;
       const packageName = name.split('/').at(-1);
       const sourceDirectory = path.join(sourceRoot, 'assets', packageName, 'logic');
-      if (!fs.statSync(sourceDirectory, { throwIfNoEntry: false })?.isDirectory()) continue;
+      const bundled = path.dirname(indexFile);
       const entries = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
       if (!Array.isArray(entries)) fail(`地图索引格式无效: ${indexFile}`);
       for (const entry of entries) {
         // 实际能否使用由联机双方的地图哈希、规则包和房间约束决定。
         if (typeof entry.path !== 'string' || !/^[a-f0-9]{64}\.json\.gz$/i.test(entry.path)) continue;
-        const sourceFile = path.join(sourceDirectory, entry.path);
-        if (!fs.statSync(sourceFile, { throwIfNoEntry: false })?.isFile()) continue;
-        logicFiles.push([`assets/${packageName}/logic`, entry.path]);
+        // 与联机服务一致，优先使用资源目录，其次读取 MOD 自带的地图逻辑。
+        const sourceFile = [sourceDirectory, bundled].map(dir => path.join(dir, entry.path))
+          .find(file => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile());
+        if (sourceFile) logicFiles.push([`assets/${packageName}/logic`, entry.path, sourceFile]);
       }
     }
     if (logicFiles.length === 0) fail('没有找到可用的 hash.json.gz 地图逻辑文件');
@@ -241,8 +242,7 @@ function main() {
       '--package-lock=false', ...tarballs,
     ], installDirectory);
 
-    for (const [relativeDirectory, name] of logicFiles) {
-      const sourceFile = path.join(sourceRoot, ...relativeDirectory.split('/'), name);
+    for (const [relativeDirectory, name, sourceFile] of logicFiles) {
       const targetDirectory = path.join(installDirectory, ...relativeDirectory.split('/'));
       fs.mkdirSync(targetDirectory, { recursive: true });
       fs.copyFileSync(sourceFile, path.join(targetDirectory, name));

@@ -71,8 +71,9 @@ export async function discoverRa2(kit, port) {
       try { return compatible(message, resolveRa2Mods(kit, ids, map), kit.mods); }
       catch { return false; }
     };
-    const maps = [...kit.maps.values()].filter(m => message.maps.includes(m.hash) && supports([], m) && m.modes.length)
-      .map(({ id, title, players, requiredMods, modes }) => ({ id, title, players, modes, ...(requiredMods.length ? { requiredMods } : {}) }));
+    const hashes = new Set(message.maps);
+    const maps = [...kit.maps.values()].filter(m => hashes.has(m.hash) && supports([], m) && m.modes.length)
+      .map(({ id, title, players, sourcePack, requiredMods, modes }) => ({ id, title, players, sourcePack, modes, ...(requiredMods.length ? { requiredMods } : {}) }));
     if (!maps.length) throw new Error('未找到兼容的地图，请检查客户端与对战服务的 MOD 版本');
     const opponents = message.bots.filter(b => b.owner === 'lab:bots').map(b => b.id);
     if (!opponents.includes('adaptive')) throw new Error('对战服务未启用强力 Bot');

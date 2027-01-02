@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
+import { packMaps } from '../../resources/scripts/common/games/ra2/ra2_modes.js';
 import { createRa2Catalog, resolveRa2Mods } from '../features/agent_lab/ra2_mods.mjs';
 
 const dirs = [];
@@ -54,4 +55,27 @@ test('resolves selected MOD dependency closure and map requirements', async () =
   assert.throws(() => resolveRa2Mods(catalog, ['custom:future'], {}), /缺少匹配/);
   catalog.mods.get('custom:future').requires = { 'custom:future': '1' };
   assert.throws(() => resolveRa2Mods(catalog, ['custom:future'], {}), /依赖循环/);
+});
+
+test('社区地图保留来源，切换地图包只显示所选来源且不覆盖官方编号', async () => {
+  const packs = ['ww:official-maps', 'ww:community-maps'];
+  const mods = packs.map(id => ({ id, version: '1' }));
+  const hashes = ['a', 'b', 'c'].map(x => x.repeat(64));
+  const stock = await makePackage('stock', mods[0], [
+    { name: 'arena', hash: hashes[0], players: 4, mapMod: 'ra2' },
+  ]);
+  const community = await makePackage('community', mods[1], [
+    { name: 'arena', hash: hashes[1], players: 8, mapMod: 'community' },
+    { name: '冰天 雪地', hash: hashes[2], players: 6, mapMod: 'community' },
+    { name: 'missing', hash: 'd'.repeat(64), players: 6, mapMod: 'community' },
+  ]);
+  const catalog = createRa2Catalog(new Map([[0, stock], [1, community]]), { mods, maps: hashes });
+  const maps = [...catalog.maps.values()];
+  assert.deepEqual(packMaps(maps, [packs[0]]).map(m => m.id), ['arena']);
+  const extras = packMaps(maps, [packs[1]]);
+  assert.equal(extras.length, 2);
+  assert.ok(extras.every(m => /^map:[a-f0-9]+$/.test(m.id) && !m.requiredMods.length));
+  assert.equal(packMaps(maps, packs).length, 3);
+  assert.deepEqual(packMaps(maps, []), []);
+  assert.equal(packMaps([{ id: 'legacy' }], []).length, 1);
 });

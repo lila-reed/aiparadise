@@ -17,7 +17,7 @@ import { ra2ModeError, ra2ModeName, ra2PoolMode } from '../../../resources/scrip
 const keys = <T extends object>(value: T) => Object.keys(value) as (keyof T & string)[];
 const SEED = z.int().min(0).max(MAX_MATCH_SEED);
 const MAP = z.string().regex(/^[a-zA-Z0-9_:.-]{1,160}$/);
-const MAP_POOL = z.array(MAP).min(1).max(512).refine(value => new Set(value).size === value.length);
+const MAP_POOL = z.array(MAP).min(1).max(RA2_LIMITS.maps).refine(value => new Set(value).size === value.length);
 export const RA2_MODS = z.array(z.string().regex(/^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$/).max(96))
   .max(64).refine(value => new Set(value).size === value.length);
 const PLACEMENT_POINTS = z.array(z.int().min(0).max(MAX_PLACEMENT_POINTS)).min(3).max(RA2_MAX_SEATS);
@@ -119,7 +119,7 @@ export function ra2EntryError(raw: unknown, count?: number) {
 }
 
 /** 由双方联机握手取得的地图信息。不把 MOD 路径、摘要或本地安装详情返回浏览器。 */
-export interface Ra2Map { id: string; title: string; players: number; requiredMods?: string[]; modes?: string[] }
+export interface Ra2Map { id: string; sourcePack?: string; title: string; players: number; requiredMods?: string[]; modes?: string[] }
 export interface Ra2Mod { id: string; version: string; requires?: string[] }
 
 /** 所有候选地图都必须能容纳该赛程的最大一局与指定出生位。 */

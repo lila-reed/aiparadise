@@ -1,11 +1,11 @@
 import { roundMaps, seriesEditor } from './ra2_round_editor.js';
-import { editStages, modPicker, newStage, placementEditor, stageSize } from './ra2_stage_editor.js';
+import { editStages, modName, modPicker, newStage, placementEditor, stageSize } from './ra2_stage_editor.js';
 import { RA2_COUNTRIES, RA2_MAX_SEATS, RA2_RANDOM_POSITION } from '../../../common/games/ra2/ra2_protocol.js';
 import { RA2_FORMATS, RA2_SERIES, ra2GameCount, ra2Limits, ra2RosterError } from '../../../common/games/ra2/ra2_tournament.js';
 import { button, choose, element, node, teamBadge, TEAM_COLORS } from './ra2_ui.js';
 import { mapName, matchFields, modeChoices, partnerEditor, programEditor } from './ra2_rule_editor.js';
-import { ra2AllowsMode, ra2ModeError, ra2PoolMode } from '../../../common/games/ra2/ra2_modes.js';
-import { DEFAULT_OPENING } from '../../../common/games/ra2/ra2_rules.js';
+import { packMaps, ra2AllowsMode, ra2ModeError, ra2PoolMode } from '../../../common/games/ra2/ra2_modes.js';
+import { RA2_LIMITS, DEFAULT_OPENING } from '../../../common/games/ra2/ra2_rules.js';
 
 const FORMAT_LABELS = {
   duel: ['单挑', '1v1'], melee: ['混战排名', '3–8 人'], pairs: ['搭档混战', '3–4 支双人队'],
@@ -32,7 +32,13 @@ let busy = false, automaticMap = true, locked = false, loggedIn = false;
 const limits = () => ra2Limits(format, series);
 const capacity = () => picking >= 0 ? stageSize(stages, picking, roster.length).capacity
   : ['melee', 'pairs'].includes(format) ? Math.max(limits().min, roster.length) : RA2_FORMATS[format].maxPlayers;
-const mapById = id => server?.maps.find(map => map.id === id);
+let mapIndex = new Map();
+const mapById = id => mapIndex.get(id);
+const pickerMaps = () => packMaps(server.maps, stages[picking]?.mods ?? mods);
+function matchesPool(id, size, mode, enabled) {
+  const map = mapById(id);
+  return map?.players >= size && ra2AllowsMode(map, mode) && (!map.sourcePack || enabled.includes(map.sourcePack));
+}
 function toRules() {
   const slots = roster.map(({ country, position }) => ({ country, position }));
   const points = simpleScoring() && scoring[format]?.placementPoints ? { placementPoints: scoring[format].placementPoints } : {};
@@ -52,10 +58,18 @@ function toRules() {
 
 /** 在已选地图都不符合当前玩法或人数时，优先采用可用的默认地图。 */
 function fitMap(size, enabled, mode) {
-  const choices = server.maps.filter(m => m.players >= size && ra2AllowsMode(m, mode) && !m.requiredMods?.some(id => !enabled.includes(id)));
+  const choices = packMaps(server.maps, enabled).filter(m => m.players >= size && ra2AllowsMode(m, mode) && !m.requiredMods?.some(id => !enabled.includes(id)));
   const preferred = choices.find(m => defaults.maps.includes(m.id));
   const best = preferred ?? choices.find(m => m.players === size) ?? choices[0];
   return best ? [best.id] : [];
+}
+
+/** 切换地图包后，当前模式完全无图时优先回到作战。 */
+function fitMode(pool, ids, enabled, size) {
+  const mode = pool.gameMode ?? ra2PoolMode({ maps: ids }, server.maps) ?? 'standard';
+  const candidates = packMaps(server.maps, enabled).filter(map => map.players >= size);
+  if (!candidates.length || candidates.some(map => ra2AllowsMode(map, mode))) return mode;
+  return candidates.some(map => ra2AllowsMode(map, 'standard')) ? 'standard' : candidates[0].modes[0];
 }
 
 function validate() {
@@ -203,17 +217,17 @@ function render() {
     element('format-hint').textContent = '每阶段单独设置赛制、编程、队友、判定和地图池。同一阶段只使用一种游戏模式。';
     editStages(element('stage-editor'), stages, roster.length, server, openMaps, render, updateAction, (s, size) => {
       if (!server?.available) return;
-      s.gameMode ??= ra2PoolMode(s, server.maps) ?? 'standard';
+      s.gameMode = fitMode(s, s.maps, s.mods, size);
       if (size > RA2_MAX_SEATS) return;
-      s.maps = s.maps.filter(id => mapById(id)?.players >= size && ra2AllowsMode(mapById(id), s.gameMode));
+      s.maps = s.maps.filter(id => matchesPool(id, size, s.gameMode, s.mods));
       if (!s.maps.length) s.maps = fitMap(size, s.mods, s.gameMode);
     }, names, locked, defaultTicks, resizeRoster);
   } else {
     element('stage-editor').replaceChildren();
-    element('mods').replaceChildren(modPicker(server?.mods, mods, next => { mods = next; render(); }));
+    element('mods').replaceChildren(modPicker(server?.mods, mods, next => { mods = next; render(); }, server?.maps));
     if (server?.available) {
-      simple.gameMode ??= ra2PoolMode({ maps }, server.maps) ?? 'standard';
-      maps = maps.filter(id => mapById(id)?.players >= capacity() && ra2AllowsMode(mapById(id), simple.gameMode));
+      simple.gameMode = fitMode(simple, maps, mods, capacity());
+      maps = maps.filter(id => matchesPool(id, capacity(), simple.gameMode, mods));
       if (automaticMap || !maps.length) maps = fitMap(capacity(), mods, simple.gameMode);
     }
     team.teamSize = group.teamSize;
@@ -225,7 +239,7 @@ function render() {
     const system = series === 'cup' ? 'single' : 'league';
     const stage = { system, maps, teamSize: group.teamSize, melee: multi, rounds: chosen, advance: 0 };
     element('simple-rules').append(partnerEditor(team, roster.length, 0, render, names),
-      matchFields(simple, updateAction, { items: modeChoices(server?.maps ?? [], capacity(), simple.gameMode ?? 'standard'),
+      matchFields(simple, updateAction, { items: modeChoices(packMaps(server?.maps, mods), capacity(), simple.gameMode ?? 'standard'),
         change: value => { simple.gameMode = value; maps = []; render(); } }, defaultTicks),
       seriesEditor(simple, system, 0, render, updateAction),
       ...(series !== 'single' ? [roundMaps(simple, stage, roster.length, server?.maps, updateAction)] : []),
@@ -251,30 +265,52 @@ function render() {
   updateAction();
 }
 
+const PAGE_SIZE = 100;
+const collator = new Intl.Collator('zh-CN');
 function showMapCount() {
-  const valid = [...selected].every(id => mapById(id)?.players >= capacity() && ra2AllowsMode(mapById(id), modePicker.value));
+  const valid = [...selected].every(id => matchesPool(id, capacity(), modePicker.value, stages[picking]?.mods ?? mods));
+  const overflow = selected.size > RA2_LIMITS.maps;
   const required = new Set([...selected].flatMap(id => mapById(id)?.requiredMods ?? []));
   const missing = [...required].filter(id => !(stages[picking]?.mods ?? mods).includes(id));
-  element('map-count').textContent = !valid ? '请移除不可用的地图' : '已选 ' + selected.size + ' 张' +
+  element('map-count').textContent = overflow ? '每阶段最多选择 ' + RA2_LIMITS.maps + ' 张，请减少选择' : !valid ? '请移除不可用的地图' : '已选 ' + selected.size + ' 张' +
     (selected.size > 1 ? ' · 随机抽取' : '') + (missing.length ? ' · 同时启用 ' + missing.join('、') : '');
-  element('map-apply').disabled = !selected.size || !valid;
+  element('map-apply').disabled = !selected.size || !valid || overflow;
 }
 
 function availableMaps() {
   const term = element('map-query').value.trim().toLowerCase();
-  return server.maps.filter(m => m.players >= capacity() && ra2AllowsMode(m, modePicker.value)
+  const size = capacity();
+  return pickerMaps().filter(m => m.players >= size && ra2AllowsMode(m, modePicker.value)
     && (mapName(m) + m.id).toLowerCase().includes(term));
 }
 
 function showMaps() {
+  const entries = availableMaps().sort((a, b) => a.players - b.players || collator.compare(a.title, b.title));
+  renderPage(entries, 0);
+}
+
+function renderPage(entries, offset) {
   const list = element('map-list');
   list.replaceChildren();
-  const entries = availableMaps().sort((a, b) => a.players - b.players || a.title.localeCompare(b.title, 'zh-CN'));
-  element('map-title').textContent = '选择地图 · 至少 ' + capacity() + ' 人';
-  for (const map of entries) {
+  list.scrollTop = 0;
+  const paged = entries.length > PAGE_SIZE;
+  const pageEntries = entries.slice(offset, offset + PAGE_SIZE);
+  element('select-all').textContent = paged ? '全选本页' : '全选可用';
+  element('map-title').textContent = '选择地图 · 至少 ' + capacity() + ' 人 · ' + entries.length + ' 张';
+  if (paged) {
+    const pager = node('div', 'map-pages');
+    const prev = button('上一页', () => renderPage(entries, offset - PAGE_SIZE));
+    const next = button('下一页', () => renderPage(entries, offset + PAGE_SIZE));
+    prev.disabled = offset === 0;
+    next.disabled = offset + PAGE_SIZE >= entries.length;
+    pager.append(prev, node('span', '', (1 + offset / PAGE_SIZE) + ' / ' + Math.ceil(entries.length / PAGE_SIZE)), next);
+    list.append(pager);
+  }
+  for (const map of pageEntries) {
     const label = node('label');
     const input = node('input');
     input.type = 'checkbox';
+    input.value = map.id;
     input.checked = selected.has(map.id);
     input.onchange = () => {
       if (input.checked) selected.add(map.id);
@@ -282,7 +318,9 @@ function showMaps() {
       showMapCount();
     };
     const title = node('span', '', mapName(map));
-    title.append(node('small', '', map.players + ' 人 · ' + map.id + (map.requiredMods?.length ? ' · 需 ' + map.requiredMods.join('、') : '')));
+    const code = map.id.startsWith('map:') ? map.id.slice(0, 16) : map.id;
+    title.append(node('small', '', [map.players + ' 人', map.sourcePack && modName(map.sourcePack), code,
+      map.requiredMods?.length && '需 ' + map.requiredMods.join('、')].filter(Boolean).join(' · ')));
     label.append(input, title);
     list.append(label);
   }
@@ -290,10 +328,27 @@ function showMaps() {
   showMapCount();
 }
 
+// 离线编辑或重新检测时，等首份可用清单到达后再恢复一次，保留手动取消的选择。
+let pendingPacks = false, restoreDefault = false;
+function restoreMapPacks() {
+  if (!pendingPacks || !server?.available) return;
+  pendingPacks = false;
+  // 旧比赛只保存地图编号，重赛时从已选地图恢复来源。
+  function restorePacks(ids, enabled) {
+    const packs = ids.map(id => mapById(id)?.sourcePack).filter(Boolean);
+    if (restoreDefault && server.maps.some(map => map.sourcePack === 'ww:official-maps')) packs.push('ww:official-maps');
+    return [...new Set([...enabled, ...packs])];
+  }
+  mods = restorePacks(maps, mods);
+  for (const stage of stages) stage.mods = restorePacks(stage.maps, stage.mods);
+}
+
 /** 登录状态改变时清空旧选手列表。重新探活不重置正在编辑的表单。 */
 export function setOptions(options, login) {
   loggedIn = login;
   server = options?.server;
+  mapIndex = new Map(server?.maps?.map(map => [map.id, map]));
+  restoreMapPacks();
   defaults = options?.defaults;
   defaultTicks = options?.maxTurns ?? defaultTicks;
   users = options?.aiUsers ?? [];
@@ -310,6 +365,9 @@ export function editSetup(match, rules, useSubmissions = false) {
   picking = -1;
   mods = settings.mods?.slice() ?? [];
   stages = structuredClone(settings.stages ?? []);
+  pendingPacks = true;
+  restoreDefault = !match;
+  restoreMapPacks();
   simple = { drawRules: true, roundRules: true, mapPlan: settings.mapPlan?.slice(), balancedMaps: settings.balancedMaps,
     bestOf: settings.bestOf, gameMode: settings.gameMode, maxTicks: settings.maxTicks, timeoutRule: settings.timeoutRule ?? 'draw',
     opening: structuredClone(settings.opening ?? DEFAULT_OPENING), intermission: structuredClone(settings.intermission) };
@@ -402,9 +460,9 @@ element('map-open').onclick = () => openMaps(-1);
 function openMaps(index) {
   picking = index;
   const current = stages[index]?.gameMode ?? simple.gameMode ?? 'standard';
-  modePicker.replaceChildren(...modeChoices(server.maps, capacity(), current).map(([id, name]) => new Option(name, id)));
+  modePicker.replaceChildren(...modeChoices(pickerMaps(), capacity(), current).map(([id, name]) => new Option(name, id)));
   modePicker.value = current;
-  selected = new Set((stages[index]?.maps ?? maps).filter(id => mapById(id)?.players >= capacity() && ra2AllowsMode(mapById(id), current)));
+  selected = new Set((stages[index]?.maps ?? maps).filter(id => matchesPool(id, capacity(), current, stages[index]?.mods ?? mods)));
   element('map-query').value = '';
   showMaps();
   picker.showModal();
@@ -417,8 +475,11 @@ modePicker.onchange = () => {
   showMaps();
 };
 element('select-all').onclick = () => {
-  for (const map of availableMaps()) selected.add(map.id);
-  showMaps();
+  for (const input of element('map-list').querySelectorAll('input')) {
+    input.checked = true;
+    selected.add(input.value);
+  }
+  showMapCount();
 };
 element('clear').onclick = () => { selected.clear(); showMaps(); };
 element('map-apply').onclick = () => {

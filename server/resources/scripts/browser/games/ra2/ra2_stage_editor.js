@@ -1,3 +1,4 @@
+import { packMaps } from '../../../common/games/ra2/ra2_modes.js';
 import { powerOfTwo } from '../../../common/games/shared/tournament_draw.js';
 import { roundMaps, seriesEditor } from './ra2_round_editor.js';
 import { individualScore, rankingGames } from '../../../common/games/shared/tournament_rounds.js';
@@ -12,16 +13,18 @@ import { MAX_REPLAY_PLAYERS } from '../../../common/match_protocol.js';
 export const SYSTEMS = STAGE_SYSTEMS;
 const ALWAYS = ['ww:mechanics', 'ww:ra2', 'lab:bots'];
 const MOD_LABEL = {
-  'ww:yr': '尤里的复仇', 'ww:official-maps': '官方地图包', 'ww:expansion-maps': '扩展地图包',
+  'ww:ra2': '原版内置地图', 'ww:yr': '尤里的复仇', 'ww:official-maps': '官方地图包', 'ww:expansion-maps': '扩展地图包',
   'ww:community-maps': '社区地图包', 'ap:connector': '比赛 Bot',
 };
 export const modName = id => MOD_LABEL[id] || id;
 
-/** 地图内容包和基础依赖由服务端添加，只配置对战服务与本机均有的附加项。 */
-export function modPicker(inventory, selected, change) {
+/** 地图来源按阶段选择，原版内置地图开关不改变基础规则依赖。 */
+export function modPicker(inventory, selected, change, maps) {
   const holder = node('div', 'mod-picker');
-  holder.append(node('strong', '', '附加 MOD'));
-  const options = (inventory ?? []).filter(m => !ALWAYS.includes(m.id) && m.id !== 'ww:yr-mechanics');
+  const counts = new Map();
+  for (const map of maps ?? []) counts.set(map.sourcePack, (counts.get(map.sourcePack) ?? 0) + 1);
+  holder.append(node('strong', '', maps ? '地图包与附加 MOD' : '附加 MOD'));
+  const options = (inventory ?? []).filter(m => (!ALWAYS.includes(m.id) || counts.has(m.id)) && m.id !== 'ww:yr-mechanics');
   const ids = new Set([...options.map(m => m.id), ...selected]);
   if (!ids.size) holder.append(node('span', 'minor', '未检测到可选扩展'));
   for (const id of ids) {
@@ -32,7 +35,7 @@ export function modPicker(inventory, selected, change) {
     enabled.checked = selected.includes(id);
     enabled.onchange = () => change(enabled.checked ? [...selected, id] : selected.filter(item => item !== id));
     label.title = id + (mod ? ' · ' + mod.version : ' · 不可用');
-    label.append(enabled, document.createTextNode(modName(id)));
+    label.append(enabled, document.createTextNode(modName(id) + (counts.has(id) ? ' · ' + counts.get(id) + ' 张' : '')));
     holder.append(label);
   }
   return holder;
@@ -273,9 +276,9 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
     }
     if (editable) card.append(placementEditor(s, capacity / s.teamSize, render, validate));
     card.append(partnerEditor(s, entrants, index, render, names, Boolean(inherited)),
-      matchFields(s, validate, { items: modeChoices(server?.maps ?? [], capacity, s.gameMode),
+      matchFields(s, validate, { items: modeChoices(packMaps(server?.maps, s.mods), capacity, s.gameMode),
         change: value => { s.gameMode = value; s.maps = []; render(); } }, ticks),
-      map, plan, modPicker(server?.mods, s.mods, next => { s.mods = next; render(); }),
+      map, plan, modPicker(server?.mods, s.mods, next => { s.mods = next; render(); }, server?.maps),
       programEditor(s, index, render, validate, locked));
     return card;
   }));

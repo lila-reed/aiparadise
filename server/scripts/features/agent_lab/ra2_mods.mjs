@@ -10,6 +10,7 @@ const REQUIRED_MODS = ['ww:mechanics', 'ww:ra2', 'lab:bots'];
 export function createRa2Catalog(packages, content) {
   const mods = new Map(content.mods.map(({ id, version }) => [id, { id, version, requires: {} }]));
   const mapRows = [];
+  const hashes = new Set(content.maps);
   let modeDefinitions;
   for (const pkg of packages.values()) {
     let manifest = pkg.mod;
@@ -27,10 +28,10 @@ export function createRa2Catalog(packages, content) {
     for (const entry of entries) {
       if (!entry || typeof entry.name !== 'string' || typeof entry.hash !== 'string'
         || !Number.isInteger(entry.players) || entry.players < 2 || entry.lobby
-        || !content.maps.includes(entry.hash)) continue;
+        || !hashes.has(entry.hash)) continue;
       // 固定杯赛已校验出生位和地图摘要，其他扩展不能占用它的 ID。
       if (entry.name === RA2_CUP_MAP && (entry.hash !== CUP_MAP_HASH || entry.players !== 4)) continue;
-      const edition = entry.mapMod;
+      const edition = entry.mapMod === 'community' ? 'ra2' : entry.mapMod;
       const sourcePack = entry.sourcePack ?? manifest?.id;
       if (edition !== 'ra2' && edition !== 'yr' && !mods.has(edition)) continue;
       if (!sourcePack) continue;
@@ -45,11 +46,14 @@ export function createRa2Catalog(packages, content) {
     }
   }
   const nameCounts = new Map();
-  for (const row of mapRows) nameCounts.set(row.name, (nameCounts.get(row.name) ?? 0) + 1);
+  for (const row of mapRows) if (row.mapMod !== 'community') nameCounts.set(row.name, (nameCounts.get(row.name) ?? 0) + 1);
   const maps = new Map();
   for (const row of mapRows) {
+    // 社区地图的名称可能含中文、空格或重名，用稳定的短编号，保留原有官方地图编号。
     let id = row.name;
-    if (row.name !== RA2_CUP_MAP && nameCounts.get(row.name) > 1) {
+    if (!/^[a-zA-Z0-9_:.-]{1,160}$/.test(id) || row.mapMod === 'community') {
+      id = 'map:' + row.hash.slice(0, 24);
+    } else if (row.name !== RA2_CUP_MAP && nameCounts.get(row.name) > 1) {
       id = `${row.name}:${row.sourcePack.replace(/[^a-zA-Z0-9_.-]/g, '-')}`;
       if (maps.has(id)) id += `:${row.hash.slice(0, 8)}`;
     }
