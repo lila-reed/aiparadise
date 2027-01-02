@@ -31,6 +31,43 @@ const SNAKE_FEEDBACK = workerData.feedback;
 const REPLAY_EXPORT_MARGIN_MS = 1500;
 const workerStartedAt = performance.now();
 const RANDOM_SCALE = MAX_MATCH_SEED + 1;
+const LIVE_TICK_MS = 100;
+
+/** 以单调时钟推进，等待时间不占用原有计算预算。 */
+async function playLiveGame(game, maxTurns, deadline, players, progress) {
+  game.start();
+  const started = performance.now();
+  let waited = 0;
+  const names = new Map(players.map(({ playerId, nickname, teamId }) => [playerId, { nickname, teamId }]));
+  const send = () => {
+    parentPort.postMessage({ live: { tick: game.turnCount, index: 0, state: {
+      width: game.width, height: game.height, beans: game.beans.map(({ x, y }) => ({ x, y })),
+      players: game.players.map(player => ({
+        playerId: player.playerId, nickname: names.get(player.playerId)?.nickname ?? '',
+        ...(names.get(player.playerId)?.teamId !== undefined && { teamId: names.get(player.playerId).teamId }),
+        position: { x: player.position.x, y: player.position.y },
+        segments: player.segments.map(({ x, y }) => ({ x, y })), direction: player.direction,
+        isAlive: player.isAlive, isWinner: player.isWinner, length: player.length, health: player.health,
+        survivalTurns: player.survivalTurns, beansEaten: player.beansEaten, eliminatedPlayers: player.eliminatedPlayers,
+      })),
+    } } });
+  };
+  send();
+  while (!game.isGameOver && game.turnCount < maxTurns) {
+    const delay = started + (game.turnCount + 1) * LIVE_TICK_MS - performance.now();
+    if (delay > 0) {
+      const before = performance.now();
+      await new Promise(resolve => setTimeout(resolve, Math.ceil(delay)));
+      waited += performance.now() - before;
+    }
+    if (performance.now() - waited >= deadline) break;
+    try { game.advanceTurn(); }
+    catch (error) { throw new Error(renderAgentText(SNAKE_FEEDBACK.turnError, { turn: game.turnCount + 1, message: error.message })); }
+    send();
+    if (game.turnCount === 1 || game.turnCount % 16 === 0) progress?.();
+  }
+  return game.exportReplayDataset();
+}
 
 /** 游戏输出在沙箱中的只读视图。此模块不引用宿主对象。 */
 const OUTPUT_MODULE = `
@@ -242,7 +279,7 @@ function summarizeGame(game, replay) {
 }
 
 /** 每个参赛 Bot 使用独立的 QuickJS 堆，且只能读取当回合的游戏快照。 */
-function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTurns, seed }) {
+async function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTurns, seed, live }) {
   const configuration = Object.assign(new SnakeGameConfiguration(), rules);
   const seats = createSnakeSeats(rules.width, rules.height, bots.length);
   configuration.players = bots.map(({ playerId, username, nickname }, index) =>
@@ -271,7 +308,7 @@ function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTu
     const turnBudget = bots.length * matchSettings.turnTimeoutMs;
     const reserve = Math.min(settings.workerTimeoutMs / 2, turnBudget + REPLAY_EXPORT_MARGIN_MS);
     const deadline = workerStartedAt + settings.workerTimeoutMs - reserve;
-    const replay = playGame(game, maxTurns, deadline);
+    const replay = live ? await playLiveGame(game, maxTurns, deadline, bots) : playGame(game, maxTurns, deadline);
     const summary = summarizeGame(game, replay);
     return { summary: { seed, ...summary, timeLimitReached: summary.truncated && game.turnCount < maxTurns,
       botFailures: Object.fromEntries(failures) }, replay };
@@ -281,7 +318,7 @@ function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTu
 }
 
 /** 在同一 Snake01 引擎中运行一个真实排名赛场次。 */
-function runArena(quickJS, { seats, interfaceSource, settings, rules, fixture }) {
+async function runArena(quickJS, { seats, interfaceSource, settings, rules, fixture, live }) {
   const { teams, seed } = fixture;
   const configuration = Object.assign(new SnakeGameConfiguration(), settings, rules);
   configuration.teamIds = [...teams];
@@ -320,8 +357,10 @@ function runArena(quickJS, { seats, interfaceSource, settings, rules, fixture })
       kills: player.eliminatedPlayers, beans: player.beansEaten, length: player.length,
       survival: player.survivalTurns, health: player.health, alive: Number(player.isAlive),
     }));
-    const replay = playGame(game, settings.maxTurns, deadline, () =>
-      parentPort.postMessage({ stats: { tick: game.turnCount, stats: counters() } }));
+    const progress = () => parentPort.postMessage({ stats: { tick: game.turnCount, stats: counters() } });
+    const replay = live
+      ? await playLiveGame(game, settings.maxTurns, deadline, seats.map((seat, index) => ({ ...seat, teamId: teams[index] })), progress)
+      : playGame(game, settings.maxTurns, deadline, progress);
     const stats = counters();
     if (!game.isGameOver && game.turnCount < settings.maxTurns) throw new Error('对局超过执行时限，未将截断录像计为赛果');
     const lastStates = replay.turns.at(-1)?.players ?? replay.players;
@@ -390,9 +429,9 @@ try {
     startController(quickJS, data);
   } else {
   let value;
-  if (data.operation === 'arena') value = runArena(quickJS, data);
+  if (data.operation === 'arena') value = await runArena(quickJS, data);
   else if (data.operation === MATCH_OPERATION.benchmark) value = benchmark(quickJS, data);
-  else if (data.operation === MATCH_OPERATION.competition) value = runCompetition(quickJS, data);
+  else if (data.operation === MATCH_OPERATION.competition) value = await runCompetition(quickJS, data);
   else value = runMatch(quickJS, data, data.match, true);
   parentPort.postMessage({ ok: true, value });
   }

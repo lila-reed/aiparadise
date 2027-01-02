@@ -6,7 +6,7 @@ import { liveTable, scoreboard } from './ra2_scoreboard.js';
 import { playRecording, showSource, watchGame } from './ra2_game.js';
 
 export const STAGES = { L1: '第一轮', L2: '第二轮', G1: 'G1', G2: 'G2', G3: 'G3', F: '决赛' };
-const STATUS = { coding: '编程中', playing: '比赛中', paused: '已中断', resuming: '正在核对存档', finished: '已完赛' };
+const STATUS = { ready: '等待开赛', coding: '编程中', playing: '比赛中', paused: '已中断', resuming: '正在核对存档', finished: '已完赛' };
 const PLACES = ['冠军', '亚军', '季军', '第四名'];
 const ROLE = { G1: '败者组首轮', G2: '胜者组', G3: '败者组决赛', F: '冠军争夺战' };
 const place = (seat) => seat === 'left' ? '左' : '右';

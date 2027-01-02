@@ -117,7 +117,8 @@ export async function checkAgentMatch(context: TestContext, live?: { key: string
       await api('', { seats: [{ ...seats[0], codexAccountId: 'offline' }] }, 400);
       await api('', { seats: [{ ...seats[1], provider: 'injected' }] }, 400);
     }
-    const match = await api('', { seats, configId: game.id });
+    const execution = { autoPlay: false, trainingConcurrency: 1, playback: 'live' };
+    const match = await api('', { seats, configId: game.id, ...execution });
     console.log('比赛编号', match.id);
     const path = `/${match.id}`;
     const deadline = Date.now() + timeoutMs;
@@ -154,7 +155,17 @@ export async function checkAgentMatch(context: TestContext, live?: { key: string
       if (player.runtime === 'codex') assert.ok(events.some(e => e.type === AGENT_EVENT.status && JSON.parse(e.data).threadId));
     }
     assert.equal(state.status, COMPETITION_STATUS.ready);
-    const simulation = await api(`${path}/replays`, {});
+    assert.deepEqual(state.execution, execution);
+    assert.equal(state.simulation, null);
+    const start = await api(`${path}/replays`, { playback: 'simulate' }, 202);
+    assert.ok(start.running);
+    do {
+      await delay(POLL_MS);
+      state = await api(path);
+    } while (state.progress?.running && Date.now() < deadline);
+    const simulation = state.simulation;
+    assert.ok(simulation, state.progress?.error);
+    assert.equal((await api(path + '/view')).frame, null);
     assert.deepEqual(simulation.summary.botFailures, {});
     const replay = await api(`${path}/replays/${simulation.id}`);
     assert.equal(replay.players.length, SEATS.length);

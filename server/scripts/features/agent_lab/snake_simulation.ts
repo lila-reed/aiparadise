@@ -8,6 +8,7 @@ import { findSnakeRuleError, SNAKE_RULE_FIELDS, type SnakeRules } from '../../..
 import { readSnakeSimulation, type SnakeSimulation } from './snake_configuration.js';
 import { UTF8_ENCODING } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_constants.js';
 import { agentTextTemplate, renderAgentText } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_text.js';
+import { localLiveLimits, type LocalProgress } from './local_live.js';
 
 const RULE_SCHEMA = z.strictObject(Object.fromEntries(SNAKE_RULE_FIELDS.map(({ key }) => [key, z.int()])) as Record<keyof SnakeRules, z.ZodInt>);
 const MODE_SCHEMA = z.enum(MATCH_MODE);
@@ -45,8 +46,11 @@ function simulateSnake(source: string, interfaceSource: string, settings: SnakeS
 
 /** 让所有独立的 Bot 沙箱在一份真实棋盘上执行。 */
 function simulateCompetition(bots: CompetitionBot[], interfaceSource: string, settings: SnakeSimulation,
-  rules: SnakeRules, maxTurns: number, seed: number, signal: AbortSignal): Promise<MatchResult> {
-  return execute({ operation: MATCH_OPERATION.competition, bots, interfaceSource, settings, rules, maxTurns, seed }, settings, signal);
+  rules: SnakeRules, maxTurns: number, seed: number, signal: AbortSignal, progress?: LocalProgress): Promise<MatchResult> {
+  return runSimulationWorker(WORKER_URL, {
+    operation: MATCH_OPERATION.competition, bots, interfaceSource, settings, rules, maxTurns, seed,
+    live: Boolean(progress?.onView), feedback: SNAKE_FEEDBACK,
+  }, localLiveLimits(settings, progress, maxTurns, 10), signal);
 }
 
 /** 为早期的实验台录像补上可从原任务确认的玩家身份。 */
@@ -95,8 +99,8 @@ export function createSnakeRuntime(input: unknown) {
       benchmarkSnake(source, api, settings, matchesPerTest, signal),
     simulate: (source: string, api: string, mode: string, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) =>
       simulateSnake(source, api, settings, MODE_SCHEMA.parse(mode), seed, signal, candidate),
-    simulateMatch: (bots: CompetitionBot[], api: string, rules: unknown, turns: number, seed: number, signal: AbortSignal) =>
-      simulateCompetition(bots, api, settings, RULE_SCHEMA.parse(rules), turns, seed, signal),
+    simulateMatch: (bots: CompetitionBot[], api: string, rules: unknown, turns: number, seed: number, signal: AbortSignal, progress?: LocalProgress) =>
+      simulateCompetition(bots, api, settings, RULE_SCHEMA.parse(rules), turns, seed, signal, progress),
     addReplayIdentity: addSnakeReplayIdentity,
   };
 }

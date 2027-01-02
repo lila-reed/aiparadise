@@ -367,3 +367,9 @@ pre { border-radius: 8px; padding: 18px; font-size: 13px; color: #e4f1f0; backgr
 .draw-pair b { font-size: 12px; color: var(--muted); min-width: 96px; }
 .draw-pair.playing { background: #e8f6f1; }
 .draw-pair.playing b { color: var(--sea); }
+
+.execution { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.start-form { margin: 14px 0; padding: 14px; border-radius: 10px; background: #edf8f5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.start-form strong { color: var(--sea); margin-right: auto; }
+.start-form label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.start-form .hint { flex-basis: 100%; margin: 0; }

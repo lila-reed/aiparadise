@@ -65,6 +65,7 @@
             </div>
             <ol id="seats" class="seats"></ol>
             <p id="fee" class="hint"></p>
+            <div class="execution" id="execution"></div>
             <label class="seed" id="seed-line" hidden>赛程种子 <input id="seed" type="number" min="0" max="4294967295" step="1" placeholder="留空自动抽取"></label>
           </div>
           <div class="action-bar">
@@ -82,6 +83,7 @@
             <div id="state" role="status"></div>
             <progress id="frames" hidden aria-label="本局已运行帧数与上限"></progress>
             <p class="hint" id="match-info"></p>
+            <div class="start-form" id="start-form" hidden></div>
             <div id="live-stats"></div>
             <div id="current-draw" hidden></div>
             <ol class="players" id="players"></ol>
@@ -136,7 +138,7 @@
           <ol>
             <li><strong>独立编程</strong><p>选手检索基础知识库，在各自的沙箱里编写 Bot。</p></li>
             <li><strong>实战训练</strong><p>按本阶段额度挑战强力 Bot 或已上场的历史对手。训练期间停表。</p></li>
-            <li><strong>正式对战</strong><p>全部交卷后自动开赛。关闭页面不影响比赛，稍后可从历史记录查看。</p></li>
+            <li><strong>正式对战</strong><p>首轮交卷后可手动开赛或自动开赛。正式对局由服务器推进，关闭观战不影响比赛。</p></li>
           </ol>
           <details><summary>积分和晋级规则</summary>
             <p>双队对战胜 3 分、平 1 分、负 0 分。混战默认每领先一队得 1 分，也可逐名设分。并列取所占名次的最低分。积分相同依次比胜场和击杀。整届固定搭档按队计分，其他方式按个人计分。</p>

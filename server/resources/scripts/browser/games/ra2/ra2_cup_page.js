@@ -3,7 +3,8 @@ import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { RA2_CUP_MAP, RA2_RESULT } from '../../../common/games/ra2/ra2_protocol.js';
 import { button, choose, dateTime, element, node, notify, request, requestCup, teamBadge } from './ra2_ui.js';
 import { renderRa2Review } from './ra2_review.js';
-import { closeGame, gameFeatures, manageBots } from './ra2_game.js';
+import { executionControls } from '../../shared/competition_execution.js';
+import { closeGame, liveFollower, gameFeatures, manageBots } from './ra2_game.js';
 import { scoreboard } from './ra2_scoreboard.js';
 import { modPicker } from './ra2_stage_editor.js';
 import { STAGES, recordings, recordingItem, renderProgress, renderStandings } from './ra2_cup_view.js';
@@ -11,6 +12,8 @@ import { historyTools } from './ra2_history.js';
 import { matchFields } from './ra2_rule_editor.js';
 
 const POLL_MS = 3000;
+const execution = executionControls(validate);
+const follow = liveFollower(requestCup);
 const CUP_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const RUNNERS = { mastra: 'Mastra', codex: 'Codex' };
 const ENTRY_COUNT = 3;
@@ -38,6 +41,7 @@ function control(label, options, initial, change) {
 
 function validate() {
   const invalid = !loggedIn ? '登录后选择 AI 和模型。'
+    : execution.issue ? execution.issue
     : element('cup-limits').querySelector(':invalid') ? '请填写 1 至 120 的整数分钟。'
     : !available ? '需要本机对战服务、强力 Bot 和超级大麻烦地图。'
     : seats.length !== ENTRY_COUNT || seats.some(s => !users.some(u => u.id === s.aiUserId && u.models[s.runtime]))
@@ -45,6 +49,7 @@ function validate() {
       : new Set(seats.map(s => s.aiUserId)).size !== ENTRY_COUNT ? '三位 AI 必须是不同账号。' : '';
   element('issue').textContent = invalid || '三位 AI 将同时开始首轮编程。';
   element('issue').classList.toggle('bad', Boolean(loggedIn && invalid));
+  launch.textContent = execution.autoPlay ? '开始杯赛' : '开始编程';
   launch.hidden = !loggedIn;
   element('login').hidden = loggedIn;
   launch.disabled = busy || Boolean(invalid);
@@ -95,6 +100,7 @@ async function check() {
     element('online').className = available ? 'ok' : 'bad';
     element('service-note').textContent = available ? '端口 ' + server.port + ' · 地图和强力 Bot 已就绪' + gameFeatures(server)
       : (server.available ? '需要超级大麻烦地图与强力 Bot。' : server.message) + ' 历史录像仍可查看。';
+    execution.service({ ...server, available });
     users = aiUsers;
     catalog = server.mods ?? [];
     mods = mods.filter(id => catalog.some(m => m.id === id));
@@ -103,6 +109,7 @@ async function check() {
   } catch (error) {
     if (revision !== inventory) return;
     element('online').className = 'bad';
+    execution.service();
     element('online').textContent = '检测失败';
     element('service-note').textContent = error.message;
   } finally {
@@ -126,7 +133,7 @@ async function loadHistory(append = false) {
       const row = node('li');
       row.dataset.cup = cup.id;
       const link = button('', () => openCup(cup.id), '');
-      const state = cup.finished ? '已完赛' : cup.stage ? STAGES[cup.stage] + (cup.live ? '进行中' : '已中断') : '';
+      const state = cup.finished ? '已完赛' : cup.ready ? '等待开赛' : cup.stage ? STAGES[cup.stage] + (cup.live ? '进行中' : '已中断') : '';
       link.append(node('strong', '', cup.names.join('、')), node('span', 'minor', dateTime(cup.createdAt) + ' · ' + state));
       row.append(link);
       records.decorate(row, cup);
@@ -196,6 +203,11 @@ function showCup(cup) {
     delete element('cup-totals').dataset.key;
   }
   current = cup;
+  execution.waiting(cup.status === 'ready' && !cup.live ? cup : null, playback => start(true, playback));
+  if (!cup.live || cup.playback === 'live') {
+    const game = cup.active.find(item => item.broadcast);
+    follow(cup.id, game?.broadcast, game?.teams.flatMap(t => [cup.names[t], '强力 Bot']));
+  }
   element('stop').hidden = !cup.live;
   element('bots').hidden = !cup.games.length;
   element('setup').hidden = true;
@@ -226,7 +238,7 @@ async function openCup(id) {
       setUrl(id);
       showCup(cup);
       notify();
-      if (cup.status === 'finished' || cup.status === 'paused') { void loadHistory(); return; }
+      if (cup.status === 'finished' || cup.status === 'paused' || cup.status === 'ready' && !cup.live) { void loadHistory(); return; }
     } catch (error) {
       if (revision !== view) return;
       notify(error.message);
@@ -250,14 +262,15 @@ function signup() {
   renderEntries();
 }
 
-async function start(resume = false) {
+async function start(resume = false, playback) {
   if (busy || !available || (!resume && !validate())) return;
   const revision = view;
   busy = true;
   renderEntries();
   notify();
   try {
-    const { id } = await requestCup(resume ? '/' + current.id + '/resume' : '', resume ? {} : { seats, mods, ...limits });
+    const { id } = await requestCup(resume ? '/' + current.id + '/resume' : '', resume ? { playback }
+      : { seats, mods, ...limits, ...execution.rules(), autoPlay: execution.autoPlay });
     if (revision !== view) return;
     await openCup(id);
     void loadHistory();
@@ -268,6 +281,8 @@ async function start(resume = false) {
 function enter(user) {
   const id = new URL(location.href).searchParams.get('cup');
   loggedIn = Boolean(user);
+  execution.service();
+  execution.reset();
   mods = []; catalog = []; renderMods();
   ++inventory;
   ++listing;

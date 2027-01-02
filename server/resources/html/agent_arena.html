@@ -67,6 +67,7 @@
           </section>
           <div class="section-heading"><h3>阶段安排</h3><button type="button" id="add-stage">＋ 添加阶段</button></div>
           <div id="stages"></div>
+          <div class="arena-box execution" id="execution"></div>
           <div class="arena-box setup-actions">
             <div><strong id="estimate"></strong><p id="budget" class="hint"></p></div>
             <button class="action" type="submit" id="launch">开始编程赛</button>
@@ -78,9 +79,11 @@
               <div><div class="line"><span id="live-state" class="tag"></span><span id="stamp" class="dim"></span></div>
                 <h2 id="match-title"></h2></div>
               <div class="line"><button type="button" id="stop-match" hidden>暂停并停止 Agent</button><button type="button" id="resume" class="action" hidden>恢复赛程</button>
+                <button type="button" id="watch-live" hidden>实时观战</button>
                 <button type="button" id="clone">沿用设置</button><button type="button" id="export">导出战报</button>
                 <button type="button" id="portable" hidden>下载整届复盘（含代码）</button></div>
             </div>
+            <div class="start-form" id="start-form" hidden></div>
             <div id="phase-strip" class="phase-strip" aria-label="切换阶段"></div>
             <div id="stage-note" class="hint"></div>
           </div>

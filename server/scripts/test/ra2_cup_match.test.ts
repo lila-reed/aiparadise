@@ -250,9 +250,10 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   await api('', { seats: [seats[0], seats[0], seats[2]] }, 400);
   await api('', { seats, map: 'other' }, 400);
   assert.equal(models, 0);
-  id = (await api('', { seats }, 202)).id as string;
+  await api('', { seats, trainingConcurrency: 0 }, 400);
+  id = (await api('', { seats, autoPlay: false, trainingConcurrency: 1 }, 202)).id as string;
   const path = '/' + id;
-  type Snapshot = ReturnType<Ra2CupMatch['snapshot']>;
+  type Snapshot = ReturnType<Ra2CupMatch['snapshot']> & { live: boolean };
   const poll = async (ready: (s: Snapshot) => boolean) => {
     const end = Date.now() + 20000;
     for (;;) {
@@ -274,7 +275,15 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   const paused = waiting.runs.map(run => run.remainingMs);
   await delay(70);
   assert.deepEqual((await api(path)).runs.map((r: { remainingMs: number }) => r.remainingMs), paused);
+  assert.equal(simulation, 1, '三个选手的六场训练共用一个名额');
   release.resolve();
+  const ready = await poll(state => state.status === 'ready' && !state.live);
+  assert.equal(ready.games.length, 0);
+  assert.equal(official, 0);
+  assert.equal(models, 3);
+  assert.equal((await api('')).cups[0].ready, true);
+  await api(path + '/resume', { playback: 'live' }, 503);
+  await api(path + '/resume', { playback: 'simulate' }, 202);
   const partial = await poll(state => state.status === 'paused');
   assert.equal(partial.games.length, 5);
   assert.match(partial.error!, /联机中断/);

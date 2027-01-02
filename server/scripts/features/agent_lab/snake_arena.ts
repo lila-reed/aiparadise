@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { runSimulationWorker, type MatchResult } from './simulation_worker.js';
+import { localLiveLimits, type LocalFrame } from './local_live.js';
 import type { ArenaFixture, ArenaHighlight, ArenaResult, ArenaSeat } from './arena_types.js';
 import { SnakeEliminationReason } from '../../../resources/scripts/common/games/snake01/dataStructures/snakeEliminationReason.js';
 import { readSnakeSimulation } from './snake_configuration.js';
@@ -51,14 +52,15 @@ function readArenaInput(settings: unknown, rules: unknown, seats: ArenaSeat[], f
 
 /** 运行一局原生 Snake01 排名赛录像，Bot 均只在各自 QuickJS 沙箱中执行。 */
 export async function playSnakeArena(settings: unknown, rules: unknown, seats: ArenaSeat[],
-  fixture: ArenaFixture, signal: AbortSignal, onStats?: (stats: unknown) => void): Promise<ArenaResult> {
+  fixture: ArenaFixture, signal: AbortSignal, onStats?: (stats: unknown) => void,
+  onView?: (frame: LocalFrame) => void): Promise<ArenaResult> {
   if (!Array.isArray(seats) || !fixture || !Array.isArray(fixture.teams)) throw new TypeError('贪吃蛇赛场参数无效。');
   const parsed = readArenaInput(settings, rules, seats, fixture);
   const interfaceSource = await readFile(INTERFACE_URL, UTF8_ENCODING);
   const result = await runSimulationWorker<MatchResult>(WORKER_URL, {
     operation: 'arena', settings: parsed.simulation, rules: parsed.rules, seats, fixture, interfaceSource,
-    feedback: { ...toolFeedback.snake },
-  }, { ...parsed.simulation, onStats }, signal);
+    feedback: { ...toolFeedback.snake }, live: Boolean(onView),
+  }, { ...localLiveLimits(parsed.simulation, { onView }, parsed.simulation.maxTurns, 10), onStats }, signal);
   return { summary: { ...result.summary as ArenaResult['summary'], highlights: snakeBattleHighlights(result.replay) }, replay: result.replay };
 }
 

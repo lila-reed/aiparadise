@@ -7,6 +7,7 @@ import { tankCompetitionPrompt, TANK_MODE_SCHEMA, TANK_REMATCH_SCHEMA, TANK_RULE
 import { runSimulationWorker, type CompetitionBot, type MatchPlayerIdentity } from './simulation_worker.js';
 import { playTankArena, readTankArenaReplay } from './tank_arena.js';
 import type { ArenaFixture, ArenaResult, ArenaSeat } from './arena_types.js';
+import { localLiveLimits, type LocalProgress } from './local_live.js';
 
 const WORKER_URL = new URL('./tank_bot_worker.mjs', import.meta.url);
 const GAME_URL = new URL('../../../resources/scripts/common/games/tank/', import.meta.url);
@@ -35,11 +36,13 @@ interface TankResult {
 
 /** 每小局单独限制执行时间，整套赛程仍共享实验台的取消信号和总时限。 */
 function play(settings: TankSimulation, bots: CompetitionBot[], fixture: Fixture, arena: TankRules['arena'],
-  maxTicks: number, signal: AbortSignal) {
+  maxTicks: number, signal: AbortSignal, progress?: LocalProgress, index = 0) {
   const seats = fixture.players.map((index, id) => index < 0
     ? { playerId: 'system-' + id, username: '', nickname: '系统 Bot ' + (id + 1), source: null } : bots[index]);
   const options = { seed: fixture.seed, teams: fixture.teams, arena, maxTicks };
-  return runSimulationWorker<TankResult>(WORKER_URL, { seats, settings, options }, settings, signal);
+  return runSimulationWorker<TankResult>(WORKER_URL, {
+    seats, settings, options, live: Boolean(progress?.onView), liveIndex: index,
+  }, localLiveLimits(settings, progress, maxTicks, TANK_RULES.tickRate), signal);
 }
 
 /** 单选手练习时，所有其余驾驶位由可信基准 Bot 接管。 */
@@ -78,12 +81,12 @@ async function benchmark(settings: TankSimulation, source: string, count: number
 
 /** 用同一批提交依次执行完整赛程。每次开局都丢弃上一场的程序实例。 */
 async function competition(settings: TankSimulation, bots: CompetitionBot[], rules: TankRules, maxTicks: number,
-  seed: number, signal: AbortSignal) {
+  seed: number, signal: AbortSignal, progress?: LocalProgress) {
   const fixtures = tankFixtures(rules.format, bots.length, seed, rules.rounds);
   const games = [];
   const replays = [];
-  for (const fixture of fixtures) {
-    const result = await play(settings, bots, fixture, rules.arena, maxTicks, signal);
+  for (const [index, fixture] of fixtures.entries()) {
+    const result = await play(settings, bots, fixture, rules.arena, maxTicks, signal, progress, index);
     games.push({ ...fixture, ...result.summary });
     replays.push(result.replay);
   }
@@ -119,8 +122,8 @@ export function createTankRuntime(input: unknown) {
     benchmark: (source: string, _api: string, count: number, signal: AbortSignal) => benchmark(settings, source, count, signal),
     simulate: (source: string, _api: string, mode: string, seed: number, signal: AbortSignal, candidate: MatchPlayerIdentity) =>
       practice(settings, source, TANK_MODE_SCHEMA.parse(mode), BENCHMARK_ARENAS[seed % BENCHMARK_ARENAS.length], seed, signal, candidate),
-    simulateMatch: (bots: CompetitionBot[], _api: string, raw: unknown, ticks: number, seed: number, signal: AbortSignal) =>
-      competition(settings, bots, TANK_RULE_SCHEMA.parse(raw), ticks, seed, signal),
+    simulateMatch: (bots: CompetitionBot[], _api: string, raw: unknown, ticks: number, seed: number, signal: AbortSignal, progress?: LocalProgress) =>
+      competition(settings, bots, TANK_RULE_SCHEMA.parse(raw), ticks, seed, signal, progress),
     /** 分阶段赛程按归档的队伍、地图和源码快照执行一局。 */
     playArena: (raw: unknown, seats: ArenaSeat[], fixture: ArenaFixture, signal: AbortSignal): Promise<ArenaResult> =>
       playTankArena(settings, raw, seats, fixture, signal),

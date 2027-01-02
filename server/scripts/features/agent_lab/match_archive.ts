@@ -35,6 +35,8 @@ interface MatchPlayer {
 
 /** 比赛创建后保留的规则、发起人及参赛席位。 */
 interface MatchRecord {
+  /** 本地对战的启动策略，旧档仍可手动重赛。 */
+  execution?: import('./competition_execution.js').ExecutionSettings;
   /** 比赛 ID。 */
   id: string;
   /** 发起者账号 ID。 */

@@ -14,6 +14,8 @@ import {
   ra2CompetitionPrompt, ra2EntryError, ra2MapError, ra2RulesFor, resolveRa2Modes, RA2_MODE_SCHEMA, RA2_REMATCH_SCHEMA, RA2_RULE_SCHEMA,
   RA2_REVIEW_KIND_LIMIT, RA2_REVIEW_SECTIONS, RA2_SIMULATION_SCHEMA, RA2_SLOT, type Ra2Map, type Ra2Mod, type Ra2Rules, type Ra2Simulation,
 } from './ra2_configuration.js';
+import { RA2_TICKS_PER_MINUTE } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
+import { canSpectate } from './ra2_admin.mjs';
 import { reviewCommands } from './ra2_replay.mjs';
 import { searchRa2Knowledge } from './ra2_knowledge.js';
 import { lookupRa2Units } from './ra2_unit_facts.js';
@@ -32,7 +34,7 @@ const REVIEW_SCHEMA = z.strictObject({
 });
 
 export type Fixture = Omit<Ra2StagedFixture, 'stageIndex'> & { stageIndex?: number };
-export type Ra2RoomRules = Pick<Ra2Rules, 'timeoutRule' | 'gameMode'>;
+export type Ra2RoomRules = Pick<Ra2Rules, 'timeoutRule' | 'gameMode' | 'playback'>;
 const LIVE_STATS = z.strictObject({
   player: z.int().positive().max(RA2_MAX_SEATS), tick: z.int().nonnegative(),
   credits: z.number(), income: z.number(), total: z.int().nonnegative(), kills: z.int().nonnegative(),
@@ -100,7 +102,7 @@ export type Practice = Pick<Ra2Rules, 'maps' | 'mods' | 'stages' | 'placementPoi
 
 /** 联赛逐局持久化，内存中只保留战报和当前一局。 */
 export interface Ra2Progress {
-  /** 仅新建的自动赛程及其续赛进入改稿。重赛不启动模型。 */
+  /** 首次开赛及其续赛进入改稿。重赛不启动模型。 */
   prepare?: (fixture: Fixture, games: PlayedGame[], bots: CompetitionBot[]) => Promise<string[]>;
   versions?: (fixture: Fixture) => string[];
   withRoom?: (play: () => Promise<Ra2Result>) => Promise<Ra2Result>;
@@ -289,11 +291,15 @@ export async function readRa2Review(workspace: AgentWorkspace, allowed: Set<stri
 function play(settings: Ra2Simulation, seats: Ra2Seat[], map: string, seed: number, maxTicks: number, signal: AbortSignal,
   onProgress?: (tick: number) => void, broadcast?: Ra2Broadcast, mods?: string[], onStats?: Ra2Progress['stats'], room?: Ra2RoomRules) {
   // 私训也可能上报进度，只有正式赛调度器才会持有广播回调。
+  // 直播以标准游戏时钟推进。为满时长比赛留出开房、重连和录像校验时间。
+  const workerTimeoutMs = room?.playback === 'live'
+    ? Math.max(settings.workerTimeoutMs, Math.ceil(maxTicks * 60_000 / RA2_TICKS_PER_MINUTE) + 300_000)
+    : settings.workerTimeoutMs;
   return runSimulationWorker<Ra2Result>(WORKER, {
     ...endpoint(), options: { seats, map, seed, maxTicks, settings, mods, gameMode: room?.gameMode, timeoutRule: room?.timeoutRule,
-      trackProgress: Boolean(onProgress), formal: Boolean(broadcast) },
+      trackProgress: Boolean(onProgress), formal: Boolean(broadcast), playback: room?.playback },
   }, {
-    ...settings, cleanupTimeoutMs: 1500, onProgress, workerEnv: workerEnv(),
+    ...settings, workerTimeoutMs, cleanupTimeoutMs: 1500, onProgress, workerEnv: workerEnv(),
     onStats: value => {
       const parsed = LIVE_STATS.safeParse(value);
       if (parsed.success) onStats?.(parsed.data);
@@ -449,7 +455,7 @@ async function competition(service: Ra2Service, settings: Ra2Simulation, bots: C
     const current = fixture;
     const run = () => service.play(settings, seats, current.map, current.seed, stage?.maxTicks ?? rules.maxTicks ?? ticks, signal,
       progress.frame, progress.broadcast, stage?.mods ?? rules.mods, progress.stats,
-      { gameMode: stage?.gameMode ?? rules.gameMode, timeoutRule: stage?.timeoutRule ?? rules.timeoutRule });
+      { playback: rules.playback, gameMode: stage?.gameMode ?? rules.gameMode, timeoutRule: stage?.timeoutRule ?? rules.timeoutRule });
     const { summary, replay } = await (progress.withRoom ? progress.withRoom(run) : run());
     const replayId = randomUUID();
     await progress.save(replayId, replay);
@@ -480,6 +486,9 @@ export function createRa2Runtime(input: unknown, service: Ra2Service = RA2_SERVI
     async preflight(signal: AbortSignal, rules?: Ra2Rules, opponent = 'adaptive') {
       const info = await service.availability(signal);
       if (!info.available) return { unavailable: true, message: info.message };
+      if (rules?.playback === 'live' && !canSpectate(info.extensions)) {
+        return { unavailable: true, message: '当前服务未配置受邀观战，请检查游戏 Web 与管理端配置，或选择快速模拟' };
+      }
       if (!info.opponents.includes(opponent)) return { unavailable: true, message: '对战服务缺少所选内置 Bot' };
       const issue = ra2MapError(rules ?? { format: 'duel', series: 'single', rounds: 1, maps: settings.practiceMaps, slots: [] }, info.maps, info.mods);
       if (!issue && rules) resolveRa2Modes(rules, info.maps);

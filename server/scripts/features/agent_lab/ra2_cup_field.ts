@@ -83,7 +83,10 @@ export interface CupRecord {
   simulation: Ra2Simulation;
   timeoutRule?: Ra2Rules['timeoutRule'];
   stage: CupStage;
-  status: 'coding' | 'playing' | 'paused' | 'finished';
+  trainingConcurrency?: number;
+  playback?: Ra2Rules['playback'];
+  autoPlay?: boolean;
+  status: 'ready' | 'coding' | 'playing' | 'paused' | 'finished';
   error?: string;
   finishedAt?: string;
   runs: CupRun[];

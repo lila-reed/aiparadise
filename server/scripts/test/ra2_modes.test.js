@@ -27,5 +27,8 @@ test('开房传递并校验单一模式', () => {
   const seats = [{ country: 'americans', position: 0, team: 1 }, { country: 'russians', position: 1, team: 2 }];
   assert.equal(ra2Room(map, seats, 1, { credits: 10000 }, [], 'crates').settings['ww:mechanics'].mode, 'crates');
   assert.equal(ra2Room(map, seats, 1, { credits: 10000 }).settings['ww:mechanics'].mode, 'standard');
+  for (const [mode, speed] of [['live', '1'], ['simulate', '5']]) {
+    assert.equal(ra2Room(map, seats, 1, { credits: 10000 }, [], 'standard', mode).settings['ww:mechanics'].initialSpeed, speed);
+  }
   assert.throws(() => ra2Room(map, seats, 1, { credits: 10000 }, [], 'megawealth'));
 });

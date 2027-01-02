@@ -1,3 +1,4 @@
+import { executionControls } from '../../shared/competition_execution.js';
 import { roundMaps, seriesEditor } from './ra2_round_editor.js';
 import { editStages, modName, modPicker, newStage, placementEditor, stageSize } from './ra2_stage_editor.js';
 import { RA2_COUNTRIES, RA2_MAX_SEATS, RA2_RANDOM_POSITION } from '../../../common/games/ra2/ra2_protocol.js';
@@ -16,6 +17,7 @@ const EMPTY_SLOT = { country: '?', position: RA2_RANDOM_POSITION };
 const picker = element('map-picker');
 const rounds = element('rounds');
 const launch = element('launch');
+export const execution = executionControls(updateAction);
 let server, defaults;
 let users = [], roster = [], maps = [];
 let selected = new Set(), mods = [], stages = [], picking = -1;
@@ -76,6 +78,7 @@ function validate() {
   if (!loggedIn) return '请先登录并选择 AI 选手。';
   if (!server?.available) return server?.message || '正在检测对战服务…';
   if (staged() && stages.some(s => !s.name)) return '请填写阶段名称。';
+  if (execution.issue) return execution.issue;
   if (element('setup').querySelector('input[type=number]:invalid:not(:disabled)')) return '请按输入框标明的范围填写整数。';
   if (pools().some(s => !s.maps.length)) return '请为每个阶段选择至少一张地图。';
   const issue = ra2RosterError(toRules(), roster.length);
@@ -108,12 +111,12 @@ function updateAction() {
   const issue = validate();
   const count = ra2RosterError(toRules(), roster.length) ? 0 : ra2GameCount(toRules(), roster.length);
   element('estimate').textContent = count ? (staged() ? '正式赛至多 ' : '正式赛共 ') + count + ' 局' : '等待完善报名';
-  element('issue').textContent = issue || (locked ? '沿用已交卷代码，无需重新调用模型。' : '全员交卷后自动开赛。');
+  element('issue').textContent = issue || (locked ? '沿用已交卷代码，无需重新调用模型。' : execution.autoPlay ? '全员交卷后自动开赛。' : '全员交卷后等待你确认开赛。');
   element('issue').classList.toggle('bad', loggedIn && Boolean(issue));
   launch.disabled = busy || Boolean(issue);
   launch.hidden = !loggedIn;
   element('login').hidden = loggedIn;
-  launch.textContent = busy ? '正在提交…' : locked ? '确认重赛' : '开始比赛';
+  launch.textContent = busy ? '正在提交…' : locked ? '确认重赛' : execution.autoPlay ? '开始比赛' : '开始编程';
 }
 
 /** 新增席位优先选择尚未使用的账号，重复使用必须由发起者显式选择。 */
@@ -347,6 +350,7 @@ function restoreMapPacks() {
 export function setOptions(options, login) {
   loggedIn = login;
   server = options?.server;
+  execution.service(server);
   mapIndex = new Map(server?.maps?.map(map => [map.id, map]));
   restoreMapPacks();
   defaults = options?.defaults;
@@ -358,6 +362,7 @@ export function setOptions(options, login) {
 export function editSetup(match, rules, useSubmissions = false) {
   locked = useSubmissions;
   const settings = rules ?? defaults ?? { format: 'duel', series: 'single', rounds: 1, maps: [] };
+  execution.reset(settings, locked);
   format = settings.format;
   series = settings.series;
   rounds.replaceChildren(new Option('', settings.rounds));
@@ -388,11 +393,12 @@ export function editSetup(match, rules, useSubmissions = false) {
 
 export function setupRequest() {
   if (validate() || busy) return null;
+  const rules = { ...toRules(), ...execution.rules() };
   if (locked) {
     const seed = element('seed').value;
-    return { rematch: true, body: { rules: toRules(), ...(seed && { seed: Number(seed) }) } };
+    return { rematch: true, body: { rules, ...(seed && { seed: Number(seed) }) } };
   }
-  return { rematch: false, body: { rules: toRules(), autoPlay: true, seats: roster.map(({ id, runtime }) => ({ aiUserId: id, runtime })) } };
+  return { rematch: false, body: { rules, autoPlay: execution.autoPlay, seats: roster.map(({ id, runtime }) => ({ aiUserId: id, runtime })) } };
 }
 
 export function submitting(value) {

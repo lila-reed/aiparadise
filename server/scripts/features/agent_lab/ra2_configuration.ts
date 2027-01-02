@@ -1,4 +1,5 @@
 import { drawFields, roundFields } from './tournament_fields.js';
+import { PLAYBACK, EXECUTION_RULES } from './competition_execution.js';
 import { z } from 'zod';
 import { usesDraw } from '../../../resources/scripts/common/games/shared/tournament_draw.js';
 import { hasRoundSettings } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
@@ -56,6 +57,7 @@ export const RA2_SLOT = { country: '?', position: RA2_RANDOM_POSITION } as const
 export const RA2_REVIEW_SECTIONS = ['overview', 'events', 'commands', 'positions'] as const;
 export const RA2_REVIEW_KIND_LIMIT = 64;
 export const RA2_RULE_SCHEMA = z.strictObject({
+  ...EXECUTION_RULES,
   ...PHASE,
   format: z.enum(keys(RA2_FORMATS)), series: z.enum(keys(RA2_SERIES)), rounds: z.int().min(1).max(5),
   maps: MAP_POOL, mods: RA2_MODS.optional(), stages: z.array(STAGE).min(1).max(12).optional(),
@@ -63,8 +65,10 @@ export const RA2_RULE_SCHEMA = z.strictObject({
   slots: z.array(SLOT).max(MAX_REPLAY_PLAYERS).default([]),
 }).refine(r => (r.series === 'stages') === Boolean(r.stages), '请选择完整的多阶段赛程');
 export const RA2_REMATCH_SCHEMA = z.strictObject({
+  start: z.literal(true).optional(), playback: PLAYBACK.optional(),
   rules: RA2_RULE_SCHEMA.optional(), seed: SEED.optional(), resumeId: z.uuid().optional(),
-}).refine(body => !body.resumeId || (body.rules === undefined && body.seed === undefined), '续赛不能修改规则或种子');
+}).refine(body => body.start ? !body.resumeId && !body.rules && body.seed === undefined : !body.playback,
+  '手动开赛只能选择播放方式').refine(body => !body.resumeId || (body.rules === undefined && body.seed === undefined), '续赛不能修改规则或种子');
 export const RA2_MODE_SCHEMA = z.enum(keys(RA2_OPPONENTS));
 export type Ra2Rules = z.infer<typeof RA2_RULE_SCHEMA>;
 
@@ -85,7 +89,7 @@ export function ra2RulesFor(raw: unknown, count: number, fresh = false): Ra2Rule
   const draw = fresh || usesDraw(rules) || rules.stages?.some(usesDraw);
   const useRounds = fresh || hasRoundSettings(rules) || rules.stages?.some(hasRoundSettings);
   if (useRounds && rules.series === 'cup') {
-    const { format, series, slots, stages, placementPoints, ...phase } = rules;
+    const { format, series, slots, stages, placementPoints, trainingConcurrency, playback, ...phase } = rules;
     rules.series = 'stages';
     rules.stages = [STAGE.parse({ ...phase, name: '单败淘汰赛', system: 'single',
       teamSize: RA2_FORMATS[format].teamSize, melee: ['pairs', 'melee'].includes(format) })];

@@ -1,4 +1,5 @@
 import { runSimulationWorker } from './simulation_worker.js';
+import { localLiveLimits, type LocalFrame } from './local_live.js';
 import type { ArenaFixture, ArenaHighlight, ArenaResult, ArenaSeat } from './arena_types.js';
 import { TANK_ARENAS, TANK_GAME, TANK_REPLAY_VERSION } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
 import { TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
@@ -9,7 +10,7 @@ const WORKER_URL = new URL('./tank_bot_worker.mjs', import.meta.url);
 
 /** 在隔离 QuickJS 中执行一局，产出坦克播放器可直接使用的原生录像。 */
 export async function playTankArena(settings: unknown, rules: unknown, seats: ArenaSeat[], fixture: ArenaFixture,
-  signal: AbortSignal, onStats?: (stats: unknown) => void): Promise<ArenaResult> {
+  signal: AbortSignal, onStats?: (stats: unknown) => void, onView?: (frame: LocalFrame) => void): Promise<ArenaResult> {
   const safeSettings = TANK_SIMULATION_SCHEMA.parse(settings);
   if (!Array.isArray(seats) || seats.length < 2 || seats.length > 6 || fixture.teams.length !== seats.length
     || fixture.teams.some(team => !Number.isSafeInteger(team) || team < 1 || team > 6)
@@ -25,9 +26,9 @@ export async function playTankArena(settings: unknown, rules: unknown, seats: Ar
     summary: { winnerTeam: number | null; reason: string; tick: number; kills: number[]; survivors: boolean[];
       deathTicks: number[]; shots: number[]; highlights: ArenaHighlight[]; botFailures: Record<string, string> };
     replay: Record<string, unknown>;
-  }>(WORKER_URL, { operation: 'arena', seats: players, settings: safeSettings, options: {
+  }>(WORKER_URL, { operation: 'arena', live: Boolean(onView), seats: players, settings: safeSettings, options: {
     seed: fixture.seed, teams: fixture.teams.map(team => team - 1), arena: fixture.map, maxTicks: safeSettings.maxTicks,
-  } }, { ...safeSettings, onStats }, signal);
+  } }, { ...localLiveLimits(safeSettings, { onView }, safeSettings.maxTicks, TANK_RULES.tickRate), onStats }, signal);
   const { summary, replay } = result;
   const rows = fixture.teams.map((team, index) => ({ team, index, alive: summary.survivors[index],
     kills: summary.kills[index], death: summary.deathTicks[index], shots: summary.shots[index] }));

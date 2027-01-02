@@ -267,3 +267,25 @@ body.arena.single[data-game="snake01"] {
   .arena-head .game-switch { flex: 1 0 auto; justify-content: space-evenly; gap: 2px; }
   .arena-head .game-switch a { padding-inline: 6px; font-size: 13px; }
 }
+
+/* 单场与多阶段共用开赛和观战控件。 */
+.arena .execution { margin-block: 14px; }
+.arena .execution h3 { font-size: 15px; margin: 0 0 10px; }
+.arena .execution .rule-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr)); }
+.arena .execution label { display: grid; gap: 5px; color: var(--dim); font-size: 13px; }
+.arena .execution :is(select,input), .arena .start-form select { padding: 7px 10px; min-width: 0; font: inherit; background: var(--tint); color: inherit; border: 1px solid var(--border); border-radius: 7px; }
+.arena .execution .hint, .arena .start-form .hint { font-size: 13px; color: var(--dim); margin: 8px 0 0; }
+.arena .start-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; padding: 14px; background: var(--tint); border: 1px solid var(--border); border-radius: 10px; }
+.arena .start-form strong { margin-right: auto; }
+.arena .start-form label { font-size: 13px; display: flex; gap: 8px; align-items: center; }
+.arena .start-form .hint { flex-basis: 100%; margin: 0; }
+.arena #start-official, .arena #watch-live, dialog.local-spectator button { background: var(--accent); border: 0; border-radius: 8px; padding: 9px 14px; color: #101b21; cursor: pointer; font-weight: 650; }
+.arena.single[data-game="snake01"] :is(#start-official, #watch-live, .local-spectator button) { color: white; }
+dialog.local-spectator { width: min(1080px,96vw); max-width: 96vw; max-height: 96dvh; overflow: auto; box-sizing: border-box; margin: auto; padding: 14px; border: 1px solid #344851; border-radius: 16px; background: #101b22; color: #edf5fb; }
+dialog.local-spectator::backdrop { background: #02070dd6; }
+.local-spectator header, .live-scores { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.local-spectator header button { margin-left: auto; }
+.arena .local-spectator canvas { display: block; width: 100%; height: auto; max-height: 69dvh; object-fit: contain; margin: 12px auto; }
+.live-scores { justify-content: center; }
+.live-scores span { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #1c303a; border-radius: 5px; border-left: 4px solid transparent; }
+.live-scores img { width: 24px; height: 24px; }

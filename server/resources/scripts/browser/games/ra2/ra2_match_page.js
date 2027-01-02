@@ -4,13 +4,14 @@ import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { AGENT_LAB_API as API, COMPETITION_STATUS as STATUS } from '../../../common/agent_lab_protocol.js';
 import { RA2_FORMATS, RA2_SERIES, ra2GameCount } from '../../../common/games/ra2/ra2_tournament.js';
 import { button, dateTime, element, node, notify, request } from './ra2_ui.js';
-import { editSetup, setOptions, setupRequest, submitting } from './ra2_setup.js';
+import { execution, editSetup, setOptions, setupRequest, submitting } from './ra2_setup.js';
 import { openLabReview, renderPlayers, renderSeries } from './ra2_results.js';
 import { liveTable } from './ra2_scoreboard.js';
-import { closeGame, gameFeatures, manageBots, watchGame } from './ra2_game.js';
+import { closeGame, liveFollower, gameFeatures, manageBots, watchGame } from './ra2_game.js';
 import { historyTools } from './ra2_history.js';
 
 const POLL_MS = 3000;
+const follow = liveFollower(request);
 const recent = element('history');
 const check = element('check');
 const refresh = element('refresh');
@@ -90,6 +91,7 @@ async function loadHistory(append = false) {
 /** 每次切换比赛都撤销旧计时器，忽略迟到的上一场响应。 */
 function changeView(id, setup) {
   closeGame();
+  execution.waiting(null);
   element('watch').hidden = element('bots').hidden = true;
   clearTimeout(timer);
   view++;
@@ -192,10 +194,15 @@ function showMatch() {
     new Set(rules.stages?.flatMap(s => s.maps) ?? rules.maps).size + ' 张地图'].join(' · ');
   element('live-stats').replaceChildren(...(progress?.running && fixture
     ? [liveTable(progress.stats, fixture.players.map(i => players[i].name))] : []));
-  element('rematch').hidden = status !== STATUS.ready || Boolean(progress?.running);
+  const waiting = status === STATUS.ready && !match.live && !match.simulation && !progress?.running && !match.stopped;
+  execution.waiting(waiting ? { id: match.id, playback: rules.playback } : null, playback => launch(undefined, playback));
+  element('rematch').hidden = status !== STATUS.ready || Boolean(progress?.running) || match.live || waiting;
   element('rematch').disabled = !online;
   element('rematch').textContent = !match.simulation && !progress?.error ? '开始正式赛' : '用原提交重赛';
   element('watch').hidden = !progress?.running || !progress.broadcast;
+  if (!progress?.running || progress.playback === 'live') {
+    follow(match.id, progress?.broadcast, fixture?.players.map(i => players[i].name));
+  }
   element('bots').hidden = !count;
   element('copy').disabled = active;
   renderPlayers(match);
@@ -234,7 +241,7 @@ async function openMatch(id) {
       const live = match?.live;
       match = data;
       if (previous !== match.status || live !== match.live) void loadHistory();
-      if (showMatch()) timer = setTimeout(poll, POLL_MS);
+      if (showMatch()) timer = setTimeout(poll, match.progress?.playback === 'live' && !match.progress.broadcast ? 1200 : POLL_MS);
     } catch (error) {
       if (token !== view) return;
       notify(error.message);
@@ -245,8 +252,8 @@ async function openMatch(id) {
   await poll();
 }
 
-async function launch(resumeId) {
-  const submission = resumeId ? { rematch: true, body: { resumeId } } : setupRequest();
+async function launch(resumeId, playback) {
+  const submission = playback ? { rematch: true, body: { start: true, playback } } : resumeId ? { rematch: true, body: { resumeId } } : setupRequest();
   if (!submission || busy) return;
   notify();
   const token = view;

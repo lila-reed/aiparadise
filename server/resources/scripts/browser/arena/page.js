@@ -1,14 +1,18 @@
 import { initializeUserBar } from '../auth/user-bar.js';
 import { openAuthDialog } from '../auth/auth_dialog.js';
+import { DEFAULT_TRAINING_CONCURRENCY } from '../../common/games/shared/competition_execution.js';
 import { PARTNER_LABELS } from '../../common/games/shared/tournament_draw.js';
 import { STAGE_SYSTEMS } from '../../common/games/shared/tournament_stages.js';
 import { archive, base, block, branch, button, dateText, download, el, game, maps, node, notice, person, request, stateLabel,
   tank, title, unit, timeoutLabels } from './ui.js';
-import { prepareSetup } from './setup.js';
+import { localSpectator } from './spectator.js';
+import { execution, prepareSetup } from './setup.js';
 import { exhibition, gameTable, playerWork, scores } from './results.js';
 import { jumpMovie, playMovie, stopMovie } from './playback.js';
 
-const POLL_MS = 2000;
+const viewer = localSpectator(tank);
+const inProgress = status => !['paused', 'finished', 'ready'].includes(status);
+const POLL_MS = 1200;
 const GAME_POLL_MS = 650;
 const main = el('report');
 const modeButtons = [...main.querySelectorAll('[data-mode]')];
@@ -55,7 +59,7 @@ function renderHistory() {
   const history = el('history');
   history.replaceChildren(...data.matches.map(item => {
     const btn = button('', () => openMatch(item.id), 'archive-entry');
-    const label = stateLabel[item.live || item.status === 'finished' ? item.status : 'paused'];
+    const label = stateLabel[item.live || !inProgress(item.status) ? item.status : 'paused'];
     btn.setAttribute('aria-current', String(match?.id === item.id));
     btn.append(block('section-heading', node('span', 'dim', dateText(item.createdAt)), node('span', 'small-state', label)),
       node('b', '', item.name), node('small', 'dim', item.players.join(' · ')));
@@ -81,6 +85,8 @@ async function loadHistory(more = false) {
 }
 
 function reset() {
+  viewer.update();
+  execution.waiting(null);
   clearTimeout(timer);
   stopMovie(true);
   if (el('source').open) el('source').close();
@@ -227,7 +233,7 @@ function renderClips() {
 }
 
 function renderHeader() {
-  const live = !['paused', 'finished'].includes(match.status);
+  const live = inProgress(match.status);
   el('live-state').textContent = stateLabel[match.status];
   el('live-state').classList.toggle('pulsing', live);
   el('stamp').textContent = dateText(match.createdAt) + ' · ' + match.entrants.length + ' 位选手 · 种子 ' + match.seed;
@@ -265,6 +271,7 @@ function renderHeader() {
     s.teamSize === 1 ? s.melee ? '个人混战' : '单挑' : s.teamSize + ' 人组队' + (s.melee ? '混战' : '对阵'),
     s.partnerMode && PARTNER_LABELS[s.partnerMode], s.gamesPerRound && '每轮 ' + s.gamesPerRound + ' 场',
     s.intermission && '每 ' + s.intermission.every + ' 轮改稿 ' + s.intermission.minutes + ' 分钟',
+    match.playback === 'live' ? '实时观战' : '快速模拟', '训练并发上限 ' + (match.trainingConcurrency ?? DEFAULT_TRAINING_CONCURRENCY) + ' 局',
     names, !tank && s.maps.includes('board') && s.rules.width + ' × ' + s.rules.height,
     '单局 ' + (s.turnLimit ?? match.maxTurns) + ' ' + unit, timeoutLabels[s.timeoutRule ?? 'native'],
     s.advance && '前 ' + s.advance + ' 人晋级', points].filter(Boolean);
@@ -277,8 +284,10 @@ async function poll(id, view, first = false) {
   try {
     const latest = await request('/' + id);
     if (view !== revision) return;
-    const wasLive = match && !['finished', 'paused'].includes(match.status);
+    const wasLive = match && inProgress(match.status);
     match = latest;
+    execution.waiting(!archive && match.status === 'ready' ? match : null, playback => resume({ playback }));
+    viewer.update(!archive && match.status === 'playing' && match.playback === 'live' ? base + '/' + id + '/view' : null);
     attempts = 0;
     el('loading').hidden = true;
     main.hidden = false;
@@ -290,7 +299,7 @@ async function poll(id, view, first = false) {
     renderHeader();
     renderClips();
     if (display !== 'video') changeMode(display);
-    if (!['finished', 'paused'].includes(match.status)) {
+    if (inProgress(match.status)) {
       timer = setTimeout(() => poll(id, view), match.status === 'playing' ? GAME_POLL_MS : POLL_MS);
     }
     else if (wasLive) void loadHistory();
@@ -333,15 +342,16 @@ el('stop-match').onclick = async () => {
   } catch (error) { notice(error.message); }
   finally { el('stop-match').disabled = false; }
 };
-el('resume').onclick = async () => {
+el('resume').onclick = () => resume({});
+async function resume(options) {
   const id = match.id;
   el('resume').disabled = true;
   try {
-    await request('/' + id + '/resume', {});
+    await request('/' + id + '/resume', options);
     if (match?.id === id) await openMatch(id);
   } catch (error) { notice(error.message); }
   finally { el('resume').disabled = false; }
-};
+}
 el('export').onclick = () => download(match, game + '-report-' + match.id + '.json');
 el('portable').onclick = async () => {
   const btn = el('portable'), id = match.id;

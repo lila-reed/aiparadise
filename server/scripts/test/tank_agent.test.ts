@@ -87,10 +87,13 @@ test('坦克比赛与实验台按游戏、发起者隔离，双后端交卷后�
   await api(ROOT, { rules: { ...DUEL, arena: 'secret' }, seats }, 400);
   await api(ROOT, { rules: DUEL, seats: [seats[0], seats[0]] }, 400);
   await api(ROOT, { rules: DUEL, seats: [seats[0], { ...seats[1], provider: 'untrusted' }] }, 400);
-  const { id } = await api(ROOT, { rules: DUEL, seats }, 202);
+  await api(ROOT, { rules: DUEL, seats, trainingConcurrency: 0 }, 400);
+  const execution = { trainingConcurrency: 1, playback: 'live', autoPlay: false };
+  const { id } = await api(ROOT, { rules: DUEL, seats, ...execution }, 202);
   const path = ROOT + '/' + id;
   await api(path + '/replays', {}, 409);
   await api(path, undefined, 404, outsider);
+  await api(path + '/view', undefined, 404, outsider);
   await api('/matches/' + id, undefined, 404);
   assert.deepEqual((await api('/matches/history')).matches, []);
   assert.deepEqual((await api(ROOT + '/history', undefined, 200, outsider)).matches, []);
@@ -102,6 +105,10 @@ test('坦克比赛与实验台按游戏、发起者隔离，双后端交卷后�
     match = await api(path);
   }
   assert.equal(match.status, 'ready', JSON.stringify(match.cancellation));
+  assert.deepEqual(match.execution, execution);
+  assert.equal(match.simulation, null);
+  assert.equal((await api(path + '/view')).frame, null);
+  await api(path + '/replays', { playback: 'invalid' }, 400);
   assert.deepEqual(match.rules, DUEL);
   for (const [index, player] of match.players.entries()) {
     assert.equal(player.runtime, seats[index].runtime);
@@ -161,17 +168,18 @@ test('坦克比赛与实验台按游戏、发起者隔离，双后端交卷后�
   db.models.setRoutes(third.id, [{ provider: 'deepseek', model: 'offline-third-model' }]);
   const league = await api(ROOT, {
     seats: [...seats, { aiUserId: third.id, runtime: 'mastra' }],
-    rules: { format: 'league', rounds: 2, arena: 'fort' },
+    rules: { format: 'league', rounds: 2, arena: 'fort' }, autoPlay: true, playback: 'simulate', trainingConcurrency: 2,
   }, 202);
   const leaguePath = ROOT + '/' + league.id;
   let tournament = await api(leaguePath);
-  while (tournament.status === 'running' && Date.now() < deadline) {
+  while ((tournament.status === 'running' || tournament.progress?.running) && Date.now() < deadline) {
     await delay(200);
     tournament = await api(leaguePath);
   }
   assert.equal(tournament.status, 'ready', JSON.stringify(tournament.cancellation));
   const modelCalls = fixture.calls.length;
-  const leagueResult = await api(leaguePath + '/replays', {});
+  const leagueResult = tournament.simulation;
+  assert.ok(leagueResult, tournament.progress?.error);
   assert.equal(leagueResult.summary.games.length, 6);
   assert.ok(leagueResult.summary.standings.every((player: { played: number }) => player.played === 4));
   const melee = await api(leaguePath + '/replays', { rules: { format: 'melee', rounds: 1, arena: 'depot' } });

@@ -6,6 +6,7 @@ import { teamPlacements } from '../../../resources/scripts/common/games/shared/t
 import { arenaSource, arenaVersion, type ArenaStage, type ArenaGameResult, type ArenaRecord, type ArenaRun } from './arena_field.js';
 import type { AgentWorkspace } from './agent_workspace.js';
 import type { ArenaFixture, ArenaLive, ArenaResult, ArenaSeat } from './arena_types.js';
+import type { LocalFrame } from './local_live.js';
 import { playSnakeArena, readSnakeArenaReplay } from './snake_arena.js';
 import { playTankArena, readTankArenaReplay } from './tank_arena.js';
 
@@ -60,7 +61,7 @@ export function settleArenaTimeout(summary: ArenaResult['summary'], teams: numbe
 
 /** 所有比赛使用相同的真实规则和单席沙箱，录像只存引擎数据。 */
 export async function playArena(record: ArenaRecord, root: AgentWorkspace, draw: ArenaDraw, choices: ArenaChoice[],
-  signal: AbortSignal, update?: (live: ArenaLive) => void) {
+  signal: AbortSignal, update?: (live: ArenaLive) => void, onView?: (frame: LocalFrame) => void) {
   const seats = await Promise.all(choices.map((choice, i) => arenaSeat(record, root, choice, i)));
   const stage = record.stages[draw.stageIndex];
   const tank = record.game === TANK_GAME;
@@ -72,7 +73,7 @@ export async function playArena(record: ArenaRecord, root: AgentWorkspace, draw:
     if (!update) return;
     const publicData = PUBLIC_COUNTERS.safeParse(data);
     if (publicData.success && publicData.data.stats.length === seats.length) update(publicData.data);
-  });
+  }, record.playback === 'live' ? onView : undefined);
   settleArenaTimeout(summary, draw.teams, stage.timeoutRule, tank);
   const versions = choices.map(choice => !choice ? 'system' : 'draft' in choice ? 'draft' : arenaVersion(choice));
   const result: ArenaGameResult = { ...draw, ...summary, versions, replayId: randomUUID(), createdAt: new Date().toISOString() };

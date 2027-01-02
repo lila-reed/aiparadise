@@ -83,6 +83,9 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   await api(root, { ...entry, stages: [{ ...stage, minutes: 0 }] }, 400);
   await api(root, { ...entry, stages: [{ ...stage, turnLimit: 99999 }] }, 400);
   await api(root, { ...entry, stages: [{ ...stage, skipOpening: true }] }, 400);
+  await api(root, { ...entry, trainingConcurrency: 0 }, 400);
+  await api(root, { ...entry, trainingConcurrency: 1000 }, 400);
+  await api(root, { ...entry, playback: 'unknown' }, 400);
   await api(root, { ...entry, stages: [{ ...stage, advance: 2 }] }, 400);
   await api(root, { ...entry, scoring: 'last', seats: seats.slice(0, 3),
     stages: [{ ...stage, system: 'single', melee: false }] }, 400);
@@ -95,7 +98,7 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   do {
     await delay(220);
     result = await api(path);
-  } while (['coding', 'playing'].includes(result.status));
+  } while (['coding', 'playing', 'resuming'].includes(result.status));
   assert.equal(result.status, 'finished', JSON.stringify([result.error, result.runs.map((r: any) => [r.status, r.error])]));
   assert.equal(result.runs.length, 8);
   assert.equal(result.games.length, 2);
@@ -219,7 +222,7 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   do {
     await delay(150);
     result = await api(root + '/' + stopped);
-  } while (['coding', 'playing'].includes(result.status));
+  } while (['coding', 'playing', 'resuming'].includes(result.status));
   assert.equal(result.status, 'finished', result.error);
   assert.equal(result.games.length, 2);
   for (const [i, seat] of seats.entries()) db.models.setRoutes(seat.aiUserId, [{ provider: 'deepseek', model: 'direct-' + (i + 1) }]);
@@ -230,10 +233,66 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   do {
     await delay(150);
     result = await api(root + '/' + direct);
-  } while (['coding', 'playing'].includes(result.status));
+  } while (['coding', 'playing', 'resuming'].includes(result.status));
   assert.equal(result.status, 'finished', result.error);
   assert.ok(result.runs.every((r: any) => r.hash && !r.tests.length));
   assert.equal(result.games[0].draw.partners, 'round');
   assert.equal(result.games[0].tick, 2);
   assert.equal(result.tables[0].rows.length, 4);
+  const manualStage = { ...stage, training: 0, knowledge: 0, reviews: 0, turnLimit: 2 };
+  const { id: manual } = await api(root, { ...entry, autoPlay: false, trainingConcurrency: 1,
+    stages: [{ ...manualStage, rounds: 2, intermission: { minutes: 20, every: 1 } },
+      { ...manualStage, skipOpening: true }] }, 202);
+  const manualPath = root + '/' + manual;
+  do {
+    await delay(150);
+    result = await api(manualPath);
+  } while (['coding', 'playing', 'resuming'].includes(result.status));
+  assert.equal(result.status, 'ready', result.error);
+  assert.equal(result.games.length, 0);
+  assert.equal(result.runs.length, 4);
+  assert.ok(result.runs.every((run: any) => run.status === 'finished'));
+  assert.equal(result.trainingConcurrency, 1);
+  assert.equal((await api(root)).matches.find((item: any) => item.id === manual).status, 'ready');
+  const readyArchive = await ArenaMatch.open(owner, 'snake01', manual, 48000);
+  assert.equal(readyArchive.snapshot(false).status, 'ready');
+  assert.equal(readyArchive.snapshot(true).status, 'resuming', '开始正式赛后前端应继续轮询');
+  await api(manualPath + '/resume', { playback: 'simulate' }, 202);
+  do {
+    await delay(150);
+    result = await api(manualPath);
+  } while (['coding', 'playing', 'resuming'].includes(result.status));
+  assert.equal(result.status, 'finished', result.error);
+  assert.equal(result.playback, 'simulate');
+  assert.equal(result.games.length, 3);
+  assert.equal(result.runs.length, 12);
+  assert.equal(result.runs.filter((run: any) => run.stage === 0 && !run.afterRound).length, 4);
+  assert.equal(result.runs.filter((run: any) => run.stage === 0 && run.afterRound === 1).length, 4);
+  const { id: live } = await api(root, { ...entry, autoPlay: false,
+    stages: [{ ...manualStage, turnLimit: 12 }] }, 202);
+  const livePath = root + '/' + live;
+  do {
+    await delay(100);
+    result = await api(livePath);
+  } while (['coding', 'playing', 'resuming'].includes(result.status));
+  assert.equal(result.status, 'ready', result.error);
+  await api(livePath + '/resume', { playback: 'live' }, 202);
+  let frame: any = null;
+  const deadline = Date.now() + 30_000;
+  while (!frame && Date.now() < deadline) {
+    frame = (await api(livePath + '/view')).frame;
+    if (!frame) await delay(30);
+  }
+  assert.ok(frame);
+  assert.equal(frame.index, 0);
+  assert.equal(frame.state.players.length, 4);
+  await api(livePath + '/view', undefined, 404, outsider);
+  const liveSnapshot = await api(livePath);
+  assert.equal(liveSnapshot.viewFrame, undefined);
+  do {
+    await delay(100);
+    result = await api(livePath);
+  } while (['coding', 'playing', 'resuming'].includes(result.status) && Date.now() < deadline);
+  assert.equal(result.status, 'finished', result.error);
+  assert.equal((await api(livePath + '/view')).frame, null);
 });

@@ -21,7 +21,7 @@ export const base = AGENT_LAB_API.root + '/' + ARENA_ROUTE + '/' + game;
 export const el = id => document.getElementById(id);
 export const dateText = value => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 export const clock = ms => [Math.floor(Math.ceil(ms / 1000) / 60), Math.ceil(ms / 1000) % 60].map(v => String(v).padStart(2, '0')).join(':');
-export const stateLabel = { coding: '编程中', playing: '对局中', queued: '排队中', finished: '已完赛', resuming: '恢复中', paused: '已暂停', failed: '未提交' };
+export const stateLabel = { ready: '等待开赛', coding: '编程中', playing: '对局中', queued: '排队中', finished: '已完赛', resuming: '恢复中', paused: '已暂停', failed: '未提交' };
 export const branch = { upper: '胜者组', lower: '败者组', final: '决赛', reset: '决胜局' };
 
 export function block(cls, ...items) {

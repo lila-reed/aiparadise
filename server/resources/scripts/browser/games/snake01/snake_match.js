@@ -1,3 +1,5 @@
+import { localExecution } from '../../shared/competition_execution.js';
+import { localSpectator } from '../../arena/spectator.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { requireUserBar } from '../../auth/user-bar.js';
 import { AGENT_EVENT, AGENT_LAB_API, AGENT_RUN_STATUS, AGENT_RUNTIME, COMPETITION_STATUS, HTTP_METHOD, HTTP_STATUS, JSON_MEDIA_TYPE,
@@ -38,7 +40,7 @@ const view = {
   rosterDialog: element('roster-dialog'), rosterForm: element('roster-form'), draftRoster: element('draft-roster'),
   emptyDraft: element('empty-draft'), rosterError: element('roster-error'), eligibleAgent: element('eligible-agent'),
   accountHint: element('account-hint'),
-  addAgent: element('add-agent'), start: element('start-match'), simulate: element('simulate-match'),
+  addAgent: element('add-agent'), start: element('start-match'),
   newMatch: element('new-match'), rematch: element('rematch'), status: element('match-status'), error: element('match-error'),
   cancellation: element('match-cancellation'),
   history: element('match-history'), historyStatus: element('history-status'),
@@ -69,7 +71,9 @@ let activeTab;
 let polling;
 let launching = false;
 let simulating = false;
-let simulation;
+let simulation, progress, settings;
+const execution = localExecution(renderControls);
+const viewer = localSpectator(false);
 let historyEntries = [];
 let historyHasMore = false;
 let historyLoading = false;
@@ -358,8 +362,11 @@ function renderControls() {
   const hasUnavailablePlayers = !matchId && roster.some(seatIssue);
   const invalidConfiguration = editable && selectedConfiguration && !ruleConfigurations.has(selectedConfiguration.id);
   const ruleIssue = editable && findSnakeRuleError(rules, roster.length);
-  view.start.disabled = !editable || roster.length === 0 || hasUnavailablePlayers || Boolean(invalidConfiguration || ruleIssue);
-  view.simulate.disabled = matchStatus !== COMPETITION_STATUS.ready || simulating;
+  view.start.disabled = !editable || roster.length === 0 || hasUnavailablePlayers || Boolean(invalidConfiguration || ruleIssue || execution.issue);
+  view.start.hidden = element('execution').hidden = Boolean(matchId);
+  view.start.textContent = execution.autoPlay ? '开始比赛' : '开始编程';
+  const ready = matchStatus === COMPETITION_STATUS.ready && !progress?.running && !simulating;
+  execution.waiting(ready ? { id: matchId, playback: settings?.playback, rematch: Boolean(simulation) } : null, launchOfficial);
   view.newMatch.hidden = !matchId || active || launching;
   view.newMatch.disabled = simulating;
   view.rematch.hidden = !matchId || !roster.length || active || launching;
@@ -367,14 +374,16 @@ function renderControls() {
   for (const button of view.history.querySelectorAll('button')) button.disabled = launching || simulating;
   view.cancellation.textContent = cancellation ? `${cancellation.player} · ${cancellation.message}` : '';
   if (launching) view.status.textContent = '正在创建比赛…';
-  else if (simulating) view.status.textContent = '正在模拟比赛…';
+  else if (simulating) view.status.textContent = '正在开赛…';
+  else if (progress?.error) view.status.textContent = progress.error;
+  else if (progress?.running && !active) view.status.textContent = progress.playback === 'live' ? '正式赛进行中，可随时重新观战。' : '正在模拟比赛…';
   else if (!matchId) view.status.textContent = hasUnavailablePlayers ? '选手或账户已不可用，请在参赛选手选择中重新配置。'
     : invalidConfiguration ? '历史规则配置已不可用，请选择一项当前规则。'
     : ruleIssue?.message ?? (roster.length ? '选手已就绪，可以开始比赛。' : '请先选择参赛选手。');
   else if (matchStatus === COMPETITION_STATUS.cancelled) view.status.textContent = active ? '比赛已取消，正在结束其他选手的任务。' : '比赛已取消。';
   else if (active) view.status.textContent = `已提交 ${completed} / ${roster.length}，Agent 正在编写 Bot。`;
   else if (!roster.length) view.status.textContent = '正在读取比赛记录…';
-  else if (completed === roster.length) view.status.textContent = '所有选手均已提交，可以模拟比赛。';
+  else if (completed === roster.length) view.status.textContent = simulation ? '比赛已结束，可回放或使用同一批 Bot 重赛。' : '选手已交卷，等待确认开赛。';
   else view.status.textContent = `已提交 ${completed} / ${roster.length}。请在选手页签查看未提交原因。`;
 }
 
@@ -527,6 +536,9 @@ async function refreshMatch() {
     customRules = false;
     roster = data.players;
     matchStatus = data.status;
+    settings = data.execution;
+    progress = data.progress;
+    viewer.update(progress?.running && progress.playback === 'live' ? path + '/view' : null);
     cancellation = data.cancellation;
     const historyEntry = historyEntries.find((entry) => entry.id === id);
     if (historyEntry && historyEntry.status !== data.status) {
@@ -555,7 +567,7 @@ async function refreshMatch() {
     log.cursor = events.nextAfter;
     log.notes.textContent = roster.find((player) => player.runId === runId)?.error || (log.entries.childElementCount ? '' : '暂无操作记录。');
     if (runId !== activeTab || events.hasMore) schedulePoll(0);
-    else if (roster.some(isActive)) schedulePoll(POLL_MS);
+    else if (roster.some(isActive) || progress?.running) schedulePoll(POLL_MS);
     reconnectDelay = POLL_MS;
     if (view.error.dataset.pollError) {
       delete view.error.dataset.pollError;
@@ -591,6 +603,8 @@ function setMatchId(id) {
 
 /** 释放上一场比赛的显示状态，保留当前的规则草稿。 */
 function resetMatchView() {
+  viewer.update();
+  progress = undefined;
   clearTimeout(polling);
   reconnectDelay = POLL_MS;
   logs.clear();
@@ -623,6 +637,7 @@ async function openMatch(id) {
 
 /** 生成新的可编辑报名草稿，或复制所查看比赛的规则和名单。 */
 function prepareNewMatch(fromHistory) {
+  execution.reset(fromHistory ? settings : undefined);
   baseMatchId = fromHistory ? matchId : undefined;
   roster = fromHistory ? roster.map(({ id, name, avatarPath, runtime }) => ({ id, name, avatarPath, runtime })) : [];
   if (!fromHistory) selectRuleConfiguration(ruleConfigurations.values().next().value);
@@ -725,7 +740,7 @@ view.start.addEventListener('click', async () => {
   renderControls();
   try {
     const { id } = await (await request(MATCH_API, {
-      configId: selectedConfiguration?.id, rules: customRules ? rules : undefined,
+      ...execution.settings(), configId: selectedConfiguration?.id, rules: customRules ? rules : undefined,
       seats: roster.map(({ id, runtime }) => ({ aiUserId: id, runtime })), baseMatchId,
     })).json();
     await openMatch(id);
@@ -736,17 +751,18 @@ view.start.addEventListener('click', async () => {
     void loadHistory(true);
   }
 });
-view.simulate.addEventListener('click', async () => {
+async function launchOfficial(playback) {
+  if (simulating || progress?.running) return;
+  const id = matchId;
   simulating = true;
   view.error.textContent = '';
   renderControls();
   try {
-    simulation = await (await request(`${MATCH_API}/${matchId}/${AGENT_LAB_API.replays}`, {})).json();
-    renderSimulation();
-    await playSimulation();
+    await request(MATCH_API + '/' + id + '/' + AGENT_LAB_API.replays, { playback });
+    if (matchId === id) await refreshMatch();
   } catch (error) { view.error.textContent = error.message; }
   finally { simulating = false; renderControls(); }
-});
+}
 view.play.addEventListener('click', playSimulation);
 view.newMatch.addEventListener('click', () => prepareNewMatch(false));
 view.rematch.addEventListener('click', () => prepareNewMatch(true));

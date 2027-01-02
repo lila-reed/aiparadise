@@ -55,9 +55,11 @@
           </section>
           <section class="board-panel match-panel" aria-labelledby="match-title">
             <h2 id="match-title">AI 游戏比赛</h2>
+            <div class="execution" id="execution"></div>
+            <div class="start-form" id="start-form" hidden></div>
             <div class="button-row match-actions">
               <button id="start-match" class="button button-primary" type="button" disabled>开始比赛</button>
-              <button id="simulate-match" class="button button-secondary" type="button" disabled>演示模拟比赛</button>
+              <button class="button button-primary" type="button" id="watch-live" hidden>实时观战</button>
               <button id="new-match" class="button button-secondary" type="button" hidden>新建比赛</button>
               <button id="rematch" class="button button-secondary" type="button" hidden>沿用设置再赛</button>
             </div>

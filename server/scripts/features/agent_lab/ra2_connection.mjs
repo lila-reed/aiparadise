@@ -92,7 +92,7 @@ export async function discoverRa2(kit, port) {
 }
 
 /** 联机服务负责解析随机国家和出生位。队号全部为正数，单挑和混战各自为队。 */
-export function ra2Room(map, seats, seed, settings, mods = [], gameMode) {
+export function ra2Room(map, seats, seed, settings, mods = [], gameMode, playback) {
   const selectedMods = [...new Set([...BASE_MODS, ...mods, ...(map.requiredMods ?? [])])];
   const mode = gameMode ?? (ra2AllowsMode(map, 'standard') ? 'standard' : map.modes?.[0]);
   if (!mode || !ra2AllowsMode(map, mode)) throw new Error('地图不支持所选游戏模式');
@@ -102,7 +102,7 @@ export function ra2Room(map, seats, seed, settings, mods = [], gameMode) {
     seed, colors: [], slots: seats.map(s => s.bot ?? 'open'), seat: seats.findIndex(s => !s.bot) + 1,
     settings: { [MECHANICS]: {
       mode, sides: seats.map(s => s.country).join(','), slots: seats.map(s => s.position).join(','),
-      teams: seats.map(s => s.team).join(','), yr: selectedMods.includes('ww:yr') ? '1' : '0', credits: String(settings.credits), initialSpeed: '5',
+      teams: seats.map(s => s.team).join(','), yr: selectedMods.includes('ww:yr') ? '1' : '0', credits: String(settings.credits), initialSpeed: playback === 'live' ? '1' : '5',
       yardStart: '1', fog: '1', short: '1', super: '1',
     } },
   };
@@ -114,7 +114,7 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
   const map = kit.maps.get(mapId);
   if (!map || map.players < seats.length) throw new Error('对局地图不可用或容量不足');
   const enabledMods = resolveRa2Mods(kit, options.mods ?? [], map);
-  const setup = ra2Room(map, seats, seed, settings, enabledMods, options.gameMode);
+  const setup = ra2Room(map, seats, seed, settings, enabledMods, options.gameMode, options.playback);
   const world = kit.content.prepare(setup);
   const { promise, resolve, reject } = Promise.withResolvers();
   const prefix = 'ap_' + randomUUID().slice(0, 18) + '_';
@@ -129,7 +129,7 @@ export async function playRa2(kit, port, options, controllers, signal, onProgres
   const management = await probeRa2(port, signal);
   const identityExtension = management.extensions?.version === 1 && management.extensions?.identities === true;
   const spectatorExtension = identityExtension && management.extensions?.spectator === '/embed/spectator';
-  const origins = options.formal && spectatorExtension ? ra2WebOrigins() : undefined;
+  const origins = options.formal && options.playback !== 'simulate' && spectatorExtension ? ra2WebOrigins() : undefined;
   const invited = Boolean(origins);
   const expectedEntries = [];
   if (identityExtension && identitiesPresent) {

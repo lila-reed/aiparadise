@@ -1,3 +1,4 @@
+import { localExecution } from '../shared/competition_execution.js';
 import { partnerEditor, programEditor } from '../shared/tournament_rules.js';
 import { seriesEditor, roundMaps } from '../shared/tournament_rounds.js';
 import { individualScore, stageRoundLimit, rankingGames } from '../../common/games/shared/tournament_rounds.js';
@@ -261,8 +262,10 @@ function drawStages() {
 }
 
 /** 赛程和服务端使用同一套验算，提前标明调用模型的总席次和最坏对局数。 */
+export const execution = localExecution(estimate);
+
 function estimate() {
-  let error = arenaError(stages, seats.length, capacity, el('scoring').value);
+  let error = execution.issue || arenaError(stages, seats.length, capacity, el('scoring').value);
   const missing = seats.some(s => !options.aiUsers.find(u => u.id === s.aiUserId)?.models[s.runtime]);
   if (missing) error = '有选手的模型已停用，请更换运行时或移除该选手。';
   let players = seats.length, minutes = 0, sessions = 0;
@@ -295,6 +298,7 @@ function defaults() {
 
 export function prepareSetup(data, onStarted, match) {
   options = data;
+  execution.reset(match);
   launched = onStarted;
   el('config').replaceChildren(...data.configurations.map(c => new Option(c.name + ' · ' + c.maxTurns + (tank ? ' 帧' : ' 回合'), c.id)));
   if (match) {
@@ -335,7 +339,7 @@ el('setup').onsubmit = async event => {
   try {
     const { id } = await request('', {
       name: el('name').value.trim(), seed: el('seed').value === '' ? undefined : el('seed').valueAsNumber,
-      configId: el('config').value, scoring: el('scoring').value, stages: stages.map(serialize), seats,
+      ...execution.settings(), configId: el('config').value, scoring: el('scoring').value, stages: stages.map(serialize), seats,
     });
     await launched(id);
   } catch (error) { notice(error.message); }

@@ -12,6 +12,7 @@ import {
 import { ARENA_REPLAY_BYTES, playArena, type ArenaDraw } from './arena_game.js';
 import { arenaBudget, arenaTrainingBudget, ArenaProgram } from './arena_program.js';
 import type { ArenaLive } from './arena_types.js';
+import type { LocalFrame } from './local_live.js';
 
 const MAX_EXHIBITIONS = 128;
 const INDEX = 'index.json';
@@ -48,6 +49,8 @@ export class ArenaMatch {
   private writes = Promise.resolve();
   private readonly programs = new Map<string, ArenaProgram>();
   private active?: ArenaDraw & { live?: ArenaLive };
+  /** 仅保留当前正式局的最新公开帧，永不写入检查点。 */
+  viewFrame?: LocalFrame;
   private indexed = '';
 
   private constructor(readonly record: ArenaRecord, readonly root: AgentWorkspace) {}
@@ -60,6 +63,7 @@ export class ArenaMatch {
       id, game, owner: owner.id, ownerKey: hashSource(owner.username), entrants, name: entry.name, scoring: entry.scoring,
       stages: entry.stages, stage: 0, configId: config.id, simulation: config.runtime.simulation, maxTurns: config.runtime.maxTurns,
       seed: entry.seed ?? randomInt(MAX_MATCH_SEED + 1), createdAt: new Date().toISOString(),
+      autoPlay: entry.autoPlay, playback: entry.playback, trainingConcurrency: entry.trainingConcurrency,
       status: 'coding', games: [], runs: [], exhibitions: [],
     }, root);
     await match.save();
@@ -143,12 +147,15 @@ export class ArenaMatch {
     const games = r.games.filter(g => g.stageIndex <= end);
     const { tables, totals } = arenaStandings(r.stages, r.entrants.length, r.seed, games, arenaCapacity(r.game), r.scoring, end);
     const current = end === r.stage;
-    const status = !current ? 'finished' : live && r.status === 'paused' ? 'resuming' : live || r.status === 'finished' ? r.status : 'paused';
+    const status = !current ? 'finished' : live && (r.status === 'paused' || r.status === 'ready') ? 'resuming'
+      : live || r.status === 'finished' || r.status === 'ready' ? r.status : 'paused';
     return {
       ...this.index(), stage: end, status, error: status === 'paused' ? r.error : undefined,
       resumeIssue: status === 'paused' ? this.resumeIssue() : undefined,
-      game: r.game, scoring: r.scoring, seed: r.seed, maxTurns: r.maxTurns, finishedAt: current ? r.finishedAt : undefined,
+      game: r.game, scoring: r.scoring, seed: r.seed, maxTurns: r.maxTurns, startedAt: r.startedAt,
+      finishedAt: current ? r.finishedAt : undefined,
       configId: r.configId, stages: r.stages, entrants: r.entrants.map(({ name, aiUserId, runtime }) => ({ name, aiUserId, runtime })),
+      autoPlay: r.autoPlay, playback: r.playback, trainingConcurrency: r.trainingConcurrency,
       games, tables, totals, active: current ? this.active : undefined, exhibitions: current ? r.exhibitions : [],
       limit: stagedGameCount(r.stages, r.entrants.length, arenaCapacity(r.game), true),
       runs: r.runs.filter(run => run.stage <= end).map(run => {
@@ -186,6 +193,7 @@ export class ArenaMatch {
   async execute(host: ArenaHost) {
     const r = this.record;
     if (r.status === 'finished') return;
+    const startingReady = r.status === 'ready';
     try {
       const blocked = this.resumeIssue();
       if (blocked) throw new Error(blocked);
@@ -229,6 +237,12 @@ export class ArenaMatch {
           if (failure) throw failure.reason;
         }
         host.signal.throwIfAborted();
+        // 首轮交卷后释放任务。恢复时保留已封存的稿件，并继续正常检查后续改稿窗口。
+        if (r.autoPlay === false && !r.startedAt && !r.games.length && !startingReady) {
+          r.status = 'ready';
+          return;
+        }
+        r.startedAt ??= new Date().toISOString();
         r.status = 'playing';
         await this.save();
         // 只连续执行同一轮，下一轮须重新检查中场改稿条件。
@@ -236,9 +250,12 @@ export class ArenaMatch {
         while (draw && draw.stageIndex === r.stage && draw.round === scheduledRound) {
           const fixture = draw;
           this.active = { ...fixture };
+          this.viewFrame = undefined;
           const choices = fixture.players.map(player => this.currentVersion(player, fixture.stageIndex, fixture.index));
           const { result, replay } = await host.withRoom(() => playArena(r, this.root, fixture, choices, host.signal,
-            live => { if (this.active) this.active.live = live; }));
+            live => { if (this.active?.index === fixture.index) this.active.live = live; },
+            frame => { if (this.active?.index === fixture.index) this.viewFrame = { ...frame, index: fixture.index }; }));
+          this.viewFrame = undefined;
           await this.root.writeReplay(result.replayId, replay);
           r.games.push(result);
           this.active = undefined;
@@ -253,6 +270,7 @@ export class ArenaMatch {
       r.error = host.signal.aborted ? '比赛已暂停，已保存进度' : (error as Error).message;
     } finally {
       this.active = undefined;
+      this.viewFrame = undefined;
       await this.save();
     }
   }

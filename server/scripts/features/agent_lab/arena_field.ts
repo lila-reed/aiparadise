@@ -8,6 +8,7 @@ import { TANK_ARENAS, TANK_GAME, TANK_MAX_SEATS } from '../../../resources/scrip
 import { findSnakeRuleError, SNAKE_RULE_FIELDS, type SnakeRules } from '../../../resources/scripts/common/games/snake01/snake_rules.js';
 import type { AgentWorkspace } from './agent_workspace.js';
 import type { ArenaFixture, ArenaResult } from './arena_types.js';
+import { EXECUTION_FIELDS } from './competition_execution.js';
 
 export const ARENA_GAME = z.enum([SNAKE01_MATCH.gameId, TANK_GAME] as const);
 export type ArenaGame = 'snake01' | 'tank';
@@ -33,6 +34,7 @@ const STAGE = CODING.extend({
   placementPoints: z.array(z.int()).max(MAX_REPLAY_PLAYERS).optional(),
 });
 export const ARENA_ENTRY = z.strictObject({
+  ...EXECUTION_FIELDS,
   name: z.string().trim().min(1).max(60), scoring: z.enum(['last', 'sum']),
   seats: z.array(SEAT).min(2).max(MAX_REPLAY_PLAYERS),
   // 所有新报名都启用轮次与抽签规则。读取老档直接使用已保存的阶段，不走报名协议。
@@ -152,6 +154,7 @@ export interface ArenaRecord {
   owner: number;
   ownerKey: string;
   createdAt: string;
+  startedAt?: string;
   finishedAt?: string;
   name: string;
   game: ArenaGame;
@@ -163,7 +166,10 @@ export interface ArenaRecord {
   stages: ArenaStage[];
   entrants: ArenaEntrant[];
   stage: number;
-  status: 'coding' | 'playing' | 'paused' | 'finished';
+  autoPlay?: boolean;
+  playback?: 'simulate' | 'live';
+  trainingConcurrency?: number;
+  status: 'ready' | 'coding' | 'playing' | 'paused' | 'finished';
   error?: string;
   games: ArenaGameResult[];
   runs: ArenaRun[];

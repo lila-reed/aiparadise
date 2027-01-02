@@ -14,6 +14,7 @@ import { LLMConfig } from '../../lilanode/server/scripts/llm_apis/config.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
+import { trainingService } from '../features/agent_lab/ra2_training.js';
 import { ra2RulesFor } from '../features/agent_lab/ra2_configuration.js';
 import { AgentWorkspace, hashSource } from '../features/agent_lab/agent_workspace.js';
 import { MatchArchive, type MatchRecord } from '../features/agent_lab/match_archive.js';
@@ -86,6 +87,37 @@ function localService(pauseFirst?: Promise<void>) {
   };
   return { service, state };
 }
+
+test('训练队列以局计数，等待中取消不占房间，失败释放名额且不打乱顺序', async () => {
+  const { service } = localService();
+  const play = service.play;
+  const started: number[] = [];
+  const gate = Promise.withResolvers<void>();
+  service.play = async (...args) => {
+    const seed = args[3];
+    started.push(seed);
+    if (seed <= 2) await gate.promise;
+    if (seed === 1) throw new Error('模拟断开');
+    return play(...args);
+  };
+  const limited = trainingService(service, 2);
+  const run = (seed: number, signal = new AbortController().signal) => limited.play(configuration.simulation, [
+    { source: 'class EditedBot {}', team: 1, position: 0, country: 'americans' },
+    { bot: 'adaptive', team: 2, position: 1, country: 'russians' },
+  ], RULES.maps[0], seed, 900, signal);
+  const cancel = new AbortController();
+  const first = assert.rejects(run(1), /模拟断开/);
+  const second = run(2);
+  const third = assert.rejects(run(3, cancel.signal), /取消/);
+  const more = [run(4), run(5)];
+  cancel.abort(new Error('取消'));
+  await third;
+  assert.deepEqual(started, [1, 2]);
+  gate.resolve();
+  await Promise.all([first, second, ...more]);
+  assert.deepEqual(started, [1, 2, 4, 5]);
+  assert.equal((await run(6)).summary.seed, 6);
+});
 
 test('录像拒单按席位、帧和序号关联，仅汇总可辨认单位，不暴露原始指令参数', async () => {
   const { service } = localService();
@@ -546,6 +578,10 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.equal((await api(ROOT + '/history')).matches.length, 0);
   state.online = true;
   await api(ROOT, { ...payload, port: 5000 }, 400);
+  for (const trainingConcurrency of [0, 1.5, 13]) {
+    await api(ROOT, { ...payload, rules: { ...RULES, trainingConcurrency } }, 400);
+  }
+  await api(ROOT, { ...payload, rules: { ...RULES, playback: 'live' } }, 503);
   await api(ROOT, { ...payload, rules: { ...RULES, maps: ['missing'] } }, 400);
   // 多阶段的正文可以超过通用任务的 4 KiB，仍须逐阶段校验地图。
   const largePool = Array.from({ length: 256 }, (_, i) => 'map-not-installed-' + i);
@@ -703,9 +739,9 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.equal(review.recording, undefined);
   await api(singleReview, undefined, 404, outsider);
 
-  // 同一份交卷的重赛不改稿，初次自动赛程在每个实际对局间隔计次。
+  // 同一份交卷的重赛不改稿，手动开赛仍保留改稿窗口。
   const opening = { minutes: 1, training: 1, matchesPerTest: 1, knowledge: 2, reviews: 4 };
-  const custom = { ...payload, rules: { ...RULES, opening, intermission: { every: 1, ...opening } } };
+  const custom = { ...payload, autoPlay: false, rules: { ...RULES, trainingConcurrency: 1, opening, intermission: { every: 1, ...opening } } };
   const runId2 = (await api(ROOT, custom, 202)).id;
   const revised = ROOT + '/' + runId2;
   const waitEnd = async () => {
@@ -717,7 +753,17 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
     assert.equal(view.progress?.error, undefined, view.progress?.error);
     return view;
   };
+  const ready = await waitEnd();
+  assert.equal(ready.simulation, null);
+  assert.equal(ready.rules.trainingConcurrency, 1);
+  const kickoff = { start: true, playback: 'simulate' };
+  await api(revised + '/replays', kickoff, 404, outsider);
+  await api(revised + '/replays', { ...kickoff, rules: RULES }, 400);
+  await api(revised + '/replays', { start: true, playback: 'live' }, 503);
+  await api(revised + '/replays', kickoff, 202);
   const edited = await waitEnd();
+  await api(revised + '/replays', kickoff, 409);
+  assert.equal(edited.simulation.summary.rules.playback, 'simulate');
   assert.deepEqual(edited.simulation.summary.games.map((g: { versions: string[] }) => g.versions), [
     ['P1-G0', 'P2-G0'], ['P2-G1', 'P1-G1'],
   ]);

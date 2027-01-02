@@ -3,7 +3,9 @@ import { getQuickJS } from 'quickjs-emscripten';
 import { openBotSandbox } from './bot_sandbox.mjs';
 import TankBot from '../../../resources/scripts/common/games/tank/tank_bot.js';
 import { TankMatch, tankCommand } from '../../../resources/scripts/common/games/tank/tank_match.js';
-import { tankBattleHighlights, TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
+import { tankBattleHighlights, tankView, TANK_RULES } from '../../../resources/scripts/common/games/tank/tank_engine.js';
+
+const workerStartedAt = performance.now();
 
 /** 限时范围包括构造、属性读取与序列化。只有这四个标量能通过沙箱边界。 */
 const HARNESS = `
@@ -61,16 +63,38 @@ function startController(quickJS, data) {
 }
 
 /** 可信引擎收集同帧操作，执行所有碰撞和胜负判定。源码仅进入 QuickJS。 */
-async function simulate({ seats, options, settings, operation }) {
+async function simulate({ seats, options, settings, operation, live, liveIndex = 0 }) {
   const quickJS = await getQuickJS();
   const controllers = seats.map(({ source }, id) => createController(quickJS, source, settings, (options.seed + id) >>> 0));
   try {
     const match = new TankMatch(options, seats, controllers);
     const { state } = match;
     const deathTicks = state.tanks.map(() => 0);
+    const started = performance.now();
+    let waited = 0;
+    const send = () => {
+      const { self: _self, ...view } = tankView(state, 0);
+      parentPort.postMessage({ live: { tick: state.tick, index: liveIndex, state: {
+        ...view, seed: state.seed, nextBulletId: state.nextBulletId,
+        tanks: view.tanks.map(tank => ({ ...tank, nickname: seats[tank.id].nickname })),
+      } } });
+    };
+    if (live) send();
     while (!state.result) {
+      if (live) {
+        const delay = started + (state.tick + 1) * 1000 / TANK_RULES.tickRate - performance.now();
+        if (delay > 0) {
+          const before = performance.now();
+          await new Promise(resolve => setTimeout(resolve, Math.ceil(delay)));
+          waited += performance.now() - before;
+        }
+        if (performance.now() - waited - workerStartedAt >= settings.workerTimeoutMs) {
+          throw new Error('对局超过执行时限，未将截断录像计为赛果');
+        }
+      }
       const alive = state.tanks.map(tank => tank.alive);
       match.step();
+      if (live) send();
       for (const tank of state.tanks) if (alive[tank.id] && !tank.alive) deathTicks[tank.id] = state.tick;
       if (operation === 'arena' && (state.tick === 1 || state.tick % (TANK_RULES.tickRate * 3) === 0)) {
         parentPort.postMessage({ stats: { tick: state.tick, stats: state.tanks.map(tank => ({

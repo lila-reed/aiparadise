@@ -10,7 +10,7 @@ import { ra2RulesFor } from './ra2_configuration.js';
 import { cupSource, versionId } from './ra2_cup_field.js';
 import type { Ra2CupMatch } from './ra2_cup_match.js';
 import { ra2PackageRoot, type Ra2Service } from './ra2_simulation.js';
-import { ra2WebOrigins } from './ra2_admin.mjs';
+import { canSpectate } from './ra2_admin.mjs';
 
 const PACKAGE = '@ra2remake/aiparadise-connector';
 const OWNER = 'ap:connector';
@@ -63,7 +63,7 @@ export async function ra2ServiceStatus(service: Ra2Service, signal: AbortSignal)
   const identities = Boolean(extensions?.identities && process.env.RA2_ADMIN_KEY?.trim());
   return {
     ...status, identities,
-    spectator: Boolean(identities && extensions?.spectator === '/embed/spectator' && ra2WebOrigins()),
+    spectator: canSpectate(extensions),
     connector: {
       available: Boolean(connector.catalog),
       online: Boolean(connector.catalog && extensions?.provider === OWNER),

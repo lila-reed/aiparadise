@@ -168,10 +168,26 @@ export async function showSource(request, path, name) {
   } catch (error) { body.textContent = error.message; }
 }
 
+/**
+ * 每个房间只自动进入一次。关闭、断线或观看旧录像都不改变服务端赛程。
+ * 翻到下一个房间时释放旧 iframe；当前局可随时用观战按钮重新领票。
+ */
+export function liveFollower(request) {
+  let lastGame;
+  return (id, broadcast, names) => {
+    if (opened?.spectator && opened.spectator !== broadcast?.gameId) closeGame();
+    if (!broadcast || lastGame === broadcast.gameId || opened || document.querySelector('dialog[open]')) return;
+    lastGame = broadcast.gameId;
+    watchGame(request, id, broadcast, names);
+  };
+}
+
 /** 只向独立的游戏源发送一次性观战票。房间与视野由 AP 验证当前登录用户后授权。 */
 export function watchGame(request, id, broadcast, names) {
   const { webOrigin: origin, parentOrigin, gameId } = broadcast;
-  const { dialog, controls, signal } = panel('live-game', '实时观战');
+  const handle = panel('live-game', '实时观战');
+  handle.spectator = gameId;
+  const { dialog, controls, signal } = handle;
   const status = node('span', 'live-state', '正在连接游戏…');
   status.setAttribute('role', 'status');
   const focus = node('select');
@@ -253,6 +269,7 @@ export function watchGame(request, id, broadcast, names) {
       Object.hasOwn(PHASE, m.phase)) {
       live = m.phase === 'live';
       if (live || m.phase === 'ended') clearTimeout(timeout);
+      if (live) attempts = 0;
       if (m.phase === 'ended') return stop(PHASE.ended);
       status.textContent = PHASE[m.phase] + ' · ' + m.tick + ' 帧';
       if (m.grant?.readOnly && choices.includes(m.grant.focus) && !cooldown) focus.value = String(m.grant.focus);

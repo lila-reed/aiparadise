@@ -1,10 +1,12 @@
 import { initializeUserBar } from '../../auth/user-bar.js';
+import { localExecution } from '../../shared/competition_execution.js';
+import { localSpectator } from '../../arena/spectator.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { AGENT_LAB_API as API, COMPETITION_STATUS } from '../../../common/agent_lab_protocol.js';
 import { TANK_ARENAS } from '../../../common/games/tank/tank_protocol.js';
 import { TANK_FORMATS, tankFixtures } from '../../../common/games/tank/tank_tournament.js';
 import { element, icon, node, selectChoice, setupTankPage, TEAMS } from './tank_ui.js';
-import { clearResult, inspectPlayer, renderResult, request } from './tank_match_results.js';
+import { MATCH_ROOT, clearResult, inspectPlayer, renderResult, request } from './tank_match_results.js';
 
 const POLL_MS = 1500;
 const STATUS = { running: '编程中', queued: '排队中', completed: '已交卷', interrupted: '已中断', failed: '未交卷' };
@@ -16,6 +18,8 @@ const arena = element('arena');
 const rounds = element('rounds');
 const eligible = element('eligible');
 const launch = element('launch');
+const execution = localExecution(update);
+const viewer = localSpectator(true);
 const recent = element('history');
 let defaults = { format: 'duel', arena: 'depot', rounds: 2 };
 let format = defaults.format;
@@ -115,11 +119,12 @@ function seatRow(player, index) {
 function update() {
   const { minPlayers, maxPlayers } = TANK_FORMATS[format];
   const count = roster.length;
-  const running = match?.status === COMPETITION_STATUS.running;
+  const playing = match?.status === COMPETITION_STATUS.ready && match.progress?.running;
+  const running = match?.status === COMPETITION_STATUS.running || playing;
   const cancelled = match?.status === COMPETITION_STATUS.cancelled;
   const valid = count >= minPlayers && count <= maxPlayers;
   const plan = valid ? tankFixtures(format, count, 0, Number(rounds.value)) : [];
-  element('settings-title').replaceChildren(icon('trophy'), !match ? '创建比赛' : running ? '选手编程中' : cancelled ? '比赛中止' : '参赛程序已就绪');
+  element('settings-title').replaceChildren(icon('trophy'), !match ? '创建比赛' : playing ? '正式赛进行中' : running ? '选手编程中' : cancelled ? '比赛中止' : '参赛程序已就绪');
   element('new').hidden = !match;
   element('new').disabled = busy;
   element('repeat-row').hidden = !currentSeries;
@@ -147,17 +152,21 @@ function update() {
   element('fill').hidden = !fillers;
   if (fillers) element('fill').textContent = '本场 ' + plan[0].players.length / 2 + ' 人一队，由 ' + fillers + ' 辆系统 Bot 补位。';
   element('cost').textContent = match ? cancelled ? '本场未完成，可新建比赛再试。'
-    : running ? '全部选手交卷后即可开赛。' : '可更换赛制和地图，沿用已交程序，不再调用模型。'
+    : playing ? '正式比赛由服务器推进，可随时离开。' : running ? '全部选手交卷后即可开赛。' : '可更换赛制和地图，沿用已交程序，不再调用模型。'
     : '显示首选连接，失败时按角色配置切换。编程会产生 API 费用或消耗订阅额度。';
-  launch.disabled = busy || running || cancelled || !valid;
-  launch.textContent = busy ? match ? '比赛计算中…' : '正在创建…' : running ? '等待交卷' : cancelled ? '已中止'
-    : !match ? '开始编程赛' : match.simulation ? '重新比赛' : '运行比赛';
-  element('status').textContent = match?.cancellation ? match.cancellation.player + ' 未能交卷，' + match.cancellation.message : '';
+  element('execution').hidden = launch.hidden = Boolean(match);
+  launch.disabled = busy || !valid || Boolean(execution.issue);
+  launch.textContent = busy ? '正在创建…' : execution.autoPlay ? '开始编程赛' : '开始编程';
+  const ready = match?.status === COMPETITION_STATUS.ready && !playing && !busy && valid;
+  execution.waiting(ready ? { id: match.id, playback: match.execution?.playback, rematch: Boolean(match.simulation) } : null, launchMatch);
+  element('status').textContent = match?.cancellation ? match.cancellation.player + ' 未能交卷，' + match.cancellation.message
+    : match?.progress?.error || (playing ? match.progress.playback === 'live' ? '可随时重新观战。' : '正在模拟比赛…' : '');
   selectChoice(recent, match?.id ?? '');
 }
 
 /** 切换比赛时使旧轮询失效。地址栏只记录比赛 ID，鉴权仍由服务端执行。 */
 function changeView(id) {
+  viewer.update();
   viewRevision++;
   clearTimeout(timer);
   clearResult();
@@ -206,6 +215,7 @@ async function earlierSeries() {
 }
 
 function newMatch() {
+  execution.reset();
   changeView();
   match = null;
   roster = [];
@@ -215,7 +225,7 @@ function newMatch() {
 }
 
 /** 创建任务才启动模型。已有阵容直接交给沙箱，重复点击不重复启动任务。 */
-async function launchMatch() {
+async function launchMatch(playback) {
   if (busy) return;
   const revision = viewRevision;
   busy = true;
@@ -224,19 +234,15 @@ async function launchMatch() {
   try {
     if (!match) {
       const seats = roster.map(player => ({ aiUserId: player.id, runtime: player.runtime }));
-      const { id } = await request('', { seats, rules: rules() });
+      const { id } = await request('', { ...execution.settings(), seats, rules: rules() });
       if (revision !== viewRevision) return;
       void loadHistory();
-      await openMatch(id, true);
+      await openMatch(id);
     } else {
       const seed = element('repeat-seed').checked ? currentSeries?.seed : undefined;
-      const simulation = await request('/' + match.id + '/' + API.replays, { rules: rules(), seed });
-      if (revision !== viewRevision) return;
-      match.simulation = simulation;
-      laterSeries.length = 0;
-      showSeries(simulation);
-      element('result').scrollIntoView({ block: 'nearest' });
-      void loadHistory();
+      const id = match.id;
+      await request('/' + id + '/' + API.replays, { rules: rules(), seed, playback });
+      if (revision === viewRevision) await openMatch(id);
     }
   } catch (error) {
     if (revision === viewRevision) notify(error.message);
@@ -249,7 +255,7 @@ async function launchMatch() {
 }
 
 /** 刷新页面或回到历史记录不重新请求模型。网络暂时失败时只重试只读查询。 */
-async function openMatch(id, autoPlay = false) {
+async function openMatch(id) {
   const revision = changeView(id);
   match = null;
   roster = [];
@@ -264,22 +270,22 @@ async function openMatch(id, autoPlay = false) {
       busy = false;
       update();
       notify(error.message);
-      if (match?.id === id && match.status === COMPETITION_STATUS.running) timer = setTimeout(poll, POLL_MS * 3);
+      if (match?.id === id && (match.status === COMPETITION_STATUS.running || match.progress?.running)) timer = setTimeout(poll, POLL_MS * 3);
       return;
     }
     if (revision !== viewRevision) return;
     notify();
     busy = false;
     match = data;
+    viewer.update(data.progress?.running && data.progress.playback === 'live' ? MATCH_ROOT + path + '/view' : null);
     roster = data.players;
     setRules(data.simulation?.summary.rules ?? data.rules);
     update();
-    if (data.status === COMPETITION_STATUS.running) {
+    if (data.status === COMPETITION_STATUS.running || data.progress?.running) {
       timer = setTimeout(poll, POLL_MS);
       return;
     }
     if (data.simulation) showSeries(data.simulation);
-    else if (autoPlay && data.status === COMPETITION_STATUS.ready) await launchMatch();
     void loadHistory();
   }
   await poll();
@@ -331,7 +337,7 @@ async function enterLobby(user) {
     defaults = options.defaults;
     setRules(defaults);
     void loadHistory();
-    if (id) await openMatch(id, true);
+    if (id) await openMatch(id);
     else newMatch();
   } catch (error) { notify(error.message); }
 }
@@ -359,7 +365,7 @@ element('older').onclick = earlierSeries;
 element('newer').onclick = () => { if (laterSeries.length) showSeries(laterSeries.pop()); };
 element('refresh').onclick = () => loadHistory();
 element('more').onclick = () => loadHistory(true);
-launch.onclick = launchMatch;
+launch.onclick = () => launchMatch();
 setRules(defaults);
 void initializeUserBar(enterLobby);
 const sample = element('api-sample');

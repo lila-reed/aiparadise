@@ -81,6 +81,11 @@ export function ra2WebOrigins() {
   return { webOrigin, parentOrigin };
 }
 
+export function canSpectate(extensions) {
+  return Boolean(extensions?.version === 1 && extensions.identities && extensions.spectator === '/embed/spectator'
+    && process.env.RA2_ADMIN_KEY?.trim() && ra2WebOrigins());
+}
+
 function trustedLive(live) {
   if (!live || typeof live !== 'object' || typeof live.gameId !== 'string' || !live.gameId
     || typeof live.roomId !== 'string' || !live.roomId || !Array.isArray(live.players)

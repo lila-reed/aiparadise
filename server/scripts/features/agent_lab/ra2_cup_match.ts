@@ -7,6 +7,7 @@ import { cupLeague, cupPair, cupPodium, cupScore, cupStandings } from '../../../
 import { AgentWorkspace, hashSource } from './agent_workspace.js';
 import type { Ra2Simulation } from './ra2_configuration.js';
 import { publicBroadcast, readRa2Recording, type Ra2LiveRoom, type Ra2LiveStats, type Ra2Service } from './ra2_simulation.js';
+import { trainingService } from './ra2_training.js';
 import { Ra2CupProgram } from './ra2_cup_program.js';
 import {
   ADAPTIVE_TEAM, CUP_STAGES, choosesTop, cupNames, cupSeats, cupSource, defaultPlan, versionId,
@@ -47,14 +48,14 @@ export class Ra2CupMatch {
   private constructor(readonly record: CupRecord, readonly root: AgentWorkspace) {}
 
   static async create(owner: number, entrants: CupEntrant[], simulation: Ra2Simulation, maxSourceBytes: number, mods?: string[],
-    timeoutRule?: CupRecord['timeoutRule']) {
+    timeoutRule?: CupRecord['timeoutRule'], execution: Pick<CupRecord, 'trainingConcurrency' | 'playback' | 'autoPlay'> = {}) {
     if (entrants.length !== ADAPTIVE_TEAM || new Set(entrants.map(e => e.aiUserId)).size !== ADAPTIVE_TEAM) {
       throw new Error('组队杯赛需要三位不同的 AI');
     }
     const id = randomUUID();
     const root = await AgentWorkspace.open(DIRECTORY, id, maxSourceBytes, true);
     const cup = new Ra2CupMatch({
-      id, owner, entrants, simulation, mods, timeoutRule, seed: randomInt(MAX_MATCH_SEED + 1), createdAt: new Date().toISOString(),
+      id, owner, entrants, simulation, mods, timeoutRule, ...execution, seed: randomInt(MAX_MATCH_SEED + 1), createdAt: new Date().toISOString(),
       stage: 'L1', status: 'coding', games: [], runs: [],
     }, root);
     await cup.save();
@@ -80,11 +81,12 @@ export class Ra2CupMatch {
     const cup = this.record;
     const { id, stage, games, seed, createdAt, finishedAt, error } = cup;
     const status = live && cup.status === 'paused' ? 'resuming'
-      : live || cup.status === 'finished' ? cup.status : 'paused';
+      : live || cup.status === 'finished' || cup.status === 'ready' ? cup.status : 'paused';
     const series = CUP_STAGES.slice(2, CUP_STAGES.indexOf(stage) + 1).map(round =>
       ({ stage: round, ...cupScore(round, games, seed) }));
     return {
       id, stage, status, createdAt, finishedAt, mods: cup.mods, error: status === 'paused' ? error : undefined, seed, names: cupNames(cup), games, series,
+      trainingConcurrency: cup.trainingConcurrency, playback: cup.playback,
       maxTicks: cup.simulation.maxTicks, timeoutRule: cup.timeoutRule, standings: cupStandings(games, seed),
       active: [...this.active.values()].map(game => ({ ...game, broadcast: publicBroadcast(this.broadcasts.get(game.index)) })),
       podium: status === 'finished' ? cupPodium(games, seed) : undefined,
@@ -159,25 +161,37 @@ export class Ra2CupMatch {
     try {
       await this.verify(host.signal);
       delete cup.error;
+      const training = { ...host, service: trainingService(host.service, cup.trainingConcurrency) };
       for (const stage of CUP_STAGES.slice(CUP_STAGES.indexOf(cup.stage))) {
         host.signal.throwIfAborted();
         cup.stage = stage;
         const league = stage === 'L1' || stage === 'L2';
         const pair: number[] | undefined = league ? undefined : cupPair(stage, cup.games, cup.seed);
         const entrants = pair ?? cup.entrants.map((_, team) => team);
-        cup.status = 'coding';
-        await this.save();
-        await settle(entrants.filter(t => t !== ADAPTIVE_TEAM).map(t => this.code(host, t, pair)));
-        host.signal.throwIfAborted();
+        if (cup.status !== 'ready') {
+          cup.status = 'coding';
+          await this.save();
+          await settle(entrants.filter(t => t !== ADAPTIVE_TEAM).map(t => this.code(training, t, pair)));
+          host.signal.throwIfAborted();
+          if (stage === 'L1' && cup.autoPlay === false && !cup.games.length) {
+            cup.status = 'ready';
+            return;
+          }
+        }
+        cup.autoPlay = true;
         cup.status = 'playing';
         await this.save();
         if (league) {
           const fixtures = cupLeague(stage === 'L1' ? 1 : 2);
-          await settle(fixtures.map(async (teams, i) => {
+          const play = async (teams: number[], i: number) => {
             if (!cup.games.some(g => g.stage === stage && g.index === i + 1)) {
               await this.play(host, teams, i + 1, teams[0], null);
             }
-          }));
+          };
+          // 实时观战依次播放，避免多个房间同时开赛而错过对局。
+          if (cup.playback === 'live') {
+            for (const [i, teams] of fixtures.entries()) await play(teams, i);
+          } else await settle(fixtures.map(play));
         } else await this.knockout(host, stage);
       }
       cupPodium(cup.games, cup.seed);
@@ -301,7 +315,7 @@ export class Ra2CupMatch {
           host.signal, tick => { progress.tick = tick; }, room => {
             if (room) this.broadcasts.set(index, room);
             else this.broadcasts.delete(index);
-          }, cup.mods, row => { progress.stats[row.player] = row; }, { timeoutRule: cup.timeoutRule });
+          }, cup.mods, row => { progress.stats[row.player] = row; }, { timeoutRule: cup.timeoutRule, playback: cup.playback });
         const replayId = randomUUID();
         await this.root.writeReplay(replayId, replay);
         const winner = summary.winnerTeam === null ? null : teams[summary.winnerTeam - 1];

@@ -45,7 +45,8 @@
             <ol id="entrants"></ol>
             <div id="mods"></div>
             <div id="cup-limits"></div>
-            <p class="hint">每个编程阶段均会调用相应的模型，产生用量。全部选手交卷后自动开赛，关闭本页不会中止杯赛。</p>
+            <div class="execution" id="execution"></div>
+            <p class="hint">每个编程阶段均会调用相应的模型，产生用量。首轮交卷后可手动开赛或自动开赛。正式对局由服务器推进，关闭观战不影响比赛。</p>
           </div>
           <div class="action-bar">
             <div><strong>12 局循环赛 · 4 场淘汰赛</strong><p class="hint" id="issue" role="status"></p></div>
@@ -69,6 +70,7 @@
               </div>
             </div>
             <p id="status-detail" class="hint"></p>
+            <div class="start-form" id="start-form" hidden></div>
             <ol id="podium" aria-label="最终排名" hidden></ol>
             <div id="active"></div>
             <div id="cup-totals"></div>
