@@ -1,4 +1,4 @@
-import { recording } from './game_recording.js';
+import { recording } from './fixtures/game_recording.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';

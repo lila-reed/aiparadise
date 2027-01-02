@@ -4,8 +4,8 @@ const LOGIN_ENDPOINT = '/api/login';
 const REGISTER_ENDPOINT = '/api/register';
 const MANAGER_LOGIN_ENDPOINT = '/api/manager/login';
 const REPLAY_NICKNAMES_ENDPOINT = '/api/profile/replay-nicknames';
-const LOGIN_PAGE_PATH = '/html/login.html';
 const HOME_PAGE_PATH = '/index.html';
+const LOGIN_PAGE_PATH = HOME_PAGE_PATH + '?auth=login';
 const POST_METHOD = 'POST';
 const JSON_CONTENT_TYPE = 'application/json';
 const TOKEN_EXPIRED_STATUS_CODE = 401;
@@ -65,7 +65,7 @@ async function login(username, password) {
   return submitCredentials(LOGIN_ENDPOINT, { username, password }, '登录失败，请稍后重试。');
 }
 
-/** 创建普通账户，随后可以在登录页登录。 */
+/** 创建普通账户，随后可在弹窗中登录。 */
 async function register(username, password, confirmPassword) {
   return submitCredentials(REGISTER_ENDPOINT, { username, password, confirmPassword }, '注册失败，请稍后重试。');
 }

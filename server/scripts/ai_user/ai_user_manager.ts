@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { normalize } from 'node:path';
 import aiUserConfig from '../../config/ai_user.json';
 import authConfig from '../../config/auth.json';
-import { AIUserBase } from './ai_user.js';
-import type { AIBaseGroup, AIBaseInfo, AIVideo } from './ai_user.config.js';
+import { AIUserBase, type AIBaseGroup, type AIBaseInfo, type AIVideo } from './ai_user.js';
 import { getLoginManager } from '../login/login_manager.js';
-import type { HTTPResponse, LoginManager } from '../login/login_manager.js';
-import { getSqliteManager, type SqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
-import { EUserRole, type UserRow } from '../../lilanode/server/scripts/sqlite/user.data.js';
+import type { HTTPResponse } from '../login/login_manager.js';
+import { getSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
+import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { getLogManager } from '../../lilanode/server/scripts/utility/log_manager.js';
 
 interface AIUserConfiguration {
@@ -47,24 +45,20 @@ interface AIUserListEntry {
 }
 
 const AI_USER_CONFIG: AIUserConfiguration = aiUserConfig;
+const { base_dir: IMAGE_ROOT, icon_images: ICONS } = AI_USER_CONFIG.constants;
 const HTTP_HEADER_CONTENT_TYPE = 'Content-Type';
 const LOG_SOURCE_FILE = 'ai_user_manager.ts';
 const AI_USER_GENDERS = new Map([['female', '女'], ['male', '男'], ['other', '其他']]);
 
 /** 管理 AI 基础资料，并提供公开目录及仅管理员可访问的角色创建接口。 */
-class AIUserManager {
-  private readonly loginManager: LoginManager;
+export class AIUserManager {
+  private readonly loginManager = getLoginManager();
   /** 存储从 AI 基础资料创建的用户角色。 */
-  private readonly sqliteManager: SqliteManager;
+  private readonly sqliteManager = getSqliteManager();
   private readonly aiUsers = new Map<string, AIUserBase>();
 
-  public constructor() {
-    this.loginManager = getLoginManager();
-    this.sqliteManager = getSqliteManager();
-  }
-
   /** 读取 AI 配置并为每条基础资料创建 AIUserBase 实例。 */
-  public initialize(): void {
+  constructor() {
     for (const baseInfo of Object.values(AI_USER_CONFIG.ai_base_infos)) {
       const group = AI_USER_CONFIG.ai_groups[baseInfo.groupId];
       if (group === undefined) {
@@ -75,23 +69,6 @@ class AIUserManager {
     getLogManager().info(LOG_SOURCE_FILE, 'AI 用户资料已加载', {
       groupCount: Object.keys(AI_USER_CONFIG.ai_groups).length, baseCount: this.aiUsers.size,
     });
-  }
-
-  /** 为数据库中的 AI 角色查找基础资料，兼容尚未保存基础资料 ID 的旧角色。 */
-  public getBaseForRole(user: UserRow): AIUserBase | undefined {
-    if (user.role !== EUserRole.AIAgent) return undefined;
-    if (user.ai_base_id) return this.aiUsers.get(user.ai_base_id);
-    const avatarMatches = [...this.aiUsers.values()].filter((item) =>
-      this.getResourceUrl(item, AI_USER_CONFIG.constants.icon_images.headicon) === user.avatar_path);
-    if (avatarMatches.length === 1) return avatarMatches[0];
-    const matched = (avatarMatches.length ? avatarMatches : [...this.aiUsers.values()]).filter((item) =>
-      (item.base.nickname?.trim() || item.base.name) === user.nickname);
-    if (matched.length === 1) return matched[0];
-    // 旧账户可能只记录了整个服务商共用的昵称和头像。
-    const candidates = matched.length ? matched : avatarMatches;
-    const group = candidates[0]?.group.id;
-    if (group && candidates.every((item) => item.group.id === group)) return this.aiUsers.get(group);
-    return undefined;
   }
 
   /** 返回公开 AI 列表、展示资料和图片资源 URL。 */
@@ -116,9 +93,9 @@ class AIUserManager {
             videos: this.resolveVideos(aiUser.base.videos),
           },
         },
-        logoPath: this.getResourceUrl(aiUser, AI_USER_CONFIG.constants.icon_images.logo),
-        portraitPath: this.getResourceUrl(aiUser, AI_USER_CONFIG.constants.icon_images.portrait),
-        chibiWaitingPath: this.getResourceUrl(aiUser, AI_USER_CONFIG.constants.icon_images.chibi_waiting),
+        logoPath: aiUser.resourceUrl(IMAGE_ROOT, ICONS.logo),
+        portraitPath: aiUser.resourceUrl(IMAGE_ROOT, ICONS.portrait),
+        chibiWaitingPath: aiUser.resourceUrl(IMAGE_ROOT, ICONS.chibi_waiting),
       }));
 
     getLogManager().info(LOG_SOURCE_FILE, '已读取 AI 用户目录', { baseCount: aiUsers.length });
@@ -151,7 +128,7 @@ class AIUserManager {
         nickname: aiUser.base.nickname?.trim() || aiUser.base.name,
         gender: aiUser.base.gender === undefined ? undefined : AI_USER_GENDERS.get(aiUser.base.gender),
         aiBaseId: aiUser.base.id,
-        avatarPath: this.getResourceUrl(aiUser, AI_USER_CONFIG.constants.icon_images.headicon),
+        avatarPath: aiUser.resourceUrl(IMAGE_ROOT, ICONS.headicon),
       });
       getLogManager().info(LOG_SOURCE_FILE, 'AI 用户角色已创建', { aiBaseId: aiUserId, userId: user.id });
       return this.loginManager.createAdminOperationResponse({ user });
@@ -177,18 +154,12 @@ class AIUserManager {
       : AI_USER_CONFIG.constants.chibi_animations;
     const resources = Object.entries(resourceMap).map(([key, relativePath]) => ({
       key,
-      path: this.getResourceUrl(aiUser, relativePath),
+      path: aiUser.resourceUrl(IMAGE_ROOT, relativePath),
     }));
     getLogManager().info(LOG_SOURCE_FILE, '已读取 AI 用户资源', {
       aiBaseId: aiUserId, resourceType, resourceCount: resources.length,
     });
     return this.createResponse(authConfig.successStatusCode, { resources });
-  }
-
-  private getResourceUrl(aiUser: AIUserBase, relativePath: string): string {
-    const imagePath = aiUser.getImagePath(AI_USER_CONFIG.constants.base_dir, relativePath);
-    const pathSegments = normalize(imagePath).replaceAll('\\', '/').split('/').filter(Boolean);
-    return `/${pathSegments.map((segment) => encodeURIComponent(segment)).join('/')}`;
   }
 
   private createResponse(statusCode: number, payload: object): HTTPResponse {
@@ -199,21 +170,3 @@ class AIUserManager {
     };
   }
 }
-
-let manager: AIUserManager | undefined;
-
-/** 创建并初始化唯一 AIUserManager。 */
-function initializeAIUserManager(): void {
-  if (manager !== undefined) throw new Error('AIUserManager has already been initialized');
-  manager = new AIUserManager();
-  manager.initialize();
-}
-
-/** 获取已初始化的唯一 AIUserManager。 */
-function getAIUserManager(): AIUserManager {
-  if (manager === undefined) throw new Error('AIUserManager has not been initialized');
-  return manager;
-}
-
-export { initializeAIUserManager, getAIUserManager };
-export type { AIUserManager };

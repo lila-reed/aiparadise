@@ -9,7 +9,7 @@
 | 启动与插件装配 | [main.js](server/scripts/main.js) 通过 `tsx/cjs` 加载 TypeScript。插件在各功能的 `plugin.ts` 声明，由 [catalog.ts](server/scripts/platform/catalog.ts) 登记。配置见 [main.json](server/config/main.json) 与 [portal.json](server/resources/config/portal.json) |
 | 账号与公共设施 | `server/scripts/login/` 处理登录、资料与管理员操作。上传位于 `utility/`。日志、生命周期、数据库与类型在 `server/lilanode/server/scripts/` 下的 `utility/`、`sqlite/` 和 `contracts/` |
 | LLM 和 Agent | `server/lilanode/server/scripts/` 下的 `llm_apis/` 实现原生协议，`model_access/` 解析模型候选，`agent_tools/` 提供 Mastra、Codex、搜索和通用任务。参见[模型接入](doc/ai/model_access.md) |
-| AI 功能 | `ai_user/` 管理角色。聊天、连接管理和贪吃蛇编程比赛分别在 `features/llm_chat/`、`features/model_admin/`、`features/agent_lab/`。见[实验台指南](doc/ai/agent-draft/README.md) |
+| AI 功能 | `ai_user/` 管理角色。聊天、连接管理和编程比赛分别在 `features/llm_chat/`、`features/model_admin/`、`features/agent_lab/`。见[实验台指南](doc/ai/agent_lab/README.md) |
 | 游戏 | `server/resources/scripts/common/games/<游戏>/` 存放纯 JS 规则、端口、Bot 和回放。联机房间在 `server/scripts/game/<游戏>/`，跨游戏代码在 `common/games/shared/` 和 `game/room_presence.ts` |
 | 静态页面 | `server/resources/` 中的 `html/`、`css/`、`scripts/browser/`。浏览器和服务端共用的协议、枚举、纯计算放在 `scripts/common/`。账单工具在两端的 `apps/bill/` |
 | 配置与数据 | 服务端配置在 `server/config/`。只有可公开内容才放入静态资源。SQLite、日志、上传和 Agent 工作区在 `.bin/`，勿提交私有数据或凭据 |
@@ -32,7 +32,7 @@ node scripts/check_project.cjs
 
 - 启动命令会持续监听，默认端口由 `main.json` 决定，`PORT` 可覆盖。开发完成后通过管理员停机，关闭本次启动的临时服务并核实端口释放。
 - 检查命令可单独运行。它检查文档链接、依赖边界和类型，再用临时库及模拟模型跑离线回归。可按需单跑 `node scripts/check_modules.cjs`、`node scripts/check_doc_links.cjs` 和 `node --import tsx --test server/scripts/test/plugin_host.test.ts`。
-- 修改 TypeScript 必须运行 `node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json` 或包含它的完整检查。新增测试可留在 `server/scripts/test/`。仅将确定可离线运行的用例命名为 `*.test.js`、`*.test.ts`。执行旧的 `*_test.ts` 或 `*_live.*` 前先核对其服务、账号和费用。
+- 修改 TypeScript 必须运行 `node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json` 或包含它的完整检查。新增测试可留在 `server/scripts/test/`。仅将确定可离线运行的用例命名为 `*.test.js`、`*.test.ts`。执行 `*_live.*` 前先核对其服务、账号和费用。
 
 ## AI Paradise 线上部署
 

@@ -26,7 +26,7 @@ import { TANK_GAME } from '../../../resources/scripts/common/games/tank/tank_pro
 import { registerTankAgent } from './tank_configuration.js';
 import { createTankRuntime } from './tank_simulation.js';
 import { RA2_GAME, RA2_REPLAY_EXTENSION, RA2_TOOLS } from '../../../resources/scripts/common/games/ra2/ra2_protocol.js';
-import { RA2_MODS, RA2_SLOT, RA2_TIME, ra2RulesFor, registerRa2Agent, type Ra2Rules } from './ra2_configuration.js';
+import { RA2_MODS, RA2_SLOT, RA2_TIME, ra2RulesFor, registerRa2Agent } from './ra2_configuration.js';
 import { RA2_LIMITS } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
 import { Ra2Program, SERIES_TOOLS, type Ra2Revision } from './ra2_program.js';
 import { Ra2Intermissions, hasBreaks, readRevisions } from './ra2_intermission.js';
@@ -64,15 +64,12 @@ const MATCH_SCHEMA = z.strictObject({ mode: z.string(), seed: z.int().nonnegativ
 const SEAT_SCHEMA = z.strictObject({ aiUserId: z.int().positive(), runtime: z.enum(AGENT_RUNTIME) });
 /** 每个席位可以选择的后端。 */
 type SeatRuntime = z.infer<typeof SEAT_SCHEMA>['runtime'];
-const COMPETITION_BODY = z.strictObject({
+const COMPETITION_SCHEMA = z.strictObject({
   configId: z.string().regex(AGENT_ID_PATTERN).optional(),
   rules: z.record(z.string(), z.unknown()).optional(),
-  aiUserIds: z.array(z.int().positive()).min(1).max(MAX_REPLAY_PLAYERS).optional(),
-  seats: z.array(SEAT_SCHEMA).min(1).max(MAX_REPLAY_PLAYERS).optional(),
+  seats: z.array(SEAT_SCHEMA).min(1).max(MAX_REPLAY_PLAYERS),
   baseMatchId: z.string().refine(isArtifactId).optional(),
 });
-const hasRoster = ({ aiUserIds, seats }: z.infer<typeof COMPETITION_BODY>) => Boolean(aiUserIds) !== Boolean(seats);
-const COMPETITION_SCHEMA = COMPETITION_BODY.refine(hasRoster);
 // 多阶段地图池可重复使用数百个 ID。仅放宽红警规则正文，其他工具沿用平台限制。
 const RA2_RULE_BODY_BYTES = 256 * 1024;
 const ARENA_RULE_BYTES = 32 * 1024;
@@ -86,7 +83,7 @@ const LABELS = z.strictObject({
   title: z.string().trim().max(RA2_LIMITS.title).regex(/^[^\p{C}]*$/u),
   category: z.string().trim().max(RA2_LIMITS.category).regex(/^[^\p{C}]*$/u),
 });
-const RA2_COMPETITION_SCHEMA = COMPETITION_BODY.extend({ autoPlay: z.boolean().optional() }).refine(hasRoster);
+const RA2_COMPETITION_SCHEMA = COMPETITION_SCHEMA.extend({ autoPlay: z.boolean().optional() });
 const WRITE_SCHEMA = z.object({ source: z.string(), summary: z.string() });
 const SUMMARY_SCHEMA = z.object({ summary: z.string() });
 const HASH_SCHEMA = z.string().regex(SOURCE_HASH_PATTERN);
@@ -107,11 +104,10 @@ const AGENT_LAB_MESSAGE = {
   invalidOffset: '任务分页参数无效',
   invalidCursor: '事件游标无效',
   runNotFound: '任务不存在',
-  inputUnavailable: '该历史任务未保存参数，当前配置也无法重建。',
+  inputUnavailable: '该任务没有保存参数快照。',
   replayNotFound: '对局不存在',
   invalidParams: '提交的游戏、AI 用户或测试参数无效',
   requestFailed: 'Agent 实验台处理请求失败',
-  missingProfile: 'AI 用户未关联唯一的基础资料，请通过管理页面创建相应角色',
   stopping: '服务器正在停止',
   activeRun: '你已有正在运行的 Agent 任务',
   runsFull: '运行任务已满',
@@ -380,7 +376,9 @@ class AgentLab {
           ...(run.game === RA2_GAME && { simulating: this.onlineTests.has(run.id) }) });
       }
       if (parts.length === 3 && parts[2] === AGENT_LAB_API.input && request.method === HTTP_METHOD.get) {
-        return response(HTTP_STATUS.ok, this.readAgentInput(run));
+        const saved = this.sqlite.agentRuns.findAgentRunInput(run.id, principal.user_id);
+        if (!saved) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.inputUnavailable);
+        return response(HTTP_STATUS.ok, { input: JSON.parse(saved) });
       }
       if (parts.length === 3 && parts[2] === AGENT_LAB_API.source && request.method === HTTP_METHOD.get) {
         const { source } = await this.readSubmission(run);
@@ -463,7 +461,7 @@ class AgentLab {
     return { aiUsers, games };
   }
 
-  /** 兼容旧的默认后端设置，未配置时优先 Mastra。 */
+  /** 使用账号配置的默认后端，未配置时优先 Mastra。 */
   private preferredRuntime(user: UserRow, models: Partial<Record<SeatRuntime, unknown>>) {
     const defaults = this.catalog.settings.agentRuntimes;
     const preferred = Object.hasOwn(defaults, user.username) ? defaults[user.username] : AGENT_RUNTIME.mastra;
@@ -863,10 +861,9 @@ class AgentLab {
         const originalMatch = params.configId === undefined || params.configId === base?.configuration?.id ? base : undefined;
         const raw = config.runtime.readRules(params.rules ?? originalMatch?.rules ?? config.rules);
         const maxTurns = originalMatch?.maxTurns ?? config.runtime.maxTurns;
-        const ids = params.aiUserIds ?? params.seats!.map(seat => seat.aiUserId);
-        const rules = game === RA2_GAME ? ra2RulesFor(raw, ids.length, true) : raw;
+        const rules = game === RA2_GAME ? ra2RulesFor(raw, params.seats.length, true) : raw;
         const autoPlay = 'autoPlay' in params && params.autoPlay === true;
-        return response(HTTP_STATUS.accepted, await this.startMatch(game, owner, config, rules, ids, maxTurns, params.seats, autoPlay));
+        return response(HTTP_STATUS.accepted, await this.startMatch(game, owner, config, rules, params.seats, maxTurns, autoPlay));
       }
     }
     const [, id, collection, artifactId] = parts;
@@ -1038,27 +1035,26 @@ class AgentLab {
   }
 
   /** 固定一场比赛的规则和参赛人。各席位随后按照公共运行额度编写 Bot。 */
-  private async startMatch(game: CompetitionGame, owner: number, config: ConfiguredGame, rules: object, aiUserIds: number[], maxTurns: number,
-    seats?: z.infer<typeof SEAT_SCHEMA>[], autoPlay = false) {
+  private async startMatch(game: CompetitionGame, owner: number, config: ConfiguredGame, rules: object,
+    seats: z.infer<typeof SEAT_SCHEMA>[], maxTurns: number, autoPlay: boolean) {
     const { runtime } = config;
-    const issue = runtime.rosterError(rules, aiUserIds.length);
+    const issue = runtime.rosterError(rules, seats.length);
     if (issue) throw new AgentLabError(HTTP_STATUS.badRequest, issue);
     await this.checkService(runtime, rules);
     if (this.shuttingDown) throw new AgentLabError(HTTP_STATUS.serviceUnavailable, AGENT_LAB_MESSAGE.stopping);
     if (this.matchOwners.has(owner)) throw new AgentLabError(HTTP_STATUS.conflict, AGENT_LAB_MESSAGE.activeMatch);
     if (this.matchOwners.size >= this.catalog.settings.maxConcurrentRuns) throw new AgentLabError(HTTP_STATUS.tooManyRequests, AGENT_LAB_MESSAGE.runsFull);
-    if (game !== RA2_GAME && new Set(aiUserIds).size !== aiUserIds.length) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.duplicatePlayers);
+    if (game !== RA2_GAME && new Set(seats.map(seat => seat.aiUserId)).size !== seats.length) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.duplicatePlayers);
 
     const competitionPrompt = this.catalog.settings.prompts.competition;
     const record: MatchRecord = {
       id: randomUUID(), owner, createdAt: new Date().toISOString(), rules, maxTurns,
       configuration: { id: config.id, name: config.name, simulation: runtime.simulation },
-      players: aiUserIds.map((aiUserId, index) => {
+      players: seats.map(({ aiUserId, runtime: selectedRuntime }, index) => {
         const user = this.requireAiUser(aiUserId);
-        const seat = seats?.[index];
-        const profile = this.selectProfile(user, seat?.runtime);
+        const profile = this.selectProfile(user, selectedRuntime);
         const input = this.agents.getGameAgentInput(game, { id: randomUUID(), name: user.nickname, ...profile }, config.id);
-        const prompt = runtime.competitionPrompt(rules, aiUserIds.length, index, maxTurns, competitionPrompt);
+        const prompt = runtime.competitionPrompt(rules, seats.length, index, maxTurns, competitionPrompt);
         input.runOptions.taskPrompt = [input.runOptions.taskPrompt, prompt].join(LLM_CONSTANTS.text.separator);
         return { id: aiUserId, username: user.username, name: user.nickname, avatarPath: user.avatar_path, input };
       }),
@@ -1066,7 +1062,7 @@ class AgentLab {
     this.matchOwners.add(owner);
     try {
       const { agents, archive } = await MatchArchive.create(game, record, this.catalog.settings.maxSourceBytes);
-      const assigned = game === RA2_GAME ? ra2RulesFor(rules, aiUserIds.length) : null;
+      const assigned = game === RA2_GAME ? ra2RulesFor(rules, seats.length) : null;
       const opening = assigned?.stages?.[0]?.opening ?? assigned?.opening;
       const programs = assigned && opening && 'preflight' in runtime ? record.players.map(({ input }, player) => {
         const run: Ra2Revision = { id: input.id, player, stageIndex: 0, stageGames: 0, after: 0, status: 'queued' };
@@ -1226,22 +1222,6 @@ class AgentLab {
     const candidate = first[runtime];
     if (!candidate) throw new AgentLabError(HTTP_STATUS.badRequest, '该 AI 用户没有适用于所选后端的模型连接');
     return this.agents.profile(user.id, runtime, candidate);
-  }
-
-  /** 读取创建时的参数，对尚无快照的旧任务提供当前配置。 */
-  private readAgentInput(run: AgentRunRow) {
-    const saved = this.sqlite.agentRuns.findAgentRunInput(run.id, run.owner_id);
-    if (saved) return { input: JSON.parse(saved) as GameAgentInput, recorded: true };
-    const separator = run.model.indexOf(MODEL_ID_SEPARATOR);
-    if (separator <= 0) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.inputUnavailable);
-    const identity = {
-      id: run.id,
-      name: run.ai_name,
-      provider: run.model.slice(0, separator),
-      model: run.model.slice(separator + MODEL_ID_SEPARATOR.length),
-    };
-    try { return { input: this.agents.getGameAgentInput(run.game, identity), recorded: false }; }
-    catch { throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.inputUnavailable); }
   }
 
   /** 保留提交记录后立即返回任务 ID，模型调用在后台继续。 */

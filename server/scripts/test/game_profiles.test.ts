@@ -18,7 +18,7 @@ function jsonRequest(value: unknown, token: string) {
   return request;
 }
 
-test('AI 资料仅限管理员编辑，按玩法完整保存，校验失败和旧请求不覆盖人格，移除角色后清理', async t => {
+test('AI 资料仅限管理员编辑，按玩法完整保存，校验失败和仅修改基本资料时不覆盖人格，移除角色后清理', async t => {
   initializeSqliteManager(':memory:');
   initializeUploadManager(tmpdir());
   initializeLoginManager();
@@ -43,7 +43,6 @@ test('AI 资料仅限管理员编辑，按玩法完整保存，校验失败和�
     werewolf: { persona: '狼人', runtime: 'codex' },
     avalon: { persona: '骑士', runtime: 'mastra' },
   };
-  const legacyProfiles = { undercover: profiles.undercover, hedbanz: profiles.hedbanz };
   const get = () => JSON.parse(login.handleGetUserProfileRequest(jsonRequest({}, token), ai.id).body).user;
   const patch = (gameProfiles: unknown, nickname = fields.nickname) =>
     login.handleUpdateUserProfileRequest(jsonRequest({ ...fields, nickname, gameProfiles }, token), ai.id);
@@ -53,12 +52,11 @@ test('AI 资料仅限管理员编辑，按玩法完整保存，校验失败和�
   assert.deepEqual(get().gameProfiles, defaults);
   assert.equal((await patch(profiles)).statusCode, 200);
   assert.deepEqual(get().gameProfiles, profiles);
-  assert.equal((await patch(legacyProfiles)).statusCode, 200);
-  assert.deepEqual(get().gameProfiles, profiles, '旧版两玩法提交保留已存的推理人格');
   assert.equal((await patch(undefined, '保留配置')).statusCode, 200);
   assert.deepEqual(readGameProfiles(ai.id), profiles);
   for (const invalid of [
-    null, { hedbanz: profiles.hedbanz }, { undercover: profiles.undercover }, { ...profiles, snake: profiles.hedbanz },
+    null, { undercover: profiles.undercover, hedbanz: profiles.hedbanz },
+    { hedbanz: profiles.hedbanz }, { undercover: profiles.undercover }, { ...profiles, snake: profiles.hedbanz },
     { ...profiles, hedbanz: { persona: '非法运行时', runtime: 'unknown' } },
     { ...profiles, undercover: { persona: '界'.repeat(GAME_PERSONA_MAX_LENGTH + 1), runtime: 'auto' } },
     { ...profiles, undercover: { persona: [], runtime: 'auto' } },

@@ -1,6 +1,7 @@
 import { DEDUCTION_EVENT, DEDUCTION_REQUEST, DEDUCTION_SOCKET_PATH } from "../../../common/games/deduction/deduction_online_protocol.js";
 import { button, byId, element } from "./deduction_dom.js";
 import { MODES } from "./deduction_page_config.js";
+import { LOGIN_PAGE_PATH } from "../../auth/session.js";
 import { openAuthDialog } from "../../auth/auth_dialog.js";
 import { GameRoomInvite } from "../game_room_invite.js";
 
@@ -175,7 +176,7 @@ export class DeductionOnline {
     } else if (!lobby) status.textContent = "正在连接大厅…";
     else if (!lobby.authenticated) {
       const login = element("a", "", "登录");
-      login.href = "./login.html";
+      login.href = LOGIN_PAGE_PATH;
       login.addEventListener("click", event => {
         event.preventDefault();
         void openAuthDialog({ required: true });

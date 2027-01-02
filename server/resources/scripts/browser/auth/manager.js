@@ -1,3 +1,5 @@
+import { AI_AGENT_ROLE, DEFAULT_AVATAR_PATH, ROLE_NAMES } from './user_display.js';
+import { HOME_PAGE_PATH } from './session.js';
 import { bindTabs } from './manager_tabs.js';
 import { ADMIN_PLUGIN, enabledPlugins } from './plugins.js';
 import { managerRequest } from './manager_request.js';
@@ -7,7 +9,6 @@ import { RA2_PORTAL } from '../../common/portal.js';
 const USERS_ENDPOINT = '/api/manager/users';
 const RESET_ENDPOINT = '/api/manager/reset-database';
 const SHUTDOWN_ENDPOINT = '/api/manager/shutdown';
-const MANAGER_LOGIN_PATH = '/html/manager-login.html';
 const HTTP_METHOD_GET = 'GET';
 const HTTP_METHOD_POST = 'POST';
 const HTTP_METHOD_PATCH = 'PATCH';
@@ -19,15 +20,6 @@ const USERS_LIST_ID = 'users-list';
 const MESSAGE_ID = 'manager-message';
 const RESET_BUTTON_ID = 'reset-database';
 const SHUTDOWN_BUTTON_ID = 'shutdown-server';
-const DEFAULT_AVATAR_PATH = '/image/auth/head.png';
-const AI_AGENT_ROLE = 'ai_agent';
-const ROLE_NAMES = {
-  super_administrator: '超级管理员',
-  ordinary_user: '普通用户',
-  ai_agent: 'AI Agent',
-  bot: 'Bot',
-  other: '其他',
-};
 
 let usersRefreshVersion = 0;
 
@@ -168,7 +160,7 @@ function bindResetDatabase() {
     if (!window.confirm('此操作将删除全部用户、Token、模型连接和密钥，并恢复首页入口默认设置，确定继续吗？')) return;
     try {
       await managerRequest(RESET_ENDPOINT, { method: HTTP_METHOD_POST });
-      window.location.replace(MANAGER_LOGIN_PATH);
+      window.location.replace(HOME_PAGE_PATH);
     } catch (error) {
       showMessage(error.message);
     }
@@ -219,17 +211,12 @@ function bindExperienceUrl() {
   sync(false);
 }
 
-// 原站内链接和用户书签可以继续定位到对应的 AI 面板。
-if (['#models-panel', '#search-panel', '#speech-panel', '#asr-panel'].includes(location.hash)) {
-  location.replace('ai_settings.html' + location.hash);
-} else {
-  bindExperienceUrl();
-  bindTabs();
-  bindPortalAccess();
-  bindResetDatabase();
-  bindShutdownServer();
-  refreshUsers();
-  enabledPlugins().then(plugins => {
-    document.getElementById('ai-settings').hidden = !plugins.has(ADMIN_PLUGIN.models);
-  }).catch(error => showMessage(error.message));
-}
+bindExperienceUrl();
+bindTabs();
+bindPortalAccess();
+bindResetDatabase();
+bindShutdownServer();
+refreshUsers();
+enabledPlugins().then(plugins => {
+  document.getElementById('ai-settings').hidden = !plugins.has(ADMIN_PLUGIN.models);
+}).catch(error => showMessage(error.message));

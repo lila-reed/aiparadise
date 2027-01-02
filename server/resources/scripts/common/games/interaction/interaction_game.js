@@ -1,6 +1,6 @@
 import { InteractionGameInput, InteractionGameOutput } from "./interaction_game_ports.js";
 import { copyInteractionData } from "./interaction_rules.js";
-import { INTERACTION_AUDIO, validateInteractionAudio } from "./interaction_audio.js";
+import { GAME_AUDIO, validateGameAudio } from "../shared/game_audio.js";
 
 /** 当前回放格式版本。 */
 const REPLAY_VERSION = 1;
@@ -260,8 +260,8 @@ export class InteractionGame {
         || !["speak", "ask_question", "answer_question"].includes(action.decision?.type)) {
         throw new TypeError("互动回放音频只能附加到发言、提问或回答决策。");
       }
-      totalAudioBytes += validateInteractionAudio(action.audio).byteLength;
-      if (totalAudioBytes > INTERACTION_AUDIO.maxMatchBytes) {
+      totalAudioBytes += validateGameAudio(action.audio).byteLength;
+      if (totalAudioBytes > GAME_AUDIO.maxMatchBytes) {
         throw new RangeError("互动回放总音频大小超出限制。");
       }
     }
@@ -340,8 +340,8 @@ export class InteractionGame {
       if (!["speak", "ask_question", "answer_question"].includes(decision.type)) {
         throw new TypeError("互动语音只能附加到发言、提问或回答决策。");
       }
-      acceptedAudio = validateInteractionAudio(audio);
-      if (this.#audioBytes + acceptedAudio.byteLength > INTERACTION_AUDIO.maxMatchBytes) {
+      acceptedAudio = validateGameAudio(audio);
+      if (this.#audioBytes + acceptedAudio.byteLength > GAME_AUDIO.maxMatchBytes) {
         throw new RangeError("互动回放总音频大小超出限制。");
       }
     }

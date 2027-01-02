@@ -63,7 +63,7 @@ async function summarize(runtime: AgentRuntime, report: string) {
 
 ### 2. 配置双后端比赛
 
-普通服务商端点和缺省模型在 [llms.json](../../server/lilanode/server/config/llms.json) 中定义。进入「管理界面 → 模型连接」添加密钥或发起 Codex、[SuperGrok](model_access.md#supergrok-订阅) 设备登录，再在「用户 → 编辑资料」中为 **AI 用户** 保存有序的服务商与模型记录。AI 角色模板只负责角色资料。操作和备份方式见[模型连接与 AI 用户迁移](model_access.md)。
+普通服务商端点和缺省模型在 [llms.json](../../server/lilanode/server/config/llms.json) 中定义。进入「AI 设置 → 模型连接」添加密钥或发起 Codex、[SuperGrok](model_access.md#supergrok-订阅) 设备登录，再在「用户 → 编辑资料」中为 **AI 用户** 保存有序的服务商与模型记录。AI 角色模板只负责角色资料。操作和备份方式见[模型连接与 AI 用户配置](model_access.md)。
 
 | 后端 | 根据 AI 用户配置依次尝试 |
 | --- | --- |
@@ -84,7 +84,7 @@ async function summarize(runtime: AgentRuntime, report: string) {
 }
 ```
 
-实验台向 `POST /api/agent-lab/runs` 发送 `{ "game": "snake01", "aiUserId": 8, "runtime": "codex" }`。浏览器不能覆盖连接信息。兼容只传 `aiUserIds` 的历史比赛请求，此时依据 [runtime.json](../../server/lilanode/server/config/agents/runtime.json) 的 `agentRuntimes` 用户名映射和当前可用后端选择。未指定时优先 Mastra。旧页面若仍提交订阅编号，应刷新页面。
+实验台向 `POST /api/agent-lab/runs` 发送 `{ "game": "snake01", "aiUserId": 8, "runtime": "codex" }`。浏览器不能覆盖连接信息。单场比赛的每个席位都要指定运行后端，服务端会核对该账号是否有可用连接。
 
 后台添加的 ChatGPT 订阅使用独立登录目录。原 [codex_accounts.json](../../server/lilanode/server/config/agents/codex_accounts.json) 供[本机管理命令](../../server/lilanode/server/scripts/agent_tools/codex/account_cli.ts)和独立测试使用，设置 `webEnabled: true` 的账户也可在本站分配。本机操作员可在仓库根目录执行 `node --import tsx server/lilanode/server/scripts/agent_tools/codex/account_cli.ts device-login personal`，也可用 `status` 或 `logout` 管理这个本机账号。请保护 `.bin/codex_accounts/`，勿上传或自行添加 `config.toml`。参见 [OpenAI 认证指南](https://developers.openai.com/codex/auth/)。
 
@@ -239,80 +239,30 @@ async function inspectBoard(imagePath: string) {
 
 ## 统一接口的验证
 
-在仓库根目录用 PowerShell 运行，正常回归无需模型账号。请在独立测试进程里运行比赛测试，它使用内存数据库和临时配置，工作区及回放仍保存在 `.bin/snake01_matches/`，不会出现在正常服务的用户历史中。
+在仓库根目录运行 `node scripts/check_project.cjs`。要单独检查运行时、任务、双席位比赛和订阅配置，可执行以下命令。
 
-```powershell
-$node = 'node.exe'
-& $node --import tsx --test server/scripts/test/agent_runtime_test.ts server/scripts/test/agent_tasks_test.ts server/scripts/test/agent_runtime_match_test.ts server/scripts/test/codex_account_cli_test.ts
-& $node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json
+```sh
+node --import tsx --test server/scripts/test/agent_runtime.test.ts server/scripts/test/agent_tasks.test.ts server/scripts/test/agent_runtime_match.test.ts server/scripts/test/codex_account_cli.test.ts
 ```
 
-[双席位测试](../../server/scripts/test/agent_runtime_match_test.ts) 走登录后的 HTTP 实验台接口。默认模式使用真实 Mastra 和 Codex CLI，由本机模拟模型返回固定动作。测试先让第一个模型的两把密钥均失败，第二个模型的第一把密钥失败，再通过下一把密钥完成任务。两个席位都必须读规则、保存、局部编辑、通过一局固定种子对照、按新哈希提交并交卷。正式比赛使用独立 QuickJS 实例，断言没有 Bot 执行错误，再下载回放并逐回合播放至结束。
+[双席位测试](../../server/scripts/test/agent_runtime_match.test.ts)通过本机 HTTP 服务模拟模型。Mastra 和 Codex CLI 依次经历密钥失败、模型失败和成功调用，再完成读规则、保存、局部编辑、评测、提交和交卷。测试核对最后提交的源码版本，并逐回合播放正式对局。
 
-真实模型验收使用两个临时 AI 用户和同一把 DeepSeek 密钥，分别经过 Chat Completions 和 Responses。每席最多 8 步、150 秒工作时间，关闭实验台的请求重试及赛前胜率门槛。真实调用会消耗额度。以下两种比赛测试都需在测试进程中单独提供 `AGENT_MATCH_TEST_KEY`，用于写入临时内存库。网站服务不会读取这个测试变量。
+### Codex 线程与工具循环
 
-```powershell
-$node = 'node.exe'
-$env:AGENT_MATCH_LIVE = '1'
-try {
-  & $node --import tsx --test server/scripts/test/agent_runtime_match_test.ts
-} finally {
-  Remove-Item Env:AGENT_MATCH_LIVE, Env:AGENT_MATCH_TEST_KEY
-}
+[SDK 用例](../../server/scripts/test/codex_sdk.test.ts)覆盖线程、图文输入、事件、错误和取消。[CLI 用例](../../server/scripts/test/codex_cli.test.ts)使用临时 `CODEX_HOME`、随机测试密钥和本地模拟服务，检查跨进程续接与 JSON Schema。另有[连续任务](../../server/scripts/test/codex_continuity.test.ts)与[上下文压缩](../../server/scripts/test/codex_context_loop.test.ts)回归。
+
+```sh
+node --import tsx --test "server/scripts/test/codex_*.test.ts"
 ```
 
-本次验证中，两个后端都通过 `deepseek-flash` 实际完成了读规则、保存、提交和交卷。复测对局成功回放 252 回合。比赛种子随机，回合数与胜负不作为验收条件。开发时曾观察到兼容端点在一个 CLI 回合里反复调用未注册工具，因此要保留单步请求上限和结构化决策校验。
+### 手动调用真实模型
 
-### DeepSeek 与 Codex 订阅同台测试
+以下入口会消耗模型或订阅额度。仅在独立测试进程中设置所需变量，再运行 `node --import tsx --test server/scripts/test/<文件名>`。离线入口不会因为环境中存在这些变量而切换到真实模型。
 
-在已登录订阅账户的服务器本机运行。以下命令会消耗 DeepSeek API 额度和所选订阅的 Codex 额度。测试进程只将指定本机账户绑定到内存库中的临时 AI 用户，不修改网站的模型分配。两个席位各有 8 步和 150 秒工作时间，关闭赛前胜率门槛。用例核对服务商和订阅 ID，要求双方完成保存、提交及交卷，并执行正式比赛和回放。
+| 文件 | 所需配置 | 验证内容 |
+| --- | --- | --- |
+| [agent_runtime_match_live.ts](../../server/scripts/test/agent_runtime_match_live.ts) | `AGENT_MATCH_LIVE=1` 和 `AGENT_MATCH_TEST_KEY`，可选 `AGENT_MATCH_SUBSCRIPTION` | 临时库中两席使用 DeepSeek，指定订阅后第二席使用该本机 Codex 账号。每席限 8 步和 150 秒，关闭赛前胜率门槛，核对交卷及回放 |
+| [codex_subscription_live.ts](../../server/scripts/test/codex_subscription_live.ts) | `CODEX_SUBSCRIPTION_TEST` 为已登录账号，`CODEX_SUBSCRIPTION_OWNER` 为配置允许的用户编号 | 通过统一接口发出一次订阅请求 |
+| [codex_cli_live.ts](../../server/scripts/test/codex_cli_live.ts) | `CODEX_LIVE_TEST=1`，可选 `CODEX_TEST_MODEL` | 使用当前 CLI 账号在空工作目录中执行两轮对话，可能在账号目录留下会话记录 |
 
-订阅适配器使用 CLI 的默认官方地址，固定 ChatGPT 认证，指定 `requires_openai_auth = true`、`supports_websockets = false`。本机实测默认传输会在每个新进程中反复重连，导致单步超过 120 秒。直接使用 HTTP 流可避免这段等待。不要给此配置添加 API 密钥或第三方地址。参见 [Codex 服务商配置](https://developers.openai.com/codex/config-reference/)。
-
-```powershell
-$env:AGENT_MATCH_LIVE = '1'
-$env:AGENT_MATCH_SUBSCRIPTION = 'personal'
-try {
-  & node.exe --import tsx --test server/scripts/test/agent_runtime_match_test.ts
-} finally {
-  Remove-Item Env:AGENT_MATCH_LIVE, Env:AGENT_MATCH_SUBSCRIPTION, Env:AGENT_MATCH_TEST_KEY
-}
-```
-
-### 单独验证订阅账户
-
-完成独立 CLI 登录并在本机 `codex_accounts.json` 的 `allowedUserIds` 中配置测试用户编号后，可以显式开启[真实订阅测试](../../server/scripts/test/codex_account_cli_test.ts)。下面的用户 ID 需要与配置中的授权记录一致。测试会通过统一接口发送简短请求，消耗所选订阅的 Codex 额度。它与上面的 DeepSeek 双席位 API 测试相互独立。
-
-```powershell
-$env:CODEX_SUBSCRIPTION_TEST = 'personal'
-$env:CODEX_SUBSCRIPTION_OWNER = '42'
-try {
-  & node.exe --import tsx --test server/scripts/test/codex_account_cli_test.ts
-} finally {
-  Remove-Item Env:CODEX_SUBSCRIPTION_TEST, Env:CODEX_SUBSCRIPTION_OWNER
-}
-```
-
-## 原生 Codex 封装的独立验证
-
-在仓库根目录运行 PowerShell。默认只跑离线测试。
-
-```powershell
-$node = 'node.exe'
-& $node --import tsx --test server/scripts/test/codex_sdk_test.ts server/scripts/test/codex_cli_test.ts
-& $node node_modules/typescript/bin/tsc --noEmit -p server/scripts/tsconfig.json
-```
-
-[单元测试](../../server/scripts/test/codex_sdk_test.ts)覆盖原生线程、图文输入、事件、错误和取消。[CLI 集成测试](../../server/scripts/test/codex_cli_test.ts)使用临时 `CODEX_HOME`、随机测试密钥与回环地址上的模拟 Responses 服务，验证真实 CLI 能在两个进程之间恢复上下文并传递 Schema。该测试需要平台 CLI，无需账号。
-
-完成登录或密钥配置后，可单独启用真实账号测试。它在空的临时工作目录中执行两轮请求，使用当前 CLI 账号和模型，可能消耗额度并在当前 Codex 会话目录留下测试记录。可通过 `CODEX_TEST_MODEL` 指定模型。
-
-```powershell
-$node = 'node.exe'
-$env:CODEX_LIVE_TEST = '1'
-try {
-  & $node --import tsx --test --test-name-pattern '真实账号' server/scripts/test/codex_cli_test.ts
-} finally {
-  Remove-Item Env:CODEX_LIVE_TEST
-}
-```
+[实验台手册](agent_lab/README.md#手动验证真实模型)另列出独立 Agent 和 Mastra 的手动验证入口。

@@ -1,11 +1,11 @@
 import { HedbanzDecisionType, HedbanzPhase } from "../../../common/games/interaction/hedbanz/index.js";
 import { UndercoverDecisionType } from "../../../common/games/interaction/undercover/index.js";
-import { INTERACTION_AUDIO } from "../../../common/games/interaction/interaction_audio.js";
+import { GAME_AUDIO } from "../../../common/games/shared/game_audio.js";
 import { MODES, REQUEST_LABEL } from "./interaction_page_config.js";
 import { byId, button, element } from "./interaction_dom.js";
 import { audioSource } from "../game_voice.js";
 
-const MAX_FILE_BYTES = Math.ceil(INTERACTION_AUDIO.maxMatchBytes / 3) * 4 + 8 * 1024 * 1024;
+const MAX_FILE_BYTES = Math.ceil(GAME_AUDIO.maxMatchBytes / 3) * 4 + 8 * 1024 * 1024;
 const STEP_DELAY_MS = 1200;
 
 /** 展示引擎已验证的回放动作，兼容只有文字、没有昵称的旧文件。 */

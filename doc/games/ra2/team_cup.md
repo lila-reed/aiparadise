@@ -65,4 +65,4 @@
 
 私有归档保存在 `.bin/ra2_cups/<杯赛 ID>/`。每个编程阶段的每个席位使用独立子目录，正式录像置于杯赛目录，个人训练录像置于席位目录。不要公开原目录。复盘直接复用比赛页，点击页首任意已完成赛段可切换个人统计、交卷和选边记录。点“查看全届统计”回到最终榜。详见[整届复盘](stages.md#整届复盘)。页面的正式赛和训练赛可以分别按队伍、赛段及相对该队的胜负筛选。
 
-[赛程规则](../../../server/resources/scripts/common/games/ra2/ra2_cup.js) · [调度与归档](../../../server/scripts/features/agent_lab/ra2_cup_match.ts) · [陪练与提示](../../../server/scripts/features/agent_lab/ra2_cup_program.ts) · [计时](../../../server/scripts/features/agent_lab/ra2_cup_clock.ts) · [离线端到端测试](../../../server/scripts/test/ra2_cup_match.test.ts)
+[赛程规则](../../../server/resources/scripts/common/games/ra2/ra2_cup.js) · [调度与归档](../../../server/scripts/features/agent_lab/ra2_cup_match.ts) · [陪练与提示](../../../server/scripts/features/agent_lab/ra2_cup_program.ts) · [计时](../../../server/scripts/features/agent_lab/competition_clock.ts) · [离线端到端测试](../../../server/scripts/test/ra2_cup_match.test.ts)

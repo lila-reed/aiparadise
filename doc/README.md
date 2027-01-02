@@ -3,17 +3,17 @@
 ## 平台与账号
 
 - [架构、插件清单和新增模块示例](platform/architecture.md)
-- [首页分区、管理页面与入口开放设置](platform/architecture.md#首页分区、管理页面与入口开放设置)
+- [首页分区、管理页面与入口开放设置](platform/architecture.md#首页入口开放设置)
 - [HTTP 接口与身份验证](platform/server-http-request.md)
-- [登录与房间重连测试计划](platform/login_room_reconnect_test_plan.md) · [测试报告](platform/login_room_reconnect_test_report.md)
+- [登录与五类房间的重连回归](platform/room_reconnect.md)
 
 ## AI 与 Agent
 
 - [模型连接、账号与密钥管理](ai/model_access.md) · [查询可用模型](ai/model_access.md#查询可用模型) · [余额与订阅额度](ai/model_access.md#余额与订阅额度) · [SuperGrok 订阅](ai/model_access.md#supergrok-订阅) · [AI 用户默认语音](ai/model_access.md#默认语音) · [千问语音识别](ai/model_access.md#千问语音识别)
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
-- [Agent 运行时计划](ai/agent_runtime_plan.md) · [Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
-- [编程实验台与比赛](ai/agent-draft/README.md) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛) · [贪吃蛇 Agent 设计资料](ai/agent-draft/snake-programmer/)
-- [贪吃蛇与坦克单场及多阶段赛、组队抽签、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent-draft/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
+- [统一 Agent 接口、Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
+- [编程实验台与比赛](ai/agent_lab/README.md) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛)
+- [贪吃蛇与坦克单场及多阶段赛、组队抽签、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent_lab/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
 
 ## 游戏
 
@@ -29,9 +29,9 @@
 | 推理圆桌 | [狼人杀和阿瓦隆配置](../server/resources/config/deduction_rules.json) · [AI 玩家入座、人格与行动](games/deduction/ai-players.md) · [语音发言和回放](games/deduction/ai-players.md#语音发言和回放) · [规则引擎](../server/resources/scripts/common/games/deduction/) |
 | 互动派对 | [谁是卧底与猜词规则](games/interaction/interaction-rules.md) · [开局设置和对局记录](games/interaction/interaction-rules.md#开局设置和对局记录) · [AI 用户入座与人格设置](games/interaction/interaction-rules.md#ai-用户参赛) · [语音发言和回放](games/interaction/interaction-rules.md#语音发言和回放) |
 
-## 公共库与独立工程
+## 公共库与归档
 
-[共享组件](../server/lilanode/README.md)包含模型、Agent、SQLite 与日志。游戏助手的手册、MOD 与历史资料均已迁入 `aigameassistant/doc/`。
+[共享组件](../server/lilanode/README.md)包含模型、Agent、SQLite 与日志。早期 Agent 设计和未上线的玩法见[历史资料](archive/README.md)。
 
 ## 生活工具
 

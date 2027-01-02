@@ -6,7 +6,7 @@ const { parseBocStatement } = require('../../resources/scripts/common/apps/bill/
 const { BILL_SOURCE, mergeBills } = require('../../resources/scripts/common/apps/bill/bill_merge.js');
 const { prepareBill, summarizeByCurrency } = require('../../resources/scripts/common/apps/bill/bill_summary.js');
 const { parseWeChatXlsx } = require('../../resources/scripts/browser/apps/bill/wechat_xlsx.js');
-const { makeBillFixtureFiles } = require('./bill_fixture_files.js');
+const { makeBillFixtureFiles, parseFixturePdf } = require('./fixtures/bill_fixture_files.js');
 const { exportBillJson, parseBillJson } = require('../../resources/scripts/common/apps/bill/bill_archive.js');
 
 /** 构造中国银行信用卡解析器使用的 PDF.js 文本项。 */
@@ -21,15 +21,7 @@ async function parsedSources() {
   const alipayFile = files.find(file => file.kind === 'alipay');
   const wechatFile = files.find(file => file.kind === 'wechat');
   const cmbFile = files.find(file => file.kind === 'cmb');
-  const previousDomMatrix = globalThis.DOMMatrix;
-  if (!previousDomMatrix) globalThis.DOMMatrix = class DOMMatrix {};
-  let cmbRows;
-  try {
-    const { parseCmbPdf } = await import('../../resources/scripts/browser/apps/bill/cmb_pdf.js');
-    cmbRows = await parseCmbPdf(cmbFile.bytes);
-  } finally {
-    if (!previousDomMatrix) delete globalThis.DOMMatrix;
-  }
+  const { rows: cmbRows } = await parseFixturePdf(cmbFile.bytes);
 
   const bocRows = parseBocStatement([[
     bocItem('中国银行信用卡账单（2026年5月）', 30, 760),

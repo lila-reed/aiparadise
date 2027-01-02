@@ -15,9 +15,8 @@
 | 支付宝 | [alipay_csv.js](../../server/resources/scripts/common/apps/bill/alipay_csv.js) | `parseAlipayCsv(input)` 同步返回原始行数组 |
 | 微信 XLSX | [wechat_xlsx.js](../../server/resources/scripts/browser/apps/bill/wechat_xlsx.js) | `parseWeChatXlsx(input)` 读取工作簿首表，返回原始行数组 |
 | 微信表格 | [wechat_statement.js](../../server/resources/scripts/common/apps/bill/wechat_statement.js) | `parseWeChatStatement(rows, { date1904 = false } = {})` 从二维数组提取交易，不依赖 SheetJS |
-| 银行 PDF 识别 | [cmb_pdf.js](../../server/resources/scripts/browser/apps/bill/cmb_pdf.js) | `await parseBankPdf(arrayBuffer)` 根据首页标题返回 `{kind, rows}`，`await parseBocPdf(arrayBuffer)` 直接返回中行信用卡明细 |
+| 银行 PDF 识别 | [bank_pdf.js](../../server/resources/scripts/browser/apps/bill/bank_pdf.js) | `await parseBankPdf(arrayBuffer)` 根据首页标题返回 `{kind, rows}`，支持招商银行流水与中国银行信用卡账单 |
 | 中行信用卡表格 | [boc_statement.js](../../server/resources/scripts/common/apps/bill/boc_statement.js) | `parseBocStatement(pages)` 读取中行月结单的文字坐标，支持人民币、美元单币或双币 |
-| 招行 PDF | [cmb_pdf.js](../../server/resources/scripts/browser/apps/bill/cmb_pdf.js) | `await parseCmbPdf(arrayBuffer)` 提取文字层，返回原始行数组 |
 | 招行表格 | [cmb_statement.js](../../server/resources/scripts/common/apps/bill/cmb_statement.js) | `parseCmbStatement(pages)` 按文字坐标还原交易，不依赖 PDF.js |
 | 合并 | [bill_merge.js](../../server/resources/scripts/common/apps/bill/bill_merge.js) | `mergeBills(sources)` 返回 `{ rows, duplicateCount }`，导出 `BILL_SOURCE` |
 | 计入金额与查询 | [bill_summary.js](../../server/resources/scripts/common/apps/bill/bill_summary.js) | `prepareBill(rows)` 生成明细副本，其他函数负责筛选、分组和排序，导出 `DIRECTION` |
@@ -27,7 +26,7 @@
 
 ### 可运行示例
 
-在仓库根目录用项目 Node 运行下面的 CommonJS 代码。示例用虚构的 PDF 文本项模拟表格，验证支付宝“不计收支”与银行支出的合并。浏览器接入真实 PDF 时直接使用 `await parseCmbPdf(await file.arrayBuffer())`，无需手工构造文字项。
+在仓库根目录用项目 Node 运行下面的 CommonJS 代码。示例用虚构的 PDF 文本项模拟表格，验证支付宝“不计收支”与银行支出的合并。浏览器接入真实 PDF 时直接使用 `const { kind, rows } = await parseBankPdf(await file.arrayBuffer())`，无需手工构造文字项。
 
 ```js
 const assert = require('node:assert/strict');
@@ -257,7 +256,7 @@ const savedAgain = exportBillJson(combined);
 | --- | --- |
 | 部分导入 | [bill_partial_import.test.js](../../server/scripts/test/bill_partial_import.test.js)、[bill_bank_partial.test.js](../../server/scripts/test/bill_bank_partial.test.js)、[bill_wallet_partial.test.js](../../server/scripts/test/bill_wallet_partial.test.js) 覆盖连续坏行、引号损坏、空分类、错误引用及有效交易去重 |
 | CSV 解码与表头 | [alipay_csv.test.js](../../server/scripts/test/alipay_csv.test.js) 中的编码、引号、跨行、千分位、错误行号 |
-| 美团和四种文件联测 | [meituan_csv.test.js](../../server/scripts/test/meituan_csv.test.js) 和 [bill_four_files.test.js](../../server/scripts/test/bill_four_files.test.js) 检查标题提取、三方混付、花呗还款和退款。运行 `node server/scripts/test/bill_fixture_files.js` 可在 `.bin/bill_four_files/` 生成四份虚构文件 |
+| 美团和四种文件联测 | [meituan_csv.test.js](../../server/scripts/test/meituan_csv.test.js) 和 [bill_four_files.test.js](../../server/scripts/test/bill_four_files.test.js) 检查标题提取、三方混付、花呗还款和退款。运行 `node server/scripts/test/fixtures/bill_fixture_files.js` 可在 `.bin/bill_four_files/` 生成四份虚构文件 |
 | 微信工作簿 | [wechat_statement.test.js](../../server/scripts/test/wechat_statement.test.js) 中的 XLSX 文件读取、表头、日期系统、金额、长单号和占位符 |
 | PDF 文字定位 | [cmb_statement.test.js](../../server/scripts/test/cmb_statement.test.js) 中的跨页、跨行、金额符号、同名不同账号。另在浏览器验证真实 PDF 和 worker 加载 |
 | 中国银行信用卡 | [boc_statement.test.js](../../server/scripts/test/boc_statement.test.js)、[boc_match.test.js](../../server/scripts/test/boc_match.test.js) 覆盖单币、双币、跨年、无表头续页、还款、跨币种确认、三方支付和歧义 |

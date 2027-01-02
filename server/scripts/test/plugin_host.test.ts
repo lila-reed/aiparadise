@@ -98,8 +98,8 @@ for (const minimal of [true, false]) {
       assert.equal(paths.includes('/html/voice_studio.html'), !minimal);
       assert.equal((await fetch(base + '/html/voice_studio.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       const publicAIPagePaths = ['/html/ai_users.html', '/html/agent_lab.html', '/html/agent_arena.html', '/html/ra2_match.html'];
-      const legacy = ['/html/snake01.match.html', '/html/tank_match.html'];
-      for (const path of legacy) assert.ok(!paths.includes(path));
+      const singleMatchTemplates = ['/html/snake01.match.html', '/html/tank_match.html'];
+      for (const path of singleMatchTemplates) assert.ok(!paths.includes(path));
       const groupPaths = (title: string) => portal.groups.find((group: { title: string }) => group.title === title)
         ?.entries.map((entry: { path: string }) => entry.path) ?? [];
       assert.deepEqual(groupPaths('AI 家园'), minimal ? [] : [
@@ -111,14 +111,10 @@ for (const minimal of [true, false]) {
       assert.equal((await fetch(base + '/html/ai_settings.html')).status, minimal ? 404 : 403);
       assert.equal(portal.enabledPlugins.includes('model_admin'), !minimal);
       assert.equal(existsSync(join(directory, 'mastra.sqlite')), !minimal);
-      for (const path of ['/html/oni_helper.html', '/config/oni_atlas.json', '/image/%6fni/AdvancedCraftingTable.png?v=1', '/api/oni-helper']) {
-        assert.equal((await fetch(base + path)).status, 404, path);
-      }
-      assert.equal(paths.includes('/html/oni_helper.html'), false);
       assert.equal((await fetch(base + '/html/llm%5fchat.html', { method: 'HEAD' })).status, minimal ? 404 : 403);
       for (const path of ['/html/%70oker.html', '/html/%62oard.html', '/config/board_rules.json', '/css/board.css',
         '/scripts/browser/games/board/board_page.js', '/scripts/common/games/board/board_game.js',
-        ...publicAIPagePaths, ...legacy]) {
+        ...publicAIPagePaths, ...singleMatchTemplates]) {
         assert.equal((await fetch(base + path, { method: 'HEAD' })).status, minimal ? 404 : 200, path);
       }
       for (const path of ['/api/manager/models', '/api/llm-chat', '/api/agent-lab/options', '/api/agent-lab/tank-matches', '/api/agent-lab/ra2-matches', '/api/agent-lab/ra2-cups']) {

@@ -13,7 +13,6 @@ import { getAgentManager, initializeAgentManager } from '../../lilanode/server/s
 import { LLMConfig } from '../../lilanode/server/scripts/llm_apis/config.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
-import { initializeAIUserManager } from '../ai_user/ai_user_manager.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
 import { ra2RulesFor } from '../features/agent_lab/ra2_configuration.js';
 import { AgentWorkspace, hashSource } from '../features/agent_lab/agent_workspace.js';
@@ -490,7 +489,6 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   initializeSqliteManager(':memory:');
   initializeUploadManager(directory);
   initializeLoginManager();
-  initializeAIUserManager();
   await initializeAgentManager({ storageDirectory: ':memory:', llmConfig: new LLMConfig([provider]) });
   const manager = getAgentManager();
   const db = getSqliteManager();

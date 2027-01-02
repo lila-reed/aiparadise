@@ -1,20 +1,12 @@
+import { AI_AGENT_ROLE, DEFAULT_AVATAR_PATH, ROLE_NAMES } from './user_display.js';
 import { ADMIN_PLUGIN, enabledPlugins } from './plugins.js';
 import { managerRequest } from './manager_request.js';
 import { GAME_PERSONA_MAX_LENGTH, GAME_PROFILE_KEYS, GAME_PROFILE_RUNTIMES } from '../../common/game_profiles.js';
 
 const MANAGER_USERS_ENDPOINT = '/api/manager/users';
-const DEFAULT_AVATAR_PATH = '/image/auth/head.png';
-const AI_AGENT_ROLE = 'ai_agent';
 const SDK_NAMES = { auto: '自动选择', mastra: 'Mastra', codex: 'Codex SDK' };
 const HTTP_METHOD_PATCH = 'PATCH';
 const HTTP_METHOD_POST = 'POST';
-const ROLE_NAMES = {
-  super_administrator: '超级管理员',
-  ordinary_user: '普通用户',
-  ai_agent: 'AI Agent',
-  bot: 'Bot',
-  other: '其他',
-};
 
 /** 显示资料请求的结果。 */
 function showMessage(message) {

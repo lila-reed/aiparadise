@@ -1,4 +1,4 @@
-import { recording } from './game_recording.js';
+import { recording } from './fixtures/game_recording.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { INTERACTION_MODE, INTERACTION_SEAT_TYPE } from '../../resources/scripts/common/games/interaction/interaction_online_protocol.js';

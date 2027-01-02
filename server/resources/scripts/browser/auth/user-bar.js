@@ -1,9 +1,9 @@
+import { DEFAULT_AVATAR_PATH } from './user_display.js';
 import { HOME_PAGE_PATH, LOGIN_PAGE_PATH, verifyLogin } from './session.js';
 import { onAuthSuccess, openAuthDialog } from './auth_dialog.js';
 import { bindPageShare } from '../page_share.js';
 
 const USER_BAR_HOST_ID = 'user-bar-host';
-const DEFAULT_AVATAR_PATH = '/image/auth/head.png';
 const PROFILE_PAGE_PATH = '/html/myprofile.html';
 const BRAND_NAME = 'AI Paradise';
 const BRAND_MARK = '✦';

@@ -18,7 +18,6 @@ export const MAHJONG_AUTOMATIC_DISCARD_DELAY_MS = 1000;
 
 /** 大同开局亮出的字牌和补出的花牌分开保存，各自有独立的占面子规则。 */
 export const HONOR_BANK = MahjongSpecialMeld.HonorBank;
-export const FLOWER = MahjongSpecialMeld.Flower;
 const TILE_NOT_IN_HAND = "手牌中没有足够的指定牌。";
 
 /** 报听后摸牌且只有摸切一种合法动作时，返回该弃牌。 */

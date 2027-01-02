@@ -14,7 +14,6 @@ import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
 import { AGENT_LAB_API } from '../../resources/scripts/common/agent_lab_protocol.js';
 import { arenaStage } from '../../resources/scripts/common/games/shared/arena.js';
-import { initializeAIUserManager } from '../ai_user/ai_user_manager.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
 import { hashSource } from '../features/agent_lab/agent_workspace.js';
 import { ArenaMatch } from '../features/agent_lab/arena_match.js';
@@ -34,7 +33,6 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   initializeSqliteManager(':memory:');
   initializeUploadManager(directory);
   initializeLoginManager();
-  initializeAIUserManager();
   await initializeAgentManager({ storageDirectory: ':memory:', llmConfig: new LLMConfig([provider]) });
   const manager = getAgentManager(), db = getSqliteManager();
   const lab = new AgentLab();

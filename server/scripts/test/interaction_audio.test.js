@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { INTERACTION_SPEAK, InteractionGameOutput } from "../../resources/scripts/common/games/interaction/index.js";
-import { INTERACTION_AUDIO, validateInteractionAudio } from "../../resources/scripts/common/games/interaction/interaction_audio.js";
+import { GAME_AUDIO, validateGameAudio } from "../../resources/scripts/common/games/shared/game_audio.js";
 import { UndercoverGame, UndercoverGameInput, UndercoverGameOutput } from "../../resources/scripts/common/games/interaction/undercover/index.js";
 
 const ids = ["audio-seat-1", "audio-seat-2", "audio-seat-3", "audio-seat-4"];
@@ -41,20 +41,20 @@ test("互动音频回放按动作保存并在重放推进时读取，状态不�
 });
 
 test("互动音频格式、决策类型与总量均受限制，旧回放仍可播放", () => {
-  assert.deepEqual(validateInteractionAudio(audio), { ...audio, byteLength: 3 });
-  assert.deepEqual(INTERACTION_AUDIO, {
+  assert.deepEqual(validateGameAudio(audio), { ...audio, byteLength: 3 });
+  assert.deepEqual(GAME_AUDIO, {
     sampleRate: 16000, maxSeconds: 30, maxClipBytes: 1024 * 1024, maxMatchBytes: 32 * 1024 * 1024,
   });
-  const nearLimit = Buffer.alloc(INTERACTION_AUDIO.maxClipBytes - 1).toString("base64");
-  assert.equal(validateInteractionAudio({ mimeType: "audio/mpeg", data: nearLimit }).byteLength,
-    INTERACTION_AUDIO.maxClipBytes - 1);
+  const nearLimit = Buffer.alloc(GAME_AUDIO.maxClipBytes - 1).toString("base64");
+  assert.equal(validateGameAudio({ mimeType: "audio/mpeg", data: nearLimit }).byteLength,
+    GAME_AUDIO.maxClipBytes - 1);
   for (const invalid of [
     { mimeType: "audio/ogg", data: audio.data },
     { mimeType: "audio/wav;evil=1", data: audio.data },
     { mimeType: "audio/wav", data: "AQI=" + "!" },
     { mimeType: "audio/wav", data: "data:audio/wav;base64,AQID" },
     { mimeType: "audio/wav", data: "A".repeat(2 * 1024 * 1024) },
-  ]) assert.throws(() => validateInteractionAudio(invalid));
+  ]) assert.throws(() => validateGameAudio(invalid));
 
   const game = createGame();
   const request = game.getState(ids[0]).self.request;

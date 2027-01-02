@@ -13,7 +13,6 @@ import { getAgentManager, initializeAgentManager } from '../../lilanode/server/s
 import { LLMConfig } from '../../lilanode/server/scripts/llm_apis/config.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
-import { initializeAIUserManager } from '../ai_user/ai_user_manager.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
 import { hashSource } from '../features/agent_lab/agent_workspace.js';
 import { Ra2CupMatch } from '../features/agent_lab/ra2_cup_match.js';
@@ -34,7 +33,6 @@ test('组队杯赛从三人报名到四队完赛，历史陪练隔离、硬时�
   initializeSqliteManager(':memory:');
   initializeUploadManager(directory);
   initializeLoginManager();
-  initializeAIUserManager();
   await initializeAgentManager({ storageDirectory: ':memory:', llmConfig: new LLMConfig([provider]) });
   const db = getSqliteManager(), manager = getAgentManager();
   db.models.addKey('deepseek', randomUUID());

@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import { compactCodexThread } from '../../lilanode/server/scripts/agent_tools/codex/compact.js';
 
 const THREAD_ID = '00000000-0000-4000-8000-000000000001';
-const TURN_ID = '00000000-0000-4000-8000-000000000002';
 
 async function fixture(script: string) {
   const dir = await mkdtemp(join(tmpdir(), 'codex-compact-test-'));

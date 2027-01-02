@@ -92,7 +92,7 @@ PATCH 只提交有变动的入口。`true` 表示开放，`false` 表示关闭�
 
 ### `PATCH /api/manager/users/{userId}/profile`
 
-仅适用于 AI 账号。提交 `nickname`、`gender`、`bio`，可以同时提交完整的 `gameProfiles`，省略时保留原配置。兼容只提交 `undercover` 和 `hedbanz` 的旧表单，保留已有推理人格。每项 `persona` 最长 1000 个字符，`runtime` 可选 `auto`、`mastra` 或 `codex`。非法配置返回 HTTP 400，基本资料和玩法设定均保持不变。
+仅适用于 AI 账号。提交 `nickname`、`gender`、`bio`，可以同时提交完整的 `gameProfiles`，省略时保留原配置。提交时须包含全部四种玩法，缺项或多余的键均会被拒绝。每项 `persona` 最长 1000 个字符，`runtime` 可选 `auto`、`mastra` 或 `codex`。非法配置返回 HTTP 400，基本资料和玩法设定均保持不变。
 
 ```json
 {
@@ -130,14 +130,14 @@ PATCH 只提交有变动的入口。`true` 表示开放，`false` 表示关闭�
 
 ### `POST /api/manager/reset-database`
 
-清空并重新初始化用户和登录会话数据库，随后按 `superAdministrators` 重新建立初始管理员。
+清空并重新初始化站点数据库，包括用户、会话、模型连接和首页入口设置。随后按 `superAdministrators` 重新建立初始管理员。
 
 ### `POST /api/manager/shutdown`
 
-停止 HTTP 服务器监听，并启动停机生命周期通知。当前尚未为各管理器注册实际的数据清理逻辑。
+停止接收新连接，关闭房间并等待 HTTP 请求结束，再按注册逆序释放插件、Agent 和数据库。详见[启动与停机](architecture.md#启动与停机)。
 
 ## 过期 Token 与错误响应
 
-携带已过期或数据库中不存在的 Token 时，API 返回 HTTP 401 和配置的过期错误。浏览器 API 客户端会先提示错误，再跳转到相应登录页；浏览器直接请求受保护页面时，服务器会重定向到登录页。静态非页面资源请求不会因过期 Token 而改为返回 401。
+携带已过期或数据库中不存在的 Token 时，API 返回 HTTP 401 和配置的过期错误。浏览器页面通过共用弹窗登录。首页支持 `/index.html?auth=login` 和 `/index.html?auth=register`。请求页面时服务器清除失效的 Cookie，按访客权限返回页面或 HTTP 403。插件停用时，其页面返回 HTTP 404。静态非页面资源请求不会因过期 Token 而改为返回 401。
 
 请求方法不匹配时返回 HTTP 405。JSON 请求体格式错误或个人资料无效时返回 HTTP 400。登录过期时间、路由、状态码和部分错误消息分别配置在 `auth.json` 与 `main.json` 中。

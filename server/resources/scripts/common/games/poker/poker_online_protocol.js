@@ -12,7 +12,6 @@ export const POKER_POSITIONS = Object.freeze({
 export const SEAT_TYPE = Object.freeze({ Human: "human", Bot: "bot" });
 export const RANDOM_BIDDER = "random";
 export const POKER_BOT_DELAYS = Object.freeze([0, 200, 450, 1000, 2000]);
-export const POKER_DEFAULT_BOT_DELAY = 450;
 
 /** 浏览器向大厅或当前座位发送的消息类型。 */
 export const POKER_REQUEST = Object.freeze({

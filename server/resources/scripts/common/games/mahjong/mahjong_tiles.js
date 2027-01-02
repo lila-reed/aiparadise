@@ -2,9 +2,7 @@ import { MAHJONG_DEFAULT_PLAYER_IDS, MahjongTileFamily } from "./mahjong_constan
 
 /** 数字牌编号区间：万 0..8、条 9..17、筒 18..26；字牌 27..33；花牌 34..41。 */
 export const TILE_CHARACTER_START = 0;
-export const TILE_CHARACTER_END = 8;
 export const TILE_BAMBOO_START = 9;
-export const TILE_BAMBOO_END = 17;
 export const TILE_DOT_START = 18;
 export const TILE_DOT_END = 26;
 export const TILE_HONOR_START = 27;
@@ -12,8 +10,6 @@ export const TILE_HONOR_END = 33;
 export const TILE_FLOWER_START = 34;
 export const TILE_FLOWER_END = 41;
 export const TILE_KIND_COUNT = 34;
-export const TILE_HONOR_KIND_COUNT = 7;
-export const TILE_FLOWER_KIND_COUNT = 8;
 /** 风牌按座次排列，三元牌按牌面编号排列。 */
 export const WIND_TILES = Object.freeze([27, 28, 29, 30]);
 export const RED_CENTER = 31;

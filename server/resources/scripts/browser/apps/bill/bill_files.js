@@ -19,7 +19,7 @@ const MEITUAN_READER = { kind: BILL_SOURCE.MEITUAN, parse: parseMeituanCsv };
 
 /** 仅在读取 PDF 时加载 PDF.js。 */
 async function parseFile(extension, bytes, options) {
-  if (extension === FORMAT.PDF) return (await import('./cmb_pdf.js')).parseBankPdf(bytes, options);
+  if (extension === FORMAT.PDF) return (await import('./bank_pdf.js')).parseBankPdf(bytes, options);
   const input = extension === FORMAT.CSV ? decodeInput(bytes) : bytes;
   const reader = extension === FORMAT.CSV && isMeituanCsv(input) ? MEITUAN_READER : READERS.get(extension);
   return { kind: reader.kind, rows: await reader.parse(input, options) };

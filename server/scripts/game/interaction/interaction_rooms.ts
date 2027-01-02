@@ -1,3 +1,4 @@
+import { upgradeRoomSocket } from '../room_socket.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -10,7 +11,7 @@ import {
 } from '../../../resources/scripts/common/games/interaction/interaction_online_protocol.js';
 import { createInteractionPlayerIds } from '../../../resources/scripts/common/games/interaction/interaction_rules.js';
 import { getLoginManager } from '../../login/login_manager';
-import { INTERACTION_AUDIO } from '../../../resources/scripts/common/games/interaction/interaction_audio.js';
+import { GAME_AUDIO } from '../../../resources/scripts/common/games/shared/game_audio.js';
 import { playerProfile } from '../game_players.js';
 import type { GameSpeech } from './interaction_voice.js';
 import type { PlayerProfile } from './interaction_prompt.js';
@@ -28,10 +29,9 @@ import {
 const HOST_SEAT = 'player-1';
 const HEARTBEAT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 16 * 1024;
-const MAX_VOICE_BYTES = Math.ceil(INTERACTION_AUDIO.maxClipBytes / 3) * 4 + MAX_MESSAGE_BYTES;
+const MAX_VOICE_BYTES = Math.ceil(GAME_AUDIO.maxClipBytes / 3) * 4 + MAX_MESSAGE_BYTES;
 // 多人回答同时公开时允许一局内的音频连续发送。
-const MAX_BUFFERED_BYTES = Math.ceil(INTERACTION_AUDIO.maxMatchBytes / 3) * 4 + 2 * 1024 * 1024;
-const ORIGIN_SCHEMES = new Set(['http:', 'https:']);
+const MAX_BUFFERED_BYTES = Math.ceil(GAME_AUDIO.maxMatchBytes / 3) * 4 + 2 * 1024 * 1024;
 const LOG_SOURCE = 'interaction_rooms.ts';
 
 /** 等待大厅或已分配到互动社交游戏座位的一条连接。 */
@@ -132,27 +132,8 @@ export class InteractionRooms {
   }
 
   /** 按路径接管同源 WebSocket 升级请求；非本服务路径返回 false。 */
-  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
-    const requestPath = request.url?.split('?', 1)[0];
-    if (requestPath !== INTERACTION_SOCKET_PATH) {
-      return false;
-    }
-    if (this.closed) {
-      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    try {
-      const origin = new URL(request.headers.origin ?? '');
-      if (!ORIGIN_SCHEMES.has(origin.protocol) || origin.host !== request.headers.host?.toLowerCase()) {
-        throw new Error();
-      }
-    } catch {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    this.sockets.handleUpgrade(request, socket, head, (websocket) => this.connect(request, websocket));
-    return true;
-  };
+  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean =>
+    upgradeRoomSocket(request, socket, head, INTERACTION_SOCKET_PATH, this.closed, this.sockets, websocket => this.connect(request, websocket));
 
   /** 独立挂载时对未知路径返回 404。 */
   private upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {

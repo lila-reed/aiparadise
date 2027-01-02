@@ -10,8 +10,6 @@ lerna-debug.log*
 package-lock.json
 package.json
 !server/lilanode/package.json
-!aigameassistant/server/lilanode/package.json
-!aigameassistant/package.json
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json

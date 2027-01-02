@@ -5,7 +5,7 @@ import { RA2_CUP_MAP, RA2_RESULT, RA2_TOOLS } from '../../../resources/scripts/c
 import { cupGameNumber, cupStandings } from '../../../resources/scripts/common/games/ra2/ra2_cup.js';
 import type { GameAgentInput } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_manager.js';
 import { hashSource, type AgentWorkspace } from './agent_workspace.js';
-import { Ra2CupClock } from './ra2_cup_clock.js';
+import type { CompetitionClock } from './competition_clock.js';
 import {
   ADAPTIVE, ADAPTIVE_TEAM, CUP_PLAN, CUP_STAGES, cupNames, cupSeats, cupSource, defaultPlan, versionId, type CupRecord, type CupRun,
 } from './ra2_cup_field.js';
@@ -36,7 +36,7 @@ export class Ra2CupProgram {
   private readonly knownOpponent: number | undefined;
   /** 仅显示训练进度，不向选手暴露任意其他席位的实时状态。 */
   readonly training = new Map<string, { side: string; tick: number; finished: boolean }>();
-  clock?: Ra2CupClock;
+  clock?: CompetitionClock;
 
   constructor(
     readonly cup: CupRecord, readonly run: CupRun, readonly root: AgentWorkspace, readonly workspace: AgentWorkspace,

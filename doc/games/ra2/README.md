@@ -70,7 +70,7 @@ node server/scripts/main.js
 
 ## 接口与排查
 
-下表路径以 `/api/agent-lab/ra2-matches` 为根。与[实验台](../../ai/agent-draft/README.md)共用会话、调用预算和单用户并发限制。比赛归档目录为 `.bin/ra2_matches/`，含私有模型任务信息，请勿提交或公开目录。
+下表路径以 `/api/agent-lab/ra2-matches` 为根。与[实验台](../../ai/agent_lab/README.md)共用会话、调用预算和单用户并发限制。比赛归档目录为 `.bin/ra2_matches/`，含私有模型任务信息，请勿提交或公开目录。
 
 | 方法和路径 | 说明 |
 | --- | --- |

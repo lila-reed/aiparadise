@@ -1,3 +1,4 @@
+import { upgradeRoomSocket } from '../room_socket.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -18,7 +19,6 @@ const HEARTBEAT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 8 * 1024;
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
 const RANDOM_RANGE = 2 ** 32;
-const ORIGINS = new Set(['http:', 'https:']);
 type Frame = Record<string, unknown>;
 type Move = Parameters<BoardGame['submitAction']>[1];
 
@@ -83,19 +83,8 @@ export class BoardRooms {
   }
 
   /** 独立测试和宿主插件使用同一套升级检查。 */
-  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
-    if (request.url?.split('?', 1)[0] !== BOARD_SOCKET_PATH) return false;
-    if (this.closed) { socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); return true; }
-    try {
-      const origin = new URL(request.headers.origin ?? '');
-      if (!ORIGINS.has(origin.protocol) || origin.host !== request.headers.host?.toLowerCase()) throw new Error();
-    } catch {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    this.sockets.handleUpgrade(request, socket, head, websocket => this.connect(request, websocket));
-    return true;
-  };
+  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean =>
+    upgradeRoomSocket(request, socket, head, BOARD_SOCKET_PATH, this.closed, this.sockets, websocket => this.connect(request, websocket));
 
   /** 停机时不等待正在计算的棋局。 */
   close(): void {

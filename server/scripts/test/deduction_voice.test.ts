@@ -6,7 +6,7 @@ import { deductionPlayerIds } from '../../resources/scripts/common/games/deducti
 import { DeductionMatch, parseRoomSettings } from '../game/deduction/deduction_match.js';
 import { fallbackDeductionDecision, type DeductionView } from '../game/deduction/deduction_prompt.js';
 import type { GameSpeech } from '../game/game_voice.js';
-import { recording } from './game_recording.js';
+import { recording } from './fixtures/game_recording.js';
 
 const ids = deductionPlayerIds(5);
 const settings = { mode: 'avalon', playerCount: 5, aiUserIds: [null, null, null, null, 5], asrId: 8 };

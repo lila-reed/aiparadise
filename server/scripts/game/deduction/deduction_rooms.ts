@@ -1,3 +1,4 @@
+import { upgradeRoomSocket } from '../room_socket.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -17,7 +18,6 @@ const HEARTBEAT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 16 * 1024;
 const MAX_VOICE_BYTES = Math.ceil(GAME_AUDIO.maxClipBytes / 3) * 4 + MAX_MESSAGE_BYTES;
 const MAX_BUFFERED_BYTES = Math.ceil(GAME_AUDIO.maxMatchBytes / 3) * 4 + 2 * 1024 * 1024;
-const ORIGIN_SCHEMES = new Set(['http:', 'https:']);
 type RoomAgents = Pick<DeductionAgents, 'list' | 'requirePlayer' | 'decide'>;
 
 /** 一条大厅 WebSocket 与它持有的座位。 */
@@ -83,22 +83,8 @@ export class DeductionRooms {
   }
 
   /** 将同源连接升级为推理房间长连接。 */
-  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
-    if (request.url?.split('?', 1)[0] !== DEDUCTION_SOCKET_PATH) return false;
-    if (this.closed) {
-      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    try {
-      const origin = new URL(request.headers.origin ?? '');
-      if (!ORIGIN_SCHEMES.has(origin.protocol) || origin.host !== request.headers.host?.toLowerCase()) throw new Error();
-    } catch {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    this.sockets.handleUpgrade(request, socket, head, (websocket) => this.connect(request, websocket));
-    return true;
-  };
+  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean =>
+    upgradeRoomSocket(request, socket, head, DEDUCTION_SOCKET_PATH, this.closed, this.sockets, websocket => this.connect(request, websocket));
 
   /** 独立挂载时，只响应推理房间路径。 */
   private upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {

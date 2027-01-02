@@ -1,3 +1,4 @@
+import { upgradeRoomSocket } from '../room_socket.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -15,7 +16,6 @@ const HOST_SEAT = 'south';
 const HEARTBEAT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 16 * 1024;
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
-const ORIGIN_SCHEMES = new Set(['http:', 'https:']);
 const LOG_SOURCE = 'poker_rooms.ts';
 
 /** 等待大厅或已经分配座位的一条连接。 */
@@ -87,25 +87,8 @@ export class PokerRooms {
   }
 
   /** 拒绝跨站请求，防止其他网站借用浏览器的登录 Cookie。 */
-  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
-    const requestPath = request.url?.split('?', 1)[0];
-    if (requestPath !== POKER_SOCKET_PATH) {
-      return false;
-    }
-    if (this.closed) {
-      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    try {
-      const origin = new URL(request.headers.origin ?? '');
-      if (!ORIGIN_SCHEMES.has(origin.protocol) || origin.host !== request.headers.host?.toLowerCase()) throw new Error();
-    } catch {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      return true;
-    }
-    this.sockets.handleUpgrade(request, socket, head, websocket => this.connect(request, websocket));
-    return true;
-  };
+  public handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): boolean =>
+    upgradeRoomSocket(request, socket, head, POKER_SOCKET_PATH, this.closed, this.sockets, websocket => this.connect(request, websocket));
 
   /** 独立挂载时对未知路径返回 404。 */
   private upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {

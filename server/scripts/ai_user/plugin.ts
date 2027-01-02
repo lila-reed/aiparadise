@@ -9,9 +9,8 @@ export const AI_USERS: Plugin = {
   http: {
     root: auth.managerAIUsersPath,
     create() {
-      const users: typeof import('./ai_user_manager.js') = require('./ai_user_manager.ts');
-      users.initializeAIUserManager();
-      const manager = users.getAIUserManager();
+      const { AIUserManager }: typeof import('./ai_user_manager.js') = require('./ai_user_manager.ts');
+      const manager = new AIUserManager();
       const actionPath = /^\/([A-Za-z0-9_-]+)\/([^/]+)$/;
       return {
         /** 列表和资源允许公开读取，创建角色由管理器校验管理员权限。 */

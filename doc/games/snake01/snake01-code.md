@@ -1,6 +1,6 @@
 # Snake01 JavaScript Core
 
-跨阶段参赛、复盘和挑战历史对手见[多阶段编程赛](../../ai/agent-draft/arena.md)。Agent 可查阅[混战战术手册](arena_guide.md)。
+跨阶段参赛、复盘和挑战历史对手见[多阶段编程赛](../../ai/agent_lab/arena.md)。Agent 可查阅[混战战术手册](arena_guide.md)。
 
 Snake01 的 JavaScript 实现使用原生 ECMAScript Modules，不依赖 Unity、Node.js 专属 API 或第三方包。相同的模块可由现代浏览器和 Node.js 导入；ES module 本身启用严格模式，各模块只通过显式导出和导入共享类型。
 
@@ -90,7 +90,7 @@ replay.advanceTurn();
 在仓库根目录运行：
 
 ```sh
-node.exe --test server/resources/scripts/common/games/snake01/test/snakeGame.test.js
+node --test server/scripts/test/snake_game.test.js
 ```
 
 测试使用 Node.js 内建的 `node:test`，无需安装依赖。测试覆盖移动、豆子生成与增长、墙体和身体碰撞、同格碰撞以及录像序列化与回放。

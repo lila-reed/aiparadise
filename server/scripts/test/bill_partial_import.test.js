@@ -6,7 +6,7 @@ const { exportBillJson, parseBillJson } = require('../../resources/scripts/commo
 const { parseWeChatXlsx } = require('../../resources/scripts/browser/apps/bill/wechat_xlsx.js');
 const { BILL_SOURCE, mergeBills } = require('../../resources/scripts/common/apps/bill/bill_merge.js');
 const { prepareBill, summarizeBill } = require('../../resources/scripts/common/apps/bill/bill_summary.js');
-const { makeBillFixtureFiles } = require('./bill_fixture_files.js');
+const { makeBillFixtureFiles, parseFixturePdf } = require('./fixtures/bill_fixture_files.js');
 const { read, write, utils } = require('../../resources/scripts/vendor/sheetjs/xlsx.js');
 
 const HEADER = '交易时间,交易分类,收/支,金额,商品说明';
@@ -72,15 +72,7 @@ test('自制 CSV、XLSX 和 PDF 文件跳过坏行，追加与去重只处理有
   // 替换测试 PDF 第二笔金额的首个字形，保持内容流长度和偏移不变。
   const bytes = Buffer.from(files.cmb.toString('ascii')
     .replace(/(156 513\.5 Tm <)\w{4}/, (_, start) => start + '0001'), 'ascii');
-  const previous = globalThis.DOMMatrix;
-  if (!previous) globalThis.DOMMatrix = class DOMMatrix {};
-  let bank;
-  try {
-    const { parseBankPdf } = await import('../../resources/scripts/browser/apps/bill/cmb_pdf.js');
-    bank = await parseBankPdf(bytes, options);
-  } finally {
-    if (!previous) delete globalThis.DOMMatrix;
-  }
+  const bank = await parseFixturePdf(bytes, options);
   assert.equal(options.issues.length, 4);
   assert.deepEqual([alipay.length, meituan.length, wechat.length, bank.rows.length], [1, 4, 1, 2]);
   const sources = [{ kind: BILL_SOURCE.ALIPAY, rows: alipay }, { kind: BILL_SOURCE.MEITUAN, rows: meituan },

@@ -14,8 +14,7 @@ const DISPLAY_LOCALE = 'zh-CN';
 const ARIA_CURRENT = 'aria-current';
 const INPUT_STATUS = {
   loading: '正在读取 Agent 参数…',
-  recorded: '任务创建时保存的原始参数。',
-  current: '该历史任务未保存原始参数。以下为按当前配置重建的参数。',
+  recorded: '该任务保存的参数快照。',
 };
 const STATUS_LABEL = {
   [AGENT_RUN_STATUS.queued]: '排队中',
@@ -285,7 +284,7 @@ function schedule(id, delay) {
   nextPoll = setTimeout(() => { void refreshRun(id); }, delay);
 }
 
-/** 按需读取当前任务的参数，并标注参数来源。 */
+/** 按需读取当前任务的参数快照。 */
 async function showAgentInput() {
   const id = selected;
   const { agentInputDialog, agentInputStatus, agentInputJson } = view;
@@ -295,9 +294,9 @@ async function showAgentInput() {
   agentInputJson.hidden = true;
   agentInputDialog.showModal();
   try {
-    const { input, recorded } = await api(runPath(id, AGENT_LAB_API.input));
+    const { input } = await api(runPath(id, AGENT_LAB_API.input));
     if (selected !== id || !agentInputDialog.open) return;
-    agentInputStatus.textContent = recorded ? INPUT_STATUS.recorded : INPUT_STATUS.current;
+    agentInputStatus.textContent = INPUT_STATUS.recorded;
     agentInputJson.textContent = JSON.stringify(input, null, JSON_INDENT);
     agentInputJson.hidden = false;
   } catch (error) {

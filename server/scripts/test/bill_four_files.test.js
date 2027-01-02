@@ -8,7 +8,7 @@ const { parseMeituanCsv } = require('../../resources/scripts/common/apps/bill/me
 const { BILL_SOURCE, mergeBills } = require('../../resources/scripts/common/apps/bill/bill_merge.js');
 const { prepareBill, summarizeBill } = require('../../resources/scripts/common/apps/bill/bill_summary.js');
 const { parseWeChatXlsx } = require('../../resources/scripts/browser/apps/bill/wechat_xlsx.js');
-const { makeBillFixtureFiles, writeBillFixtureFiles } = require('./bill_fixture_files.js');
+const { makeBillFixtureFiles, writeBillFixtureFiles, parseFixturePdf } = require('./fixtures/bill_fixture_files.js');
 
 test('四种虚构文件均为可导入字节，覆盖美团订单、渠道、银行卡与退款', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bill-four-files-'));
@@ -27,18 +27,8 @@ test('四种虚构文件均为可导入字节，覆盖美团订单、渠道、�
     const meituan = parseMeituanCsv(meituanBytes);
     const alipay = parseAlipayCsv(alipayBytes);
     const wechat = parseWeChatXlsx(wechatBytes);
-    let cmb;
-    const globals = ['DOMMatrix', 'ImageData', 'Path2D'].map(name => [name, globalThis[name]]);
-    if (!globalThis.DOMMatrix) globalThis.DOMMatrix = class DOMMatrix {};
-    try {
-      const { parseCmbPdf } = await import('../../resources/scripts/browser/apps/bill/cmb_pdf.js');
-      cmb = await parseCmbPdf(cmbBytes);
-    } finally {
-      for (const [name, value] of globals) {
-        if (value === undefined) delete globalThis[name];
-        else globalThis[name] = value;
-      }
-    }
+    const { rows: cmb, kind } = await parseFixturePdf(cmbBytes);
+    assert.equal(kind, BILL_SOURCE.CMB);
 
     assert.equal(meituan.length, 5);
     assert.equal(meituan[0].time, '2026-05-02 12:00:03');

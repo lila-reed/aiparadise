@@ -1,6 +1,6 @@
 # 坦克大战
 
-[多阶段编程赛](../../ai/agent-draft/arena.md)可在不同阶段换地图和赛制，用往轮参赛 Bot 训练，按局复盘，下载整届存档或进入本地对战亲自挑战。AI 选手可查阅[战术手册](arena_guide.md)。
+[多阶段编程赛](../../ai/agent_lab/arena.md)可在不同阶段换地图和赛制，用往轮参赛 Bot 训练，按局复盘，下载整届存档或进入本地对战亲自挑战。AI 选手可查阅[战术手册](arena_guide.md)。
 
 从首页的「游戏入口」打开[本地对战](../../../server/resources/html/tank.html)，或在「AI 赛事」打开[贪吃蛇与坦克大战](../../../server/resources/html/agent_arena.html)，切换到「坦克大战」。本地游戏无需登录或模型。玩法借鉴[参考项目](https://github.com/nightowl-builds/tank-battle)的俯视驾驶、弹射炮火和多人分队，地图、物理、界面及程序接口由本站实现。具体判定见[规则与 Bot 接口](tank_rules.md)。
 
@@ -37,5 +37,5 @@
 
 - 本地战场可导出已进行的对局，编程赛可下载整套录像或单局。两者和[实验台](../../../server/resources/html/agent_lab.html)导出的坦克录像都可在「本地对战 → 导入录像」中播放。可选局、暂停、调速和拖动进度。导入仅重演输入，不运行选手程序。录像包含参赛用户名和昵称，分享前先检查。
 - [共享引擎](../../../server/resources/scripts/common/games/tank/tank_engine.js)负责物理与结算。[对局和输入录像](../../../server/resources/scripts/common/games/tank/tank_match.js)对接 [GameInput](../../../server/resources/scripts/common/games/shared/game_ports.js)。[基准 Bot](../../../server/resources/scripts/common/games/tank/tank_bot.js)负责追击、绕障、躲弹和道具使用。[赛程](../../../server/resources/scripts/common/games/tank/tank_tournament.js)生成出生顺序并统计名次。
-- [宿主配置](../../../server/config/agents/tank.json)声明工具、提示和预算。[模拟适配器](../../../server/scripts/features/agent_lab/tank_simulation.ts)读取本目录的规则、[接口示例](../../../server/resources/scripts/common/games/tank/tank_bot_api.js)和基准程序。每局由独立 Worker 执行，候选源码仅进入各席位的 QuickJS 实例。API、归档及模型调用方式见[实验台手册](../../ai/agent-draft/README.md)。
+- [宿主配置](../../../server/config/agents/tank.json)声明工具、提示和预算。[模拟适配器](../../../server/scripts/features/agent_lab/tank_simulation.ts)读取本目录的规则、[接口示例](../../../server/resources/scripts/common/games/tank/tank_bot_api.js)和基准程序。每局由独立 Worker 执行，候选源码仅进入各席位的 QuickJS 实例。API、归档及模型调用方式见[实验台手册](../../ai/agent_lab/README.md)。
 - 在仓库根目录运行 `node --import tsx --test server/scripts/test/tank*.test.*`，可离线检查引擎、真人与 Bot 混合输入、沙箱、赛制、双后端模拟模型和录像一致性。完整检查运行 `node scripts/check_project.cjs`。

@@ -41,9 +41,9 @@
 
 ## 首页入口开放设置
 
-首页将角色、聊天、录音棚与实验室放在「AI 家园」，编程比赛放在「AI 赛事」。贪吃蛇与坦克大战共用一个赛事入口。配置里的 `relatedPages` 声明单场模板和旧书签页面，它们跟随赛事入口的插件开关与访问权限，原先单独的权限覆盖不再生效。
+首页将角色、聊天、录音棚与实验室放在「AI 家园」，编程比赛放在「AI 赛事」。贪吃蛇与坦克大战共用一个赛事入口。配置里的 `relatedPages` 声明单场模板，模板跟随赛事入口的插件开关与访问权限。
 
-管理员有两个专用入口。[系统设置](../../server/resources/html/manager.html)管理用户、首页入口和系统操作。[AI 设置](../../server/resources/html/ai_settings.html)管理模型、搜索及语音服务，停用 `model_admin` 后隐藏并关闭。旧管理页的 AI 面板书签会跳转到新页面。
+管理员有两个专用入口。[系统设置](../../server/resources/html/manager.html)管理用户、首页入口和系统操作。[AI 设置](../../server/resources/html/ai_settings.html)管理模型、搜索及语音服务，停用 `model_admin` 后隐藏并关闭。
 
 超级管理员在“系统设置 → 首页入口”中按分组选择“开放”“关闭”或“跟随配置”，点击“保存更改”后生效。普通用户和游客刷新首页即可看到变化。关闭站内入口也会禁止直接打开对应页面（HTTP 403），关闭外链只隐藏首页链接。管理员仍按 `allowAdmin` 访问，管理后台本身和仅限管理员的资源不提供开放选项。
 
@@ -69,7 +69,7 @@
 
 1. [插件宿主](../../server/scripts/platform/plugin_host.ts)校验[清单](../../server/scripts/platform/catalog.ts)和配置。[静态服务](../../server/scripts/platform/resources.js)读取[门户](../../server/resources/config/portal.json)，将页面映射到真实路径。
 2. 初始化 SQLite、上传和账号服务。[装配器](../../server/scripts/platform/application.ts)按需加载模型目录。只有 `agents` 和 `gameAgents` 会初始化 AgentManager，只有 `gameAgents` 需要编程比赛配置。
-3. HTTP 先查账号路由，再按完整路径段分发给插件，最后尝试静态资源。WebSocket 由单个监听器按路径分发。外部配置只接受清单内的 ID，不能指定待执行文件。
+3. HTTP 先查账号路由，再按完整路径段分发给插件，最后尝试静态资源。WebSocket 由单个监听器按路径分发。五类房间共用[升级检查](../../server/scripts/game/room_socket.ts)，再分别处理会话与座位，详见[重连回归](room_reconnect.md)。外部配置只接受清单内的 ID，不能指定待执行文件。
 4. 管理员停机时先关闭房间并等待 HTTP 请求完成，再按注册逆序停止插件、Agent 和数据库。装配或监听失败也会清理已挂载的实例。单个清理操作失败不会跳过其他模块。
 
 ## 新增一个功能

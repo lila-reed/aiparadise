@@ -2,7 +2,6 @@
   "port": 3000,
   "disabledPlugins": [],
   "successStatusCode": 200,
-  "redirectStatusCode": 302,
   "resourceRoot": "../resources",
   "databaseRoot": "../../.bin",
   "databaseFileName": "aiparadise.sqlite",

@@ -14,7 +14,6 @@ import { getAgentManager, initializeAgentManager } from '../../lilanode/server/s
 import { LLMConfig } from '../../lilanode/server/scripts/llm_apis/config.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
-import { initializeAIUserManager } from '../ai_user/ai_user_manager.js';
 import { AgentLab } from '../features/agent_lab/agent_lab.js';
 import { initializeLoginManager } from '../login/login_manager.js';
 import { initializeUploadManager } from '../utility/upload_manager.js';
@@ -38,7 +37,6 @@ test('坦克比赛与实验台按游戏、发起者隔离，双后端交卷后�
   initializeSqliteManager(':memory:');
   initializeUploadManager(directory);
   initializeLoginManager();
-  initializeAIUserManager();
   await initializeAgentManager({ storageDirectory: ':memory:', llmConfig: new LLMConfig([provider]) });
   const manager = getAgentManager();
   const db = getSqliteManager();

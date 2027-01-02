@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { ASR_MODELS, ASR_REGIONS } from '../../../resources/scripts/common/model_admin_protocol.js';
 import { createQwenRecognition } from '../../../lilanode/server/scripts/speech/recognition.js';
 import type { QwenRecognitionFormat, QwenRecognitionModel, QwenRecognitionRegion } from '../../../lilanode/server/scripts/speech/recognition.js';
-import { EUserRole } from '../../../lilanode/server/scripts/sqlite/user.data.js';
 import { getSqliteManager, registerSqliteExtension } from '../../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 
 const EXTENSION = 'asr_admin';

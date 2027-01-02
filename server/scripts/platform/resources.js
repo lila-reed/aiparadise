@@ -74,7 +74,7 @@ async function loadPortal(realResourceRoot, host, getOverride = () => null) {
         const resource = path.relative(realResourceRoot, file).split(path.sep).join('/').toLowerCase();
         const adminOnly = entry.path === managerPagePath || host.resource(resource)?.adminOnly;
         const page = adminOnly ? { ...entry, allowUser: false } : current;
-        // 同一入口附带的单场模板和旧书签共享开关，不生成额外的首页卡片。
+        // 同一入口附带的单场模板共享开关，不生成额外的首页卡片。
         for (const route of [entry.path, ...relatedPages]) {
           if (!/^\/html\/[\w.-]+\.html$/.test(route)) throw new Error(`关联页面路径无效：${route}`);
           const target = route === entry.path ? file : await fs.promises.realpath(path.join(realResourceRoot, route));
@@ -237,8 +237,6 @@ async function serveUploadedFile(request, response, uploadRoot, requestPath, mai
 
 /** 在账号接口和插件都未命中后处理静态页面与上传资源。 */
 function resourceHandler({ mainConfig, authConfig, loginManager, uploadRoot, uploadManager, realResourceRoot, portal }) {
-  const authPagePaths = new Set([authConfig.loginPagePath, authConfig.registerPagePath, authConfig.managerLoginPagePath]);
-
   /** 页面清除失效的 Cookie，其他请求沿用登录过滤器的响应。 */
   return function handleResource(request, response, requestUrl) {
     const requestPath = requestUrl.pathname;
@@ -246,10 +244,9 @@ function resourceHandler({ mainConfig, authConfig, loginManager, uploadRoot, upl
     const requestedExtension = path.extname(requestPath).toLowerCase();
     const isResourceRequest = Object.hasOwn(mainConfig.contentTypes, requestedExtension) &&
       !mainConfig.pageFileExtensions.includes(requestedExtension);
-    const isAuthPageRequest = authPagePaths.has(requestPath);
     const isPageRequest = mainConfig.pageFileExtensions.includes(requestedExtension) ||
       (requestedExtension === '' && request.headers[HTTP_HEADER_ACCEPT]?.includes('text/html'));
-    if (expiredResponse !== undefined && !isResourceRequest && !isPageRequest && !isAuthPageRequest) {
+    if (expiredResponse !== undefined && !isResourceRequest && !isPageRequest) {
       response.writeHead(expiredResponse.statusCode, expiredResponse.headers).end(expiredResponse.body);
       return;
     }

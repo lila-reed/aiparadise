@@ -15,17 +15,13 @@ interface GameProfile {
   runtime: GameRuntime;
 }
 export type GameProfiles = Record<GameKey, GameProfile>;
-const LEGACY_GAME_PROFILE_KEYS = ['undercover', 'hedbanz'] as const;
-type SubmittedGameProfiles = GameProfiles | Pick<GameProfiles, typeof LEGACY_GAME_PROFILE_KEYS[number]>;
 
 /** 仅接受完整且无多余字段的配置，防止一次不完整的写入清空其他玩法。 */
-export function isValidGameProfiles(value: unknown): value is SubmittedGameProfiles {
+export function isValidGameProfiles(value: unknown): value is GameProfiles {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const keys = Object.keys(value);
-  if (keys.length !== GAME_PROFILE_KEYS.length && keys.length !== LEGACY_GAME_PROFILE_KEYS.length) return false;
-  const acceptedKeys = keys.length === LEGACY_GAME_PROFILE_KEYS.length ? LEGACY_GAME_PROFILE_KEYS : GAME_PROFILE_KEYS;
-  if (!acceptedKeys.every(key => keys.includes(key))) return false;
-  return acceptedKeys.every(key => {
+  if (Object.keys(value).length !== GAME_PROFILE_KEYS.length) return false;
+  return GAME_PROFILE_KEYS.every(key => {
+    if (!Object.hasOwn(value, key)) return false;
     const profile = (value as Record<string, unknown>)[key];
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return false;
     return Object.keys(profile).length === 2 && 'persona' in profile && 'runtime' in profile
@@ -62,12 +58,9 @@ function createGameProfileStore(database: SqliteDatabase) {
     read(userId: number): GameProfiles {
       const rows = database.prepare('SELECT game_key, persona, runtime FROM user_game_profiles WHERE user_id = ?')
         .all(userId) as (GameProfile & { game_key: GameKey })[];
-      const profiles: GameProfiles = {
-        undercover: { persona: '', runtime: 'auto' },
-        hedbanz: { persona: '', runtime: 'auto' },
-        werewolf: { persona: '', runtime: 'auto' },
-        avalon: { persona: '', runtime: 'auto' },
-      };
+      const profiles = Object.fromEntries(
+        GAME_PROFILE_KEYS.map(key => [key, { persona: '', runtime: 'auto' }]),
+      ) as GameProfiles;
       for (const { game_key, persona, runtime } of rows) {
         if (GAME_PROFILE_KEYS.includes(game_key)) profiles[game_key] = { persona, runtime };
       }
@@ -97,7 +90,7 @@ export function readGameProfiles(userId: number): GameProfiles {
   return getSqliteManager().extension<ReturnType<typeof createGameProfileStore>>(EXTENSION).read(userId);
 }
 
-/** 兼容只更新基本资料的旧版表单，不覆盖未提交的设定。 */
+/** 只更新基本资料时无需写入玩法设定。 */
 export function saveAIProfile(userId: number, profiles: GameProfiles | undefined, updateProfile: () => void) {
   if (profiles === undefined) return updateProfile();
   getSqliteManager().extension<ReturnType<typeof createGameProfileStore>>(EXTENSION).save(userId, profiles, updateProfile);

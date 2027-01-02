@@ -364,13 +364,11 @@ class LoginManager {
     const user = this.getEditableAIUser(userId);
     if ('statusCode' in user) return user;
     const { nickname, gender, bio } = body;
-    // 旧版表单仅包含两项互动玩法，合并时保留已有的推理人格。
-    const completeProfiles = gameProfiles === undefined ? undefined : { ...readGameProfiles(userId), ...gameProfiles };
-    saveAIProfile(userId, completeProfiles, () => {
+    saveAIProfile(userId, gameProfiles, () => {
       this.sqliteManager.updateUserProfile(userId, nickname, gender, bio);
     });
     getLogManager().info(LOG_SOURCE_FILE, '管理员已更新 AI 用户资料', { userId });
-    return this.createAdminOperationResponse({ user: { ...user, nickname, gender, bio, gameProfiles: completeProfiles ?? readGameProfiles(userId) } });
+    return this.createAdminOperationResponse({ user: { ...user, nickname, gender, bio, gameProfiles: gameProfiles ?? readGameProfiles(userId) } });
   }
 
   /** 允许超级管理员替换 AI Agent 的头像，并清理被替换的上传文件。 */

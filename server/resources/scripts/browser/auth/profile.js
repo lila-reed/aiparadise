@@ -1,3 +1,4 @@
+import { DEFAULT_AVATAR_PATH, ROLE_NAMES } from './user_display.js';
 import { bindPasswordWarning } from './password_warning.js';
 import { HOME_PAGE_PATH, logout } from './session.js';
 import { openAuthDialog } from './auth_dialog.js';
@@ -11,14 +12,6 @@ const METHOD_POST = 'POST';
 const METHOD_DELETE = 'DELETE';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const EXPIRED_STATUS_CODE = 401;
-const DEFAULT_AVATAR_PATH = '/image/auth/head.png';
-const ROLE_NAMES = {
-  super_administrator: '超级管理员',
-  ordinary_user: '普通用户',
-  ai_agent: 'AI Agent',
-  bot: 'Bot',
-  other: '其他',
-};
 
 /** 请求账户接口，过期时在本页重新登录。 */
 async function profileRequest(url, options = {}) {
