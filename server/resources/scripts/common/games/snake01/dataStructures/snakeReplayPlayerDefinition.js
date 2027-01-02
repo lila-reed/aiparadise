@@ -20,6 +20,7 @@ export class SnakeReplayPlayerDefinition {
     player.playerId = value.playerId;
     player.username = value.username;
     player.nickname = value.nickname;
+    if (value.teamId !== undefined) player.teamId = value.teamId;
     player.initialX = value.initialX;
     player.initialY = value.initialY;
     player.initialDirection = value.initialDirection;

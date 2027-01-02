@@ -32,7 +32,7 @@ function readArenaInput(settings: unknown, rules: unknown, seats: ArenaSeat[], f
   if (fixture.map !== 'board') throw new RangeError('Snake01 只支持 board 地图。');
   if (!Number.isSafeInteger(fixture.seed) || fixture.seed < 0 || fixture.seed > 0xffffffff) throw new RangeError('赛场随机种子无效。');
   if (fixture.teams.length !== seatCount || fixture.teams.some(team => !Number.isSafeInteger(team) || team < 1)
-    || new Set(fixture.teams).size !== seatCount) throw new RangeError('贪吃蛇混战必须由互不组队的单人队伍组成。');
+    || new Set(fixture.teams).size < 2) throw new RangeError('贪吃蛇赛场至少需要两支有效队伍。');
   const ids = new Set<string>();
   for (const seat of seats) {
     if (!seat || typeof seat.playerId !== 'string' || !seat.playerId || seat.playerId.length > 100
@@ -120,6 +120,7 @@ function safeRosterPlayer(value: unknown) {
   return {
     playerId: boundedText(item.playerId), username: boundedText(item.username),
     nickname: boundedText(item.nickname), spawn,
+    ...(Number.isSafeInteger(item.teamId) && (item.teamId as number) > 0 ? { teamId: item.teamId } : {}),
     startingDirection: boundedInteger(item.initialDirection, 0, 3),
   };
 }
@@ -135,6 +136,7 @@ export function readSnakeArenaReplay(replay: Record<string, unknown>, seat: numb
     ? replay.players.slice(0, MAX_ANALYSIS_PLAYERS).map(safeRosterPlayer).filter(Boolean) : [];
   if (seat >= players.length) throw new RangeError('录像中没有指定席位。');
   const knownPlayerIds = new Set(players.map(player => player!.playerId).filter(Boolean));
+  const teamById = new Map(players.map(player => [player!.playerId, player!.teamId]));
   const turns = Array.isArray(replay.turns) ? replay.turns : [];
   const start = Math.min(from - 1, turns.length);
   const end = Math.min(turns.length, start + Math.min(count, MAX_ANALYSIS_TURNS));
@@ -144,6 +146,7 @@ export function readSnakeArenaReplay(replay: Record<string, unknown>, seat: numb
     const states = Array.isArray(turn.players)
       ? turn.players.slice(0, MAX_ANALYSIS_PLAYERS).map(safePlayer)
         .filter((player): player is NonNullable<ReturnType<typeof safePlayer>> => player !== null)
+        .map(player => ({ ...player, teamId: teamById.get(player.playerId) }))
       : [];
     const turnsById = new Map<string, Record<string, unknown>>();
     for (const action of Array.isArray(turn.playerTurns) ? turn.playerTurns.slice(0, MAX_ANALYSIS_PLAYERS) : []) {
@@ -184,7 +187,7 @@ export function readSnakeArenaReplay(replay: Record<string, unknown>, seat: numb
         const distance = Math.abs(player!.x - target.x) + Math.abs(player!.y - target.y);
         const nearbySegments = player!.segments.filter(segment => segment
           && Math.abs(segment.x - target.x) + Math.abs(segment.y - target.y) <= dangerRadius);
-        return { playerId: player!.playerId, distance, alive: player!.alive, direction: player!.direction,
+        return { playerId: player!.playerId, teamId: teamById.get(player!.playerId), distance, alive: player!.alive, direction: player!.direction,
           length: player!.length, segments: nearbySegments,
           action: actions.get(player!.playerId) ?? null };
       }).sort((a, b) => a.distance - b.distance).slice(0, 4) : [];

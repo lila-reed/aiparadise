@@ -388,6 +388,62 @@ test('阶段改稿只邀请晋级者，实战版本可作黑盒陪练，续赛�
   assert.deepEqual(await resumed.prepare(games[3], games.slice(0, 3), originals.slice()), games[3].versions);
 });
 
+test('新赛程按完整轮改稿，旧档按局改稿，续赛不重复发放', async t => {
+  const opening = { minutes: 1, training: 0, matchesPerTest: 1, opponents: false, reviews: 0, knowledge: 0 };
+  for (const scenario of [
+    { system: 'swiss', count: 6, rounds: 3, roundRules: true, windows: [3, 9], invited: [6, 2] },
+    { system: 'single', count: 8, rounds: 1, roundRules: true, windows: [12, 18], invited: [4, 2] },
+    { system: 'ordinary', count: 4, rounds: 2, roundRules: true, windows: [6], invited: [4] },
+    { system: 'league', count: 4, rounds: 1, roundRules: undefined, windows: [1, 2, 3, 4, 5], invited: [4, 4, 4, 4, 4] },
+  ]) {
+    const raw = scenario.system === 'ordinary' ? { ...RULES, slots: [], rounds: scenario.rounds, roundRules: scenario.roundRules,
+      intermission: { ...opening, every: 1 } } : { ...RULES, slots: [], series: 'stages', stages: [{
+      name: '比赛', system: scenario.system, teamSize: 1, rounds: scenario.rounds,
+      maps: RULES.maps, roundRules: scenario.roundRules, intermission: { ...opening, every: 1 },
+    }] };
+    const rules = ra2RulesFor(raw, scenario.count);
+    const record: MatchRecord = {
+      id: randomUUID(), owner: 1, rules, createdAt: new Date().toISOString(), maxTurns: 3000,
+      players: rules.slots.map((_, i) => ({
+        id: i + 1, username: 'owner' + i, name: 'Bot' + i, avatarPath: null,
+        input: { id: randomUUID() } as MatchRecord['players'][number]['input'],
+      })),
+    };
+    const { archive } = await MatchArchive.create(RA2_GAME, record, 10000);
+    t.after(() => archive.workspace.removeCompetition(record.id, 'ra2_matches', () => {}));
+    const simulation = await archive.createSimulation(true);
+    const bots = record.players.map(p => ({ username: p.username, nickname: p.name, playerId: p.input.id, source: 'class EditedBot {}' }));
+    const { service } = localService();
+    const runtime = createRa2Runtime(configuration.simulation, service);
+    const signal = new AbortController().signal;
+    const visits: { after: number; rounds?: number; player: number }[] = [];
+    const log = { simulationId: simulation.id, runs: [] as import('../features/agent_lab/ra2_program.js').Ra2Revision[] };
+    const makeIntermissions = (resume = false) => new Ra2Intermissions(log, archive, simulation.directory,
+      rules, 42, bots.slice(), runtime.simulation, service, signal, async program => {
+        assert.equal(resume, false, '续赛不能再次开放同一改稿窗口');
+        const { run } = program;
+        visits.push({ after: run.after, rounds: run.stageRounds, player: run.player });
+        const source = 'class EditedBot {} // ' + run.after;
+        await program.workspace.writeFinal(source);
+        run.hash = hashSource(source);
+      }, () => {});
+    const breaks = makeIntermissions();
+    const result = await runtime.simulateMatch(bots, '', rules, 3000, 42, signal, {
+      starting() {}, save: simulation.saveGame, checkpoint: simulation.checkpoint, prepare: breaks.prepare.bind(breaks),
+    });
+    const games = result.summary.games as PlayedGame[];
+    const windows = [...new Set(visits.map(v => v.after))];
+    assert.deepEqual(windows, scenario.windows, scenario.system);
+    assert.deepEqual(windows.map(after => visits.filter(v => v.after === after).length), scenario.invited);
+    if (scenario.roundRules) assert.ok(visits.every(v => v.rounds === (v.after === scenario.windows[0] ? 1 : 2)));
+    else assert.ok(visits.every(v => v.rounds === undefined));
+    const resumed = makeIntermissions(true);
+    for (const after of windows) {
+      assert.deepEqual(await resumed.prepare(games[after], games.slice(0, after), bots.slice()), games[after].versions);
+    }
+  }
+});
+
 test('关闭训练仍在 QuickJS 中隔离检查交卷模块', async () => {
   const signal = new AbortController().signal;
   assert.equal(await verifyRa2Bot('export default class Valid { decide() { return {} } }', configuration.simulation, signal), true);
@@ -595,7 +651,8 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   assert.equal(resumed.simulation.previousId, first.id);
   assert.equal(resumed.simulation.createdAt, partial.simulation.createdAt);
   assert.equal(resumed.simulation.seed, 0);
-  assert.deepEqual(resumed.simulation.summary.rules, changed);
+  assert.deepEqual(resumed.simulation.summary.rules, { ...changed, roundRules: true, drawRules: true });
+  assert.deepEqual(resumed.simulation.summary.rules, partial.simulation.summary.rules);
   assert.ok(!resumed.simulation.incomplete);
   assert.equal(state.games, attempts + 1);
   assert.equal(resumed.simulation.summary.games.length, 2);
@@ -606,7 +663,7 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   const rematch = await poll();
   assert.equal(rematch.simulation.seed, 42);
   assert.equal(rematch.simulation.previousId, partial.simulation.id);
-  assert.equal(rematch.simulation.summary.games.length, 1);
+  assert.equal(rematch.simulation.summary.games.length, 3);
   await api(recording);
   assert.equal(fixture.calls.length, calls);
   state.online = false;

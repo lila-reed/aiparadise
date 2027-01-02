@@ -1,3 +1,6 @@
+import { powerOfTwo } from '../../../common/games/shared/tournament_draw.js';
+import { roundMaps, seriesEditor } from './ra2_round_editor.js';
+import { individualScore, rankingGames } from '../../../common/games/shared/tournament_rounds.js';
 import { button, node } from './ra2_ui.js';
 import { MAX_PLACEMENT_POINTS, placementScale, placementError } from '../../../common/games/ra2/ra2_melee.js';
 import { RA2_MAX_SEATS } from '../../../common/games/ra2/ra2_protocol.js';
@@ -36,7 +39,7 @@ export function modPicker(inventory, selected, change) {
 }
 
 export function newStage(maps, mods, first) {
-  return { name: first ? '积分赛' : '淘汰赛', system: first ? 'league' : 'single', teamSize: 1,
+  return { drawRules: true, roundRules: true, name: first ? '积分赛' : '淘汰赛', system: first ? 'league' : 'single', teamSize: 1,
     rounds: 1, groups: 2, advance: 0, melee: false, maps: maps.slice(), mods: mods.slice() };
 }
 
@@ -98,11 +101,11 @@ export function placementEditor(settings, count, render, validate) {
 function roomOptions(s, entrants) {
   const teams = entrants / s.teamSize;
   const sizes = range(3, Math.floor(RA2_MAX_SEATS / s.teamSize))
-    .filter(([n]) => teams % n === 0 && n < teams).map(([n]) => [n, n + ' 队 × ' + (teams / n) + ' 场']);
+    .filter(([n]) => teams % n === 0 && n < teams).map(([n]) => [n, n + ' 队分场']);
   if (s.system === 'ranking' && entrants <= RA2_MAX_SEATS) sizes.unshift([0, '全部同场']);
   if (s.system === 'ranking') {
     for (const [n] of range(3, Math.min(teams - 1, Math.floor(RA2_MAX_SEATS / s.teamSize)))) {
-      sizes.push([-n, '随机抽 ' + n + ' 队 × 1 场']);
+      sizes.push([-n, '随机抽 ' + n + ' 队']);
     }
   }
   if (!sizes.length) sizes.push([0, '无法均分']);
@@ -112,6 +115,10 @@ function roomOptions(s, entrants) {
 /** 编辑器以用户选定的顺序提交，任何阶段的地图和扩展均为独立快照。 */
 export function editStages(host, stages, count, server, chooseMap, render, validate, fitMap, names, locked, ticks, resizeRoster) {
   host.replaceChildren(...stages.map((s, index) => {
+    s.drawRules = true;
+    s.roundRules = true;
+    if (!index || s.system !== 'double') delete s.upperDivisor;
+    if (!index || s.system !== 'single' || s.melee) delete s.opponentDivisor;
     const { entrants } = stageSize(stages, index, count);
     const inherited = stages.slice(0, index).find(p => p.partnerMode === 'fixed');
     if (inherited) {
@@ -127,6 +134,7 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
       if (n < 0) s.sampleTeams = -n;
       if (n > 0) s.teamsPerGame = n;
     }
+    if (s.system !== 'ranking') delete s.gamesPerRound;
     if (!split) setRoom(0);
     else if (!rooms.some(([n]) => n === (s.sampleTeams ? -s.sampleTeams : s.teamsPerGame ?? 0))) setRoom(rooms[0][0]);
     const capacity = stageCapacity(s, entrants);
@@ -166,9 +174,11 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
         if (key === 'registeredTeams') resizeRoster(Number(select.value) * s.teamSize);
         else if (key === 'teamsPerGame') setRoom(Number(select.value));
         else s[key] = key === 'system' ? select.value : key === 'melee' ? select.value === 'true' : Number(select.value);
+        if (['upperDivisor', 'opponentDivisor'].includes(key) && !s[key]) delete s[key];
         if (key === 'system') {
           if (['积分赛', '淘汰赛', SYSTEMS[old]].includes(s.name)) s.name = SYSTEMS[s.system];
           if (['single', 'double'].includes(s.system)) s.rounds = 1;
+          if (s.system === 'swiss') s.rounds = 5;
           if (s.system !== 'ranking') s.rounds = Math.min(s.rounds, 12);
           if (s.system === 'ranking') {
             s.melee = true;
@@ -193,34 +203,79 @@ export function editStages(host, stages, count, server, chooseMap, render, valid
       field('registeredTeams', '参赛队伍数', sizes);
     }
     if (s.system !== 'ranking') field('melee', '形式', [[false, '两队对阵'], [true, '多队混战']]);
-    if (split) field('teamsPerGame', '每轮分场', rooms);
+    const teamCount = entrants / s.teamSize;
+    function drawChoice(key, title, fallback, options) {
+      const values = [[0, fallback], ...options.map(n => [n, key === 'upperDivisor'
+        ? '前 1/' + n + ' 进胜者组' : '前 1/' + n + ' 对后 1/' + n])];
+      field(key, title, values);
+      for (const option of fields.lastElementChild.querySelectorAll('option')) {
+        if (!Number(option.value) || !(teamCount % Number(option.value))) continue;
+        option.disabled = true;
+        option.text += '（无法整分）';
+      }
+    }
+    if (index && s.system === 'double') drawChoice('upperDivisor', '胜败组初始分配', '全部进入胜者组', [2, 3]);
+    if (index && s.system === 'single' && !s.melee) drawChoice('opponentDivisor', '首轮对手限制', '自由抽签', [2, 4, 8]);
+    if (split) field('teamsPerGame', '每场队伍', rooms);
     if (s.system === 'groups') field('groups', '小组数', range(2, 6));
-    if (s.system === 'ranking') countField(fields, '轮数', s.rounds, 1, RA2_LIMITS.games, value => { s.rounds = value; validate(); });
-    else if (!knockout) field('rounds', '轮数', range(1, 12));
-    if (index < stages.length - 1) field('advance', '晋级人数', [[0, '全部'], ...range(2, 12)
-      .filter(([n]) => n === s.advance || n <= entrants && (s.partnerMode && s.partnerMode !== 'fixed' || n % s.teamSize === 0))]);
-    else s.advance = 0;
+    const plan = node('div');
+    const refreshMaps = () => plan.replaceChildren(roundMaps(s, s, entrants, server?.maps, validate));
+    if (s.system === 'ranking') {
+      countField(fields, '轮数', s.rounds, 1, RA2_LIMITS.games, value => {
+        s.rounds = value;
+        refreshMaps();
+        validate();
+      });
+      countField(fields, '每轮场数', rankingGames(s, entrants / s.teamSize), 1, RA2_LIMITS.games,
+        value => { s.gamesPerRound = value; validate(); });
+    } else if (!knockout) field('rounds', '轮数', range(1, 12));
+    const byTeam = s.teamSize > 1 && !individualScore(s);
+    if (index < stages.length - 1) {
+      const next = stages[index + 1];
+      const even = next.system !== 'ranking';
+      const nextSize = s.partnerMode === 'fixed' ? s.teamSize : next.teamSize;
+      const validAdvance = n => (!even || !(n % 2)) && n % nextSize === 0 && n >= nextSize * 2
+        && (s.system !== 'single' || powerOfTwo(byTeam ? n / s.teamSize : n))
+        && (next.system !== 'single' || powerOfTwo(n / nextSize));
+      const choices = range(2, entrants - 1).filter(([n]) => (!byTeam || !(n % s.teamSize))
+        && validAdvance(n) && (!byTeam || n >= 2 * s.teamSize))
+        .map(([n]) => [n, byTeam ? n / s.teamSize + ' 队 · ' + n + ' 人' : n + ' 人']);
+      if (s.advance && !choices.some(([n]) => n === s.advance)) {
+        choices.push([s.advance, s.advance + ' 人 · 请调整']);
+      }
+      choices.unshift([0, validAdvance(entrants) ? '全部晋级' : '全部 · 请调整人数']);
+      field('advance', byTeam ? '晋级队伍数' : '晋级人数', choices);
+    } else {
+      s.advance = 0;
+      fields.append(node('strong', 'champion-note', byTeam ? '最终决出 1 支冠军队' : '最终决出 1 名冠军'));
+    }
+    refreshMaps();
     const map = node('div', 'stage-map');
     const titles = s.maps.map(id => mapName(server?.maps.find(m => m.id === id)) || id);
     const choose = button('选择地图', () => chooseMap(index));
     choose.disabled = !server?.available;
     map.append(choose, node('span', '', titles.length > 3 ? titles.slice(0, 2).join('、') + ' 等 ' + titles.length + ' 张' : titles.join('、') || '待选择'),
       node('span', 'minor', entrants + ' 人参赛 · 每局最多 ' + capacity + ' 席'));
-    card.append(head, fields);
+    card.append(head, fields, seriesEditor(s, s.system, index, render, validate));
+    if (s.system === 'single') card.append(node('p', 'hint',
+      '参赛和晋级签位须为 2 的整数次方。' + (s.opponentDivisor
+        ? '首尾两档互抽，中间选手互抽。次轮起自由抽签。' : '每轮重新抽签。')));
+    if (s.upperDivisor && !(teamCount % s.upperDivisor)) card.append(node('p', 'hint',
+      '按上阶段名次分组。胜者组 ' + teamCount / s.upperDivisor + ' 队，败者组 ' + (teamCount - teamCount / s.upperDivisor) + ' 队。败者组再失利即出局。'));
     if (s.melee) {
       const mode = s.teamSize === 1 ? '各自为战' : s.teamSize + ' 人一队';
       const detail = knockout ? '同组前半数晋级，奇数向上取整。' + (s.system === 'double' ? '胜者组后半数进入败者组。' : '')
         : s.system === 'swiss' ? '按积分重新分场，优先减少重复交手。'
         : s.system === 'groups' ? '每组同场，按组内名次优先晋级。'
-        : s.sampleTeams ? '每轮从报名队伍中抽签，优先安排出场少的队伍。未出场不计分。'
-        : s.teamsPerGame ? '每轮重新抽签分场，优先减少重复交手，每队打 1 局。' : '每轮全部队伍同场，累计积分排名。';
+        : s.sampleTeams ? '每场从报名队伍中抽签，优先安排出场少的队伍。未出场不计分。'
+        : s.teamsPerGame ? '按指定场数分场，优先安排出场少的队伍并减少重复交手。' : '每场全部队伍同场，累计积分排名。';
       card.append(node('p', 'hint', mode + '。' + detail));
     }
     if (editable) card.append(placementEditor(s, capacity / s.teamSize, render, validate));
     card.append(partnerEditor(s, entrants, index, render, names, Boolean(inherited)),
       matchFields(s, validate, { items: modeChoices(server?.maps ?? [], capacity, s.gameMode),
         change: value => { s.gameMode = value; s.maps = []; render(); } }, ticks),
-      map, modPicker(server?.mods, s.mods, next => { s.mods = next; render(); }),
+      map, plan, modPicker(server?.mods, s.mods, next => { s.mods = next; render(); }),
       programEditor(s, index, render, validate, locked));
     return card;
   }));

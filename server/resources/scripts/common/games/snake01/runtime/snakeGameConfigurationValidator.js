@@ -66,6 +66,16 @@ export class SnakeGameConfigurationValidator {
     if (!Array.isArray(configuration.players) || configuration.players.length === 0) {
       throw new TypeError("至少需要配置一个玩家。");
     }
+    if (configuration.teamIds !== null && (!Array.isArray(configuration.teamIds)
+      || configuration.teamIds.length !== configuration.players.length
+      || configuration.teamIds.some(team => !Number.isSafeInteger(team) || team < 1)
+      || new Set(configuration.teamIds).size < 2)) {
+      throw new RangeError("竞技队伍配置无效。");
+    }
+    if (configuration.maxTurns !== null
+      && (!Number.isSafeInteger(configuration.maxTurns) || configuration.maxTurns < 1)) {
+      throw new RangeError("竞技回合上限无效。");
+    }
 
     const playerIds = new Set();
     const startingPositions = new Set();

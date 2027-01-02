@@ -1,4 +1,7 @@
+import { drawFields, roundFields } from './tournament_fields.js';
 import { z } from 'zod';
+import { usesDraw } from '../../../resources/scripts/common/games/shared/tournament_draw.js';
+import { hasRoundSettings } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
 import configuration from '../../../config/agents/ra2.json' with { type: 'json' };
 import type { GameCatalog, GameDefinition } from '../../../lilanode/server/scripts/agent_tools/mastra/agent_configuration.js';
 import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from '../../../resources/scripts/common/match_protocol.js';
@@ -33,17 +36,16 @@ export const RA2_TIME = {
   timeoutRule: z.enum(keys(TIMEOUT_LABELS)).optional(),
 };
 const PHASE = {
+  ...roundFields(MAP),
   ...RA2_TIME, gameMode: MAP.optional(), opening: CODING.optional(),
   intermission: CODING.extend({ every: z.int().min(1).max(RA2_LIMITS.games) }).optional(),
 };
 const STAGE = z.strictObject({
-  ...PHASE, partnerMode: z.enum(keys(PARTNER_LABELS)).optional(),
-  partners: z.array(z.int().min(0).lt(MAX_REPLAY_PLAYERS)).max(MAX_REPLAY_PLAYERS).optional(),
-  sampleTeams: z.int().min(3).max(RA2_MAX_SEATS).optional(),
+  ...PHASE, ...drawFields(RA2_MAX_SEATS),
   name: z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u),
   system: z.enum(keys(STAGE_SYSTEMS)),
   teamSize: z.literal([1, 2, 3, 4]), melee: z.boolean().optional(),
-  teamsPerGame: z.int().min(3).max(RA2_MAX_SEATS).optional(), placementPoints: PLACEMENT_POINTS.optional(),
+  placementPoints: PLACEMENT_POINTS.optional(),
   rounds: z.int().min(1).max(RA2_LIMITS.games).default(1), groups: z.int().min(1).max(6).default(1),
   advance: z.int().min(0).max(MAX_REPLAY_PLAYERS).default(0), maps: MAP_POOL, mods: RA2_MODS.default([]),
 }).transform(stage => ({ ...stage, melee: stage.melee ?? stage.system === 'ranking' }));
@@ -77,13 +79,26 @@ export const RA2_SIMULATION_SCHEMA = z.strictObject({
 export type Ra2Simulation = z.infer<typeof RA2_SIMULATION_SCHEMA>;
 
 /** 未指定的全体席位统一随机；指定时必须与报名顺序逐一对应。 */
-export function ra2RulesFor(raw: unknown, count: number): Ra2Rules {
+export function ra2RulesFor(raw: unknown, count: number, fresh = false): Ra2Rules {
   const rules = RA2_RULE_SCHEMA.parse(raw);
+  // 仅新报名及显式改规则的重赛升级。续赛和历史战报须复现原来的逐局抽图。
+  const draw = fresh || usesDraw(rules) || rules.stages?.some(usesDraw);
+  const useRounds = fresh || hasRoundSettings(rules) || rules.stages?.some(hasRoundSettings);
+  if (useRounds && rules.series === 'cup') {
+    const { format, series, slots, stages, placementPoints, ...phase } = rules;
+    rules.series = 'stages';
+    rules.stages = [STAGE.parse({ ...phase, name: '单败淘汰赛', system: 'single',
+      teamSize: RA2_FORMATS[format].teamSize, melee: ['pairs', 'melee'].includes(format) })];
+  }
+  if (draw && !rules.stages && rules.series === 'league') rules.drawRules = true;
+  if (useRounds && !rules.stages && rules.series === 'league') rules.roundRules = true;
   if (rules.stages) {
     rules.maps = rules.stages[0].maps;
     rules.mods = rules.stages[0].mods;
     // 顶层玩法是各阶段的默认值，预检、训练和正式开房必须选择同一种玩法。
     for (const stage of rules.stages) {
+      if (draw) stage.drawRules = true;
+      if (useRounds) stage.roundRules = true;
       if (rules.gameMode) stage.gameMode ??= rules.gameMode;
       if (rules.intermission) stage.intermission ??= { ...rules.intermission };
     }
@@ -169,6 +184,14 @@ export function ra2CompetitionPrompt(raw: object, count: number, index: number, 
         (elimination ? '同组前半数晋级，奇数向上取整' : scoring(s.placementPoints));
       entrants = s.advance || entrants;
       return '阶段 ' + (i + 1) + '，' + STAGE_SYSTEMS[s.system] + (elimination ? '' : ' ' + s.rounds + ' 轮') +
+        (s.gamesPerRound ? '，每轮 ' + s.gamesPerRound + ' 场' : '') +
+        (s.roundRules && elimination ? '，每场 BO' + (s.bestOf ?? 5) : '') +
+        (s.upperDivisor ? '，按上阶段排名前 1/' + s.upperDivisor + ' 进胜者组，其余进败者组' : '') +
+        (s.opponentDivisor ? '，首轮前 1/' + s.opponentDivisor + ' 从后 1/' + s.opponentDivisor + ' 抽对手' : '') +
+        (s.swissSeed ? '，按前阶段名次前半从 1-0 开始、后半从 0-1 开始' : '') +
+        (s.roundRules && s.system === 'swiss' ? '，按系列胜负分组，晋级或淘汰组默认 BO3，其余 BO1' +
+          Object.entries(s.swissBestOf ?? {}).map(([key, n]) => '，' + key + ' 组 BO' + n).join('') : '') +
+        (s.roundRules ? '，同一' + (elimination ? '场' : '轮') + '共用地图' : '') +
         '，每队 ' + s.teamSize + ' 人，' + mode + (s.advance ? '，晋级 ' + s.advance + ' 人' : '') +
         '，' + detail(s) + (s.partnerMode ? '，' + PARTNER_LABELS[s.partnerMode] : '') +
         '，地图 ' + pool(s.maps) + '，MOD ' + (s.mods.join('、') || '原版');

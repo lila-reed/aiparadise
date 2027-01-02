@@ -229,3 +229,26 @@ body.arena[data-game="tank"] {
   .movie-controls { gap: 7px; }
   .arena-shell .movie-controls :is(button,select):not(.stage *) { padding: 7px; font-size: 12px; }
 }
+
+/* 组队、系列赛、逐轮选图和改稿设置。 */
+.phase-editor :is(.rule-grid,.pair-grid) { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(165px,100%),1fr)); gap: 12px; margin-block: 9px; }
+.phase-editor .pair-grid { grid-template-columns: repeat(var(--size),minmax(0,1fr)); }
+.phase-editor :is(.rule-grid,.pair-grid) label { display: grid; min-width: 0; color: var(--dim); font-size: 13px; gap: 5px; }
+.phase-editor :is(.rule-grid,.pair-grid) :is(select,input) { width: 100%; font-size: 14px; }
+.phase-editor .round-toggle, .phase-editor .round-pages { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+.phase-editor .round-toggle { cursor: pointer; }
+.phase-editor :is(.round-maps,.partner-editor,.series-config) { min-width: 0; }
+.phase-editor h3 { margin-top: 6px; }
+.phase-editor .program-editor, .round-draw { border: 1px solid var(--border); padding: 10px 14px; border-radius: 10px; margin-top: 10px; background: var(--page); }
+.phase-editor .program-editor > summary, .round-draw > strong { color: var(--accent); }
+.phase-editor .program-editor > :is(strong,button) { display: block; margin-block: 12px 5px; }
+.phase-editor :is(input,select):invalid { outline: 1px solid var(--warning); }
+.round-draw { margin-bottom: 10px; overflow-wrap: anywhere; }
+.round-draw .minor { margin-left: 12px; font-size: 12px; color: var(--dim); }
+.draw-pair { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 15px; padding: 7px 0; border-top: 1px solid var(--border); margin-top: 7px; }
+.draw-pair b { font-size: 12px; color: var(--dim); }
+.draw-pair.playing { color: var(--bright); }
+@media(max-width: 720px) {
+  .phase-editor :is(.rule-grid,.pair-grid) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .phase-editor .swiss-row .rule-grid { grid-template-columns: 1fr; }
+}

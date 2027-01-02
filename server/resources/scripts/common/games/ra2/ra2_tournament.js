@@ -1,3 +1,5 @@
+import { drawSeed, shuffled } from '../shared/tournament_draw.js';
+import { createRoundMapPicker } from '../shared/tournament_maps.js';
 import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from "../../match_protocol.js";
 import { stagedSchedule, stagedGameCount, stagedError, stagedStandings } from "./ra2_stages.js";
 import { RA2_MAX_SEATS } from "./ra2_protocol.js";
@@ -54,6 +56,7 @@ function rulesError(rules) {
   if (!Number.isInteger(rules.rounds)) return "轮数必须是整数。";
   if (rules.series === "single" && rules.rounds !== 1) return "单场赛制只能设置1轮。";
   if (rules.series === "league") {
+    if (rules.mapPlan && (rules.mapPlan.length > rules.rounds || rules.mapPlan.some(id => id !== '' && !rules.maps.includes(id)))) return '指定地图必须属于本阶段地图池且不得超过轮次。';
     const { minRounds: min, maxRounds: max } = ra2Limits(rules.format, rules.series);
     if (rules.rounds < min || rules.rounds > max) return `联赛轮数必须为${min}至${max}轮。`;
   }
@@ -153,19 +156,35 @@ function leagueFixtures(rules, count, seed) {
   const size = RA2_FORMATS[rules.format].teamSize;
   const numberOfTeams = count / size;
   const fixtures = [];
+  const pick = rules.roundRules && createRoundMapPicker(rules, seed);
+  const add = fixture => {
+    if (rules.drawRules) {
+      fixture.draw = { seed: drawSeed(seed, fixture.round) };
+      const previous = fixtures.at(-1);
+      fixture.table = previous?.round === fixture.round ? previous.table + 1 : 1;
+    }
+    if (pick) fixture.map = pick(fixture.round, fixture.index);
+    fixtures.push(fixture);
+  };
   if (rules.format !== "melee" && rules.format !== "pairs") {
     for (let round = 1; round <= rules.rounds; round++) {
+      const pairings = [];
       for (let first = 0; first < numberOfTeams; first++) {
         for (let second = first + 1; second < numberOfTeams; second++) {
           const teams = round % 2 ? [first, second] : [second, first];
-          fixtures.push(makeFixture(rules, seed, round, `第${round}轮`, teams, fixtures.length));
+          pairings.push(teams);
         }
+      }
+      const order = pairings.map((_, i) => i);
+      for (const i of rules.drawRules ? shuffled(order, drawSeed(seed, round)) : order) {
+        add(makeFixture(rules, seed, round, `第${round}轮`, pairings[i], fixtures.length));
       }
     }
     return fixtures;
   }
   for (let round = 1; round <= rules.rounds; round++) {
-    fixtures.push(makeFixture(rules, seed, round, `第${round}轮`, Array.from({ length: numberOfTeams }, (_, team) => team), fixtures.length));
+    const teams = Array.from({ length: numberOfTeams }, (_, team) => team);
+    add(makeFixture(rules, seed, round, `第${round}轮`, rules.drawRules ? shuffled(teams, drawSeed(seed, round)) : teams, fixtures.length));
   }
   return fixtures;
 }
@@ -260,7 +279,7 @@ export function ra2Standings(rules, count, results, seed = 0) {
     const same = previous && (rules.series === "cup"
       ? team.cupRound === previous.cupRound && team.cupRank === previous.cupRank && team.score === previous.score
       : team.points === previous.points && team.wins === previous.wins && team.score === previous.score);
-    team.rank = same ? previous.rank : index + 1;
+    team.rank = same && !rules.roundRules ? previous.rank : index + 1;
   });
   const standings = [];
   for (const team of ordered) {

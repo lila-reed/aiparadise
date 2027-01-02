@@ -1,3 +1,4 @@
+import { roundMaps, seriesEditor } from './ra2_round_editor.js';
 import { editStages, modPicker, newStage, placementEditor, stageSize } from './ra2_stage_editor.js';
 import { RA2_COUNTRIES, RA2_MAX_SEATS, RA2_RANDOM_POSITION } from '../../../common/games/ra2/ra2_protocol.js';
 import { RA2_FORMATS, RA2_SERIES, ra2GameCount, ra2Limits, ra2RosterError } from '../../../common/games/ra2/ra2_tournament.js';
@@ -38,11 +39,11 @@ function toRules() {
   if (staged()) return { format, series, rounds: 1, maps: stages[0].maps, stages, slots };
   const { teamSize } = RA2_FORMATS[format];
   // 非连续队伍和个人计分沿用同一套阶段签表，避免简易表单与多阶段的积分算法分叉。
-  if (teamSize > 1 && (team.partners || team.partnerMode && team.partnerMode !== 'fixed')) {
-    const melee = format === 'pairs';
+  if (series === 'cup' || teamSize > 1 && (team.partners || team.partnerMode && team.partnerMode !== 'fixed')) {
+    const melee = ['pairs', 'melee'].includes(format);
     const system = series === 'cup' ? 'single' : melee ? 'ranking' : 'league';
     return { format, series: 'stages', maps, rounds: 1, slots, stages: [{
-      ...simple, ...team, ...points, maps, mods, melee, system, name: RA2_SERIES[series],
+      ...simple, ...team, ...points, teamSize, maps, mods, melee, system, name: RA2_SERIES[series],
       rounds: Number(rounds.value), groups: 1, advance: 0,
     }] };
   }
@@ -190,7 +191,7 @@ function render() {
   const multi = format === 'melee' || format === 'pairs';
   const detail = series === 'single' ? '所有选手同场对战。' : series === 'league'
     ? multi ? '每轮全员同场，按各轮累计积分排名。' : '每轮各队两两交手，按累计积分排名。'
-    : multi ? '每轮排名前半数的队伍晋级，直到决出冠军。' : '单败淘汰，按报名顺序配对，首轮允许轮空。';
+    : multi ? '每轮排名前半数的队伍晋级，直到决出冠军。' : '单败淘汰，每轮抽签配对，参赛队数须为 2、4 或 8。';
   element('format-hint').textContent = detail;
   element('simple-format').hidden = element('simple-maps').hidden = staged();
   element('stage-editor').hidden = !staged();
@@ -216,10 +217,18 @@ function render() {
       if (automaticMap || !maps.length) maps = fitMap(capacity(), mods, simple.gameMode);
     }
     team.teamSize = group.teamSize;
-    if (series === 'single') delete simple.intermission;
+    if (series === 'single') {
+      delete simple.intermission;
+      delete simple.mapPlan;
+      delete simple.balancedMaps;
+    }
+    const system = series === 'cup' ? 'single' : 'league';
+    const stage = { system, maps, teamSize: group.teamSize, melee: multi, rounds: chosen, advance: 0 };
     element('simple-rules').append(partnerEditor(team, roster.length, 0, render, names),
       matchFields(simple, updateAction, { items: modeChoices(server?.maps ?? [], capacity(), simple.gameMode ?? 'standard'),
         change: value => { simple.gameMode = value; maps = []; render(); } }, defaultTicks),
+      seriesEditor(simple, system, 0, render, updateAction),
+      ...(series !== 'single' ? [roundMaps(simple, stage, roster.length, server?.maps, updateAction)] : []),
       programEditor(simple, 0, render, updateAction, locked, series !== 'single'));
   }
   element('maps').replaceChildren(...maps.map(id => {
@@ -230,7 +239,7 @@ function render() {
     return item;
   }));
   element('map-hint').textContent = !server?.available ? '服务在线后可选择地图。' : !maps.length ? '尚未选择地图。'
-    : maps.length === 1 ? '固定使用这张地图，可多选组成随机地图池。' : '每局从选中的 ' + maps.length + ' 张地图中随机抽取一张。';
+    : maps.length === 1 ? '固定使用这张地图，可多选组成随机地图池。' : '每' + (series === 'cup' ? '场' : '轮') + '从选中的 ' + maps.length + ' 张地图中指定或随机抽取一张。';
   element('map-open').disabled = !server?.available;
   element('add').hidden = locked || (min === max && roster.length <= max);
   element('add').disabled = roster.length >= max || !loggedIn || !users.length;
@@ -301,7 +310,8 @@ export function editSetup(match, rules, useSubmissions = false) {
   picking = -1;
   mods = settings.mods?.slice() ?? [];
   stages = structuredClone(settings.stages ?? []);
-  simple = { gameMode: settings.gameMode, maxTicks: settings.maxTicks, timeoutRule: settings.timeoutRule ?? 'draw',
+  simple = { drawRules: true, roundRules: true, mapPlan: settings.mapPlan?.slice(), balancedMaps: settings.balancedMaps,
+    bestOf: settings.bestOf, gameMode: settings.gameMode, maxTicks: settings.maxTicks, timeoutRule: settings.timeoutRule ?? 'draw',
     opening: structuredClone(settings.opening ?? DEFAULT_OPENING), intermission: structuredClone(settings.intermission) };
   team = {};
   scoring = settings.placementPoints ? { [format]: { placementPoints: settings.placementPoints.slice() } } : {};
@@ -378,7 +388,7 @@ for (const [key, name] of Object.entries(RA2_SERIES)) {
   item.dataset.value = key;
   element('series').append(item);
 }
-rounds.onchange = updateAction;
+rounds.onchange = render;
 element('ranking-start').onclick = () => {
   const teamSize = format === 'pairs' || format === 'team2' ? 2 : 1;
   if (!locked) while (roster.length < 3 * teamSize) addSeat();

@@ -59,7 +59,7 @@
               <div class="line"><select id="eligible" aria-label="待选 AI"></select><button id="add-player" type="button">添加</button></div>
             </div>
             <div id="roster" class="arena-roster"></div>
-            <p class="hint">首阶段按报名顺序连续组队，后续阶段按晋级顺序组队。排队不计时，模拟训练直到录像保存完毕才恢复计时。</p>
+            <p class="hint">可按报名顺序或上阶段名次安排队友，也可按轮或按场抽签。最后阶段决出冠军。排队不计时，模拟训练直到录像保存完毕才恢复计时。</p>
           </section>
           <div class="section-heading"><h3>阶段安排</h3><button type="button" id="add-stage">＋ 添加阶段</button></div>
           <div id="stages"></div>
@@ -73,7 +73,7 @@
             <div class="section-heading">
               <div><div class="line"><span id="live-state" class="tag"></span><span id="stamp" class="dim"></span></div>
                 <h2 id="match-title"></h2></div>
-              <div class="line"><button type="button" id="resume" class="action" hidden>恢复赛程</button>
+              <div class="line"><button type="button" id="stop-match" hidden>暂停并停止 Agent</button><button type="button" id="resume" class="action" hidden>恢复赛程</button>
                 <button type="button" id="clone">沿用设置</button><button type="button" id="export">导出战报</button>
                 <button type="button" id="portable" hidden>下载整届复盘（含代码）</button></div>
             </div>

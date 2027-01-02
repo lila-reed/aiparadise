@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { swissTarget } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
 import { ra2CodingWindow, ra2Version } from '../../../resources/scripts/common/games/ra2/ra2_rules.js';
 import { ra2CupEliminated, ra2Standings } from '../../../resources/scripts/common/games/ra2/ra2_tournament.js';
 import { stagedStandings, type Ra2StagedFixture } from '../../../resources/scripts/common/games/ra2/ra2_stages.js';
@@ -67,21 +68,30 @@ export class Ra2Intermissions {
     return write;
   }
 
-  /** 仅在下一场确实存在时触发。每个阶段单独计数，分场按实际打完的局数计算。 */
+  /** 仅在下一场确实存在时触发。新赛制按完整轮计数，旧档仍按局计数。 */
   async prepare(fixture: Fixture, games: PlayedGame[], bots: CompetitionBot[]) {
     const stageIndex = fixture.stageIndex ?? 0;
     const phase = this.rules.stages?.[stageIndex] ?? this.rules;
-    const stageGames = games.filter(g => (g.stageIndex ?? 0) === stageIndex).length;
-    const budget: Ra2Coding | undefined = ra2CodingWindow(phase, stageIndex, stageGames);
+    const completed = games.filter(g => (g.stageIndex ?? 0) === stageIndex);
+    const stageGames = completed.length;
+    const lastRound = completed.at(-1)?.round ?? 0;
+    // 同轮可能包含多组对局，只有下一轮第一局前才开放改稿。
+    const stageRounds = phase.roundRules ? lastRound : undefined;
+    const budget: Ra2Coding | undefined = phase.roundRules && stageGames && lastRound === fixture.round
+      ? undefined : ra2CodingWindow(phase, stageIndex, stageRounds ?? stageGames);
     if (budget) {
       this.onWindow(games.length);
       try {
         const standings = ra2Standings(this.rules, bots.length, games, this.seed);
         const eliminated = this.rules.series === 'cup' ? ra2CupEliminated(this.rules, games) : undefined;
-        const players = standings.filter(row => !('out' in row && row.out) && !eliminated?.has(row.player)).map(row => row.player);
         // 新阶段的空积分榜不能用于复盘。邀请本阶段名单，提供上一阶段的最终积分。
         const prior = !stageGames && this.rules.stages ? stagedStandings(this.rules.stages, bots.length, this.seed,
           games as (PlayedGame & Ra2StagedFixture)[])[stageIndex - 1] : undefined;
+        const stage = this.rules.stages?.[stageIndex];
+        const target = stage?.roundRules && stage.system === 'swiss' && !stage.melee ? swissTarget(stage) : Infinity;
+        const players = prior ? prior.rows.filter(row => row.qualified).flatMap(row => row.players)
+          : standings.filter(row => !('out' in row && row.out) && !eliminated?.has(row.player)
+            && (!('swissWins' in row && 'swissLosses' in row) || Math.max(Number(row.swissWins), Number(row.swissLosses)) < target)).map(row => row.player);
         const history = {
           games: games.slice(), directory: this.directory, standings: prior
             ? prior.rows.flatMap(row => row.players.map(player => ({ player, rank: row.rank, points: row.points }))) : standings,
@@ -97,7 +107,8 @@ export class Ra2Intermissions {
           }
           const last = this.latest.get(player);
           const previous = await this.bot(ra2Version(player, last?.after ?? 0));
-          const run: Ra2Revision = { id: randomUUID(), player, stageIndex, after: games.length, stageGames, status: 'queued' };
+          const run: Ra2Revision = { id: randomUUID(), player, stageIndex, after: games.length, stageGames,
+            ...(stageRounds !== undefined && { stageRounds }), status: 'queued' };
           const workspace = await this.archive.workspace.openChild(run.id, true);
           const program = new Ra2Program(this.archive.record, this.rules, run, workspace, budget, this.settings,
             this.service, () => this.save(), previous.source, history);

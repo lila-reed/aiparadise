@@ -1,3 +1,6 @@
+import { button, node } from '../shared/tournament_ui.js';
+import { SNAKE_BOARDS } from '../../common/games/snake01/snake_boards.js';
+export { button, node };
 import { AGENT_LAB_API } from '../../common/agent_lab_protocol.js';
 import { ARENA_ROUTE } from '../../common/games/shared/arena.js';
 import { TANK_ARENAS, TANK_MAX_SEATS } from '../../common/games/tank/tank_protocol.js';
@@ -8,7 +11,11 @@ export const game = archive?.report.game ?? (new URL(location.href).searchParams
 export const tank = game === 'tank';
 export const title = tank ? '坦克大战' : '贪吃蛇';
 export const capacity = tank ? TANK_MAX_SEATS : MAX_REPLAY_PLAYERS;
-export const maps = tank ? TANK_ARENAS : { board: '棋盘' };
+export const maps = tank ? TANK_ARENAS : SNAKE_BOARDS;
+export const timeoutLabels = {
+  native: '按游戏原规则', draw: '超时存活队判平',
+  remaining: tank ? '按剩余坦克数' : '按存活蛇总长度', destroyed: '按全队击杀数',
+};
 export const unit = tank ? '帧' : '回合';
 export const base = AGENT_LAB_API.root + '/' + ARENA_ROUTE + '/' + game;
 export const el = id => document.getElementById(id);
@@ -17,24 +24,10 @@ export const clock = ms => [Math.floor(Math.ceil(ms / 1000) / 60), Math.ceil(ms 
 export const stateLabel = { coding: '编程中', playing: '对局中', queued: '排队中', finished: '已完赛', resuming: '恢复中', paused: '已暂停', failed: '未提交' };
 export const branch = { upper: '胜者组', lower: '败者组', final: '决赛', reset: '决胜局' };
 
-export function node(tag, cls, text) {
-  const dom = document.createElement(tag);
-  if (cls) dom.className = cls;
-  if (text !== undefined) dom.textContent = String(text);
-  return dom;
-}
-
 export function block(cls, ...items) {
   const box = node('div', cls);
   box.append(...items);
   return box;
-}
-
-export function button(label, action, cls = '') {
-  const btn = node('button', cls, label);
-  btn.type = 'button';
-  btn.onclick = action;
-  return btn;
 }
 
 export function select(values, selected, onChange, label) {
@@ -121,7 +114,8 @@ export function linkBlob(link, data, filename) {
 }
 
 export function person(match, i) { return match.entrants[i]?.name ?? '系统 Bot'; }
-export function versionLabel(match, r) { return person(match, r.player) + ' · ' + (match.stages[r.stage].name || '第 ' + (r.stage + 1) + ' 阶段'); }
+export function versionLabel(match, r) { return person(match, r.player) + ' · ' + (match.stages[r.stage].name || '第 ' + (r.stage + 1) + ' 阶段')
+  + (r.afterRound ? ' · 第 ' + r.afterRound + ' 轮后' : ''); }
 
 /** 新局、录像和历史详情均按登录用户单独请求，响应文本全部以文本节点展示。 */
 export function detail(text, content, open = false) {

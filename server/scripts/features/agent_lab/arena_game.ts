@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { snakeBoardRules } from '../../../resources/scripts/common/games/snake01/snake_boards.js';
 import { TANK_GAME } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
 import { teamPlacements } from '../../../resources/scripts/common/games/shared/tournament_melee.js';
-import { arenaSource, arenaVersion, type ArenaGameResult, type ArenaRecord, type ArenaRun } from './arena_field.js';
+import { arenaSource, arenaVersion, type ArenaStage, type ArenaGameResult, type ArenaRecord, type ArenaRun } from './arena_field.js';
 import type { AgentWorkspace } from './agent_workspace.js';
-import type { ArenaFixture, ArenaLive, ArenaSeat } from './arena_types.js';
+import type { ArenaFixture, ArenaLive, ArenaResult, ArenaSeat } from './arena_types.js';
 import { playSnakeArena, readSnakeArenaReplay } from './snake_arena.js';
 import { playTankArena, readTankArenaReplay } from './tank_arena.js';
 
 /** 系统陪练、当前席草稿和已封存的版本在进入引擎前才解析。 */
 export type ArenaChoice = ArenaRun | { draft: string; player: number } | null;
-export interface ArenaDraw extends ArenaFixture {
+export interface ArenaDraw extends ArenaFixture, Pick<ArenaGameResult, 'draw' | 'bestOf' | 'gameInSeries' | 'seriesIndex' | 'swissRecord'> {
   index: number;
   stageIndex: number;
   stage: string;
@@ -38,17 +39,41 @@ const PUBLIC_COUNTERS = z.object({
   })),
 });
 
+/** 只重判超时的比赛。已淘汰队保留出局顺序，仍存活队按队伍总值比较，同值并列。 */
+export function settleArenaTimeout(summary: ArenaResult['summary'], teams: number[], rule: ArenaStage['timeoutRule'], tank: boolean) {
+  const survivors = [...new Set(teams.filter((_, i) => summary.stats[i].alive))];
+  if (survivors.length < 2) return;
+  summary.stopReason = 'timeout';
+  if (!rule || rule === 'native') return;
+  const values = Array(Math.max(...teams)).fill(0) as number[];
+  for (const [seat, team] of teams.entries()) {
+    const stat = summary.stats[seat];
+    if (rule === 'remaining' && stat.alive) values[team - 1] += tank ? 1 : stat.length;
+    if (rule === 'destroyed') values[team - 1] += summary.scores[seat];
+  }
+  if (rule !== 'draw') summary.timeoutScores = values;
+  summary.ranks = teams.map((team, i) => survivors.includes(team)
+    ? 1 + survivors.filter(id => values[id - 1] > values[team - 1]).length : summary.ranks[i]);
+  const first = survivors.filter(team => summary.ranks[teams.indexOf(team)] === 1);
+  summary.winnerTeam = first.length === 1 ? first[0] : null;
+}
+
 /** 所有比赛使用相同的真实规则和单席沙箱，录像只存引擎数据。 */
 export async function playArena(record: ArenaRecord, root: AgentWorkspace, draw: ArenaDraw, choices: ArenaChoice[],
   signal: AbortSignal, update?: (live: ArenaLive) => void) {
   const seats = await Promise.all(choices.map((choice, i) => arenaSeat(record, root, choice, i)));
   const stage = record.stages[draw.stageIndex];
-  const play = record.game === TANK_GAME ? playTankArena : playSnakeArena;
-  const { summary, replay } = await play(record.simulation, stage.rules, seats, draw, signal, data => {
+  const tank = record.game === TANK_GAME;
+  const play = tank ? playTankArena : playSnakeArena;
+  const settings = stage.turnLimit ? { ...record.simulation, [tank ? 'maxTicks' : 'maxTurns']: stage.turnLimit } : record.simulation;
+  const rules = tank ? stage.rules : snakeBoardRules(stage.rules, draw.map);
+  const fixture = tank ? draw : { ...draw, map: 'board' };
+  const { summary, replay } = await play(settings, rules, seats, fixture, signal, data => {
     if (!update) return;
     const publicData = PUBLIC_COUNTERS.safeParse(data);
     if (publicData.success && publicData.data.stats.length === seats.length) update(publicData.data);
   });
+  settleArenaTimeout(summary, draw.teams, stage.timeoutRule, tank);
   const versions = choices.map(choice => !choice ? 'system' : 'draft' in choice ? 'draft' : arenaVersion(choice));
   const result: ArenaGameResult = { ...draw, ...summary, versions, replayId: randomUUID(), createdAt: new Date().toISOString() };
   return { result, replay };
@@ -62,6 +87,8 @@ export function arenaBrief(g: ArenaGameResult, record: ArenaRecord, player: numb
   return {
     replayId: g.replayId, ref: ('batch' in g ? 'T' : 'G') + (g.index + 1),
     stage: g.stageIndex + 1, round: g.round, map: g.map, tick: g.tick, seat: seat + 1,
+    table: g.table, series: g.seriesIndex, bestOf: g.bestOf, gameInSeries: g.gameInSeries, swissRecord: g.swissRecord,
+    stopReason: g.stopReason, timeoutScores: g.timeoutScores,
     versions: g.versions, teams: g.teams, winnerTeam: g.winnerTeam, ranks: g.ranks, kills: g.scores,
     mine: row && { ...row, stats: g.stats[seat], highlight: g.highlights?.[seat] }, failures: Object.keys(g.botFailures),
   };

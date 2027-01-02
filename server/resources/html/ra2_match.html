@@ -83,6 +83,7 @@
             <progress id="frames" hidden aria-label="本局已运行帧数与上限"></progress>
             <p class="hint" id="match-info"></p>
             <div id="live-stats"></div>
+            <div id="current-draw" hidden></div>
             <ol class="players" id="players"></ol>
             <div class="match-actions">
               <button class="secondary bad" id="stop" hidden>中止比赛</button>
@@ -104,6 +105,7 @@
             <p id="series-info" class="minor"></p>
             <div id="phase-picker" class="tabs"></div>
             <div id="phase-detail"></div>
+            <div id="draw-history" hidden></div>
             <div id="standings" class="scroll"></div>
             <div id="totals"></div>
             <h3>分局战报</h3>
@@ -138,9 +140,9 @@
           </ol>
           <details><summary>积分和晋级规则</summary>
             <p>双队对战胜 3 分、平 1 分、负 0 分。混战默认每领先一队得 1 分，也可逐名设分。并列取所占名次的最低分。积分相同依次比胜场和击杀。整届固定搭档按队计分，其他方式按个人计分。</p>
-            <p>混战排名积分赛可以全部同场、等队数分场或每轮随机抽取部分队伍。地图从本阶段同一模式的地图池内抽取。选择瑞士轮混战可按即时排名重新匹配。</p>
-            <p>普通杯赛按队伍淘汰，混战每轮晋级前半数，奇数向上取整。超时可判平，或按全队剩余单位、摧毁敌军的总价值排名，建筑计入价值。游戏钟每分钟 900 帧。</p>
-            <p>多阶段按上阶段排名重新组队。小组赛先比组内名次。双队瑞士轮轮空得 3 分。混战淘汰每组取前半数，双败胜者组后半数进入败者组。淘汰赛平局按局内名次、击杀和阶段队序决定晋级。</p>
+            <p>混战排名积分赛可指定每轮场数，全员同场、分场或随机抽队。各赛制按轮选图，淘汰赛按场选图。伪随机优先抽取本阶段已打局数少的地图。每轮全部对阵结束后才可中场改稿。</p>
+            <p>单败按 2、4、8 等签位抽签，晋级数也须为 2 的整数次方。后续单败首轮可指定首尾档互抽，后续双败可让前一半或前三分之一进入胜者组。混战每轮晋级前半数，奇数向上取整。超时可判平，或按全队剩余单位、摧毁敌军的总价值排名，建筑计入价值。游戏钟每分钟 900 帧。</p>
+            <p>多阶段按上阶段排名重新组队。小组赛先比组内名次。双队瑞士轮轮空得 3 分。混战淘汰每组取前半数，双败胜者组后半数进入败者组。淘汰赛默认五局三胜，多队混战打满设置局数。瑞士轮晋级组和淘汰组默认三局两胜，其他组默认一局定胜负。</p>
           </details>
         </section>
       </aside>

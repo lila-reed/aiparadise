@@ -8,6 +8,8 @@ import { GridPosition } from "./gridPosition.js";
 export class SnakePlayerSnapshot {
   constructor() {
     this.playerId = "";
+    /** @type {number | undefined} 竞技队号，普通游戏不设置。 */
+    this.teamId = undefined;
     this.isAlive = false;
     this.isWinner = false;
     this.position = new GridPosition();

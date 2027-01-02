@@ -17,6 +17,9 @@ export class SnakeGameConfiguration {
     this.beanHealthRestore = 10;
     this.healthCostPerTurn = 1;
     this.players = [];
+    /** 可选的竞技队号和回合上限，省略时沿用普通游戏规则。 */
+    this.teamIds = null;
+    this.maxTurns = null;
   }
 
   static fromObject(value) {
@@ -33,6 +36,8 @@ export class SnakeGameConfiguration {
     configuration.players = Array.isArray(value.players)
       ? value.players.map(SnakePlayerDefinition.fromObject)
       : value.players;
+    configuration.teamIds = value.teamIds ?? null;
+    configuration.maxTurns = value.maxTurns ?? null;
     return configuration;
   }
 }

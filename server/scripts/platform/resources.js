@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PORTAL_CONFIG_PATH, canAccessEntry, RA2_PORTAL } = require('../../resources/scripts/common/portal.js');
 const { experienceUrl } = require('../utility/ra2_portal.ts');
+const { managerPagePath } = require('../../config/auth.json');
 const { getLogManager } = require('../../lilanode/server/scripts/utility/log_manager.ts');
 
 const LOG_SOURCE_FILE = 'resources.js';
@@ -44,40 +45,59 @@ function streamResourceFile(filePath, response) {
   fileStream.pipe(response);
 }
 
-/** 按真实文件路径建立权限索引，保证静态页面与首页使用同一份启动配置。 */
-async function loadPortal(realResourceRoot, host) {
+/** 首页和真实路径索引共用入口对象。单独校验配置时可不连接数据库。 */
+async function loadPortal(realResourceRoot, host, getOverride = () => null) {
   const configPath = await fs.promises.realpath(path.join(realResourceRoot, PORTAL_CONFIG_PATH));
   if (!isWithinRoot(configPath, realResourceRoot)) throw new Error('门户配置路径越界');
   const { groups } = JSON.parse(await fs.promises.readFile(configPath, 'utf8'));
   const pages = new Map();
   const visibleGroups = [];
+  const accessGroups = [];
   for (const group of groups) {
     const entries = [];
+    const settings = [];
     for (const entry of group.entries) {
       const external = entry.external === RA2_PORTAL.key;
       if ((!external && !/^\/html\/[\w.-]+\.html$/.test(entry.path)) ||
         typeof entry.allowUser !== 'boolean' || typeof entry.allowAdmin !== 'boolean') {
         throw new Error(`首页入口路径或权限无效：${entry.path}`);
       }
-      if (external) {
-        entries.push({ ...entry, get path() { return experienceUrl(); } });
-        continue;
+      const key = external ? entry.external : entry.path;
+      const current = {
+        ...entry,
+        get path() { return external ? experienceUrl() : entry.path; },
+        get allowUser() { return getOverride(key) ?? entry.allowUser; },
+      };
+      if (!external) {
+        const file = await fs.promises.realpath(path.join(realResourceRoot, entry.path));
+        if (!isWithinRoot(file, realResourceRoot) || pages.has(file)) {
+          throw new Error(`首页入口路径越界或重复：${entry.path}`);
+        }
+        const disabled = entry.plugin !== undefined && !host.isEnabled(entry.plugin);
+        const resource = path.relative(realResourceRoot, file).split(path.sep).join('/').toLowerCase();
+        const adminOnly = entry.path === managerPagePath || host.resource(resource)?.adminOnly;
+        const page = adminOnly ? { ...entry, allowUser: false } : current;
+        pages.set(file, { disabled, entry: page });
+        if (disabled) continue;
+        if (adminOnly) {
+          entries.push(page);
+          continue;
+        }
       }
-      const file = await fs.promises.realpath(path.join(realResourceRoot, entry.path));
-      if (!isWithinRoot(file, realResourceRoot) || pages.has(file)) {
-        throw new Error(`首页入口路径越界或重复：${entry.path}`);
-      }
-      const disabled = entry.plugin !== undefined && !host.isEnabled(entry.plugin);
-      pages.set(file, { ...entry, disabled });
-      if (!disabled) entries.push(entry);
+      entries.push(current);
+      settings.push({
+        key, title: entry.title, icon: entry.icon, defaultAllowUser: entry.allowUser,
+        get override() { return getOverride(key); },
+      });
     }
     if (entries.length) visibleGroups.push({ ...group, entries });
+    if (settings.length) accessGroups.push({ title: group.title, entries: settings });
   }
   const manifest = {
     groups: visibleGroups,
     enabledPlugins: host.active.map(plugin => plugin.id),
   };
-  return { configPath, get content() { return Buffer.from(JSON.stringify(manifest)); }, pages, host };
+  return { configPath, get content() { return Buffer.from(JSON.stringify(manifest)); }, pages, host, accessGroups };
 }
 
 /** 在文件路径解析完成后对首页配置中的页面执行访问检查。 */
@@ -149,7 +169,7 @@ async function serveResource(request, response, requestUrl, realResourceRoot, ma
     response.writeHead(mainConfig.notFoundStatusCode).end(mainConfig.notFoundError);
     return;
   }
-  const entry = policy?.adminOnly ? { allowUser: false, allowAdmin: true } : page;
+  const entry = policy?.adminOnly ? { allowUser: false, allowAdmin: true } : page?.entry;
   if (entry && !(entry.allowUser && entry.allowAdmin) &&
     !canAccessEntry(entry, loginManager.getAuthenticatedUser(request))) {
     response.writeHead(mainConfig.forbiddenStatusCode, {

@@ -35,6 +35,7 @@ export class SnakeReplayDatasetFactory {
     dataset.maximumHealth = state.maximumHealth;
     dataset.beanHealthRestore = state.beanHealthRestore;
     dataset.healthCostPerTurn = state.healthCostPerTurn;
+    if (state.maxTurns !== null) dataset.maxTurns = state.maxTurns;
     dataset.isGameStarted = state.isGameStarted;
     dataset.isGameOver = state.isGameOver;
     dataset.turnCount = state.turnCount;
@@ -60,6 +61,7 @@ export class SnakeReplayDatasetFactory {
       definition.initialX = player.initialPosition.x;
       definition.initialY = player.initialPosition.y;
       definition.initialDirection = player.initialDirection;
+      if (state.teamIds !== null) definition.teamId = state.teamIds[dataset.players.length];
       dataset.players.push(definition);
     }
     dataset.initialBeans = state.initialBeans.map(
@@ -149,6 +151,10 @@ export class SnakeReplayDatasetFactory {
     configuration.maximumHealth = dataset.maximumHealth;
     configuration.beanHealthRestore = dataset.beanHealthRestore;
     configuration.healthCostPerTurn = dataset.healthCostPerTurn;
+    configuration.maxTurns = dataset.maxTurns ?? null;
+    if (dataset.players.some(player => player?.teamId !== undefined)) {
+      configuration.teamIds = dataset.players.map(player => player?.teamId);
+    }
     configuration.players = dataset.players.map((player) => {
       if (player === null) {
         throw new TypeError("录像数据集包含空玩家定义。");

@@ -349,3 +349,20 @@ pre { border-radius: 8px; padding: 18px; font-size: 13px; color: #e4f1f0; backgr
   .stage-fields label { max-width: 100%; }
   #map-mode { width: 100%; }
 }
+
+/* 选图按页加载，分组决胜局数与现有的阶段表单保持同宽。 */
+.round-toggle, .round-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 13px; }
+.round-toggle { cursor: pointer; }
+.round-toggle input { margin: 0; }
+.round-pages button:last-child { margin-left: auto; }
+.swiss-row { border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
+.round-maps .rule-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.round-maps, .series-config { min-width: 0; }
+.champion-note { font-size: 13px; color: var(--sea); padding: 8px 0; }
+
+.round-draw { margin: 12px 0; padding: 12px; background: white; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.round-draw > strong { color: var(--sea); margin-right: 12px; }
+.draw-pair { display: flex; gap: 6px 18px; flex-wrap: wrap; padding: 7px 4px; border-top: 1px solid var(--line); margin-top: 6px; }
+.draw-pair b { font-size: 12px; color: var(--muted); min-width: 96px; }
+.draw-pair.playing { background: #e8f6f1; }
+.draw-pair.playing b { color: var(--sea); }

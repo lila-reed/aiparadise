@@ -1,3 +1,4 @@
+import { showDraw } from './ra2_draw.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { AGENT_LAB_API as API, COMPETITION_STATUS as STATUS } from '../../../common/agent_lab_protocol.js';
@@ -160,8 +161,12 @@ function showMatch() {
   const state = element('state');
   state.className = cancellation || progress?.error ? 'bad' : 'ok';
   const fixture = progress?.current;
+  showDraw(match);
   const currentMap = fixture ? ' · ' + ['第 ' + (fixture.index + 1) + ' 局', fixture.stage,
     fixture.stageIndex != null && '第 ' + fixture.round + ' 轮', fixture.table && '第 ' + fixture.table + ' 场',
+    fixture.bracket && fixture.seriesIndex && '第 ' + fixture.seriesIndex + ' 场',
+    fixture.swissRecord && fixture.swissRecord + ' 组',
+    fixture.bestOf && 'BO' + fixture.bestOf + ' 第 ' + fixture.gameInSeries + ' 局',
     new Set(fixture.teams).size > 2 && new Set(fixture.teams).size + ' 队混战', fixture.map].filter(Boolean).join(' · ') : '';
   const frames = element('frames');
   frames.hidden = !progress?.running || !fixture || !Number.isInteger(progress.tick);
@@ -207,6 +212,7 @@ async function openMatch(id) {
   if (busy || !loggedIn) return;
   const token = changeView(id, false);
   element('state').textContent = '正在读取比赛…';
+  element('current-draw').hidden = true;
   element('live-stats').replaceChildren();
   element('frames').hidden = true;
   element('match-info').textContent = '';

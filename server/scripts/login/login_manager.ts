@@ -11,9 +11,12 @@ import { getUploadManager } from '../utility/upload_manager.js';
 import { isValidGameProfiles, readGameProfiles, saveAIProfile } from './game_profiles.js';
 import authConfig from '../../config/auth.json';
 import { experienceUrl, saveExperienceUrl, validExperienceUrl } from '../utility/ra2_portal.js';
+import { savePortalOverrides, type PortalAccessGroup } from './portal_access.js';
 
 /** 登录请求 JSON 的数据结构。 */
 interface LoginRequestBody {
+  /** 管理员按入口标识提交的普通用户权限变更。 */
+  overrides?: unknown;
   /** 管理员设置的游戏体验地址。 */
   url?: unknown;
   username?: unknown;
@@ -510,6 +513,23 @@ class LoginManager {
     if (deniedResponse !== undefined) return deniedResponse;
     this.sqliteManager.clearUserSessions(userId);
     return this.createResponse(authConfig.successStatusCode, { success: true });
+  }
+
+  /** 仅管理员可以读取配置来源或批量调整首页入口。 */
+  public async handlePortalAccess(request: IncomingMessage, groups: PortalAccessGroup[]): Promise<HTTPResponse> {
+    const denied = this.authorizeAdminRequest(request);
+    if (denied) return denied;
+    if (request.method === authConfig.patchMethod) {
+      let overrides: unknown;
+      try { overrides = (await this.readRequestBody(request)).overrides; }
+      catch { return this.createResponse(authConfig.invalidRequestStatusCode, { error: authConfig.invalidRequestBodyError }); }
+      if (!savePortalOverrides(groups, overrides)) {
+        return this.createResponse(authConfig.invalidRequestStatusCode, { error: '入口或权限设置无效，请刷新后重试。' });
+      }
+    }
+    return this.createResponse(authConfig.successStatusCode, { groups }, {
+      [CONTENT_TYPE_HEADER]: authConfig.jsonContentType, 'Cache-Control': 'no-store',
+    });
   }
 
   /** 获取或更新首页公开展示的红警复刻版地址。 */

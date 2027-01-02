@@ -22,6 +22,8 @@ export class SnakeGameState {
     this.maximumHealth = configuration.maximumHealth;
     this.beanHealthRestore = configuration.beanHealthRestore;
     this.healthCostPerTurn = configuration.healthCostPerTurn;
+    this.maxTurns = configuration.maxTurns;
+    this.teamIds = configuration.teamIds === null ? null : [...configuration.teamIds];
     this.players = [];
     this.initialPlayers = [];
     this.beans = [];
@@ -95,8 +97,14 @@ export class SnakeGameState {
     return this.players.reduce((count, player) => count + Number(player.isAlive), 0);
   }
 
+  /** 获取仍有成员存活的竞技队伍。普通游戏返回空集合。 */
+  livingTeams() {
+    return new Set(this.teamIds === null ? [] : this.players.flatMap((player, index) =>
+      player.isAlive ? [this.teamIds[index]] : []));
+  }
+
   createPlayerSnapshots() {
-    return this.players.map((player) => {
+    return this.players.map((player, index) => {
       const snapshot = new SnakePlayerSnapshot();
       snapshot.playerId = player.playerId;
       snapshot.isAlive = player.isAlive;
@@ -109,6 +117,7 @@ export class SnakeGameState {
       snapshot.survivalTurns = player.survivalTurns;
       snapshot.beansEaten = player.beansEaten;
       snapshot.eliminatedPlayers = player.eliminatedPlayers;
+      if (this.teamIds !== null) snapshot.teamId = this.teamIds[index];
       return snapshot;
     });
   }

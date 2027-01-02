@@ -72,6 +72,48 @@ try {
   assert.equal(summary.stages[0].rows.length, 8);
   console.log('混战训练与正式赛录像核对通过', map.id, '训练', match.tick, '帧', summary.games.map(g => g.stage + '@' + g.tick));
 
+  // 同轮多场、继承战绩和决赛共用实际房间回放，平局打满系列赛。
+  const roundRules = ra2RulesFor({ format: 'duel', series: 'stages', rounds: 1, maps, stages: [
+    { name: '多场积分', system: 'ranking', teamSize: 1, gamesPerRound: 2, maps },
+    { name: '带分瑞士', system: 'swiss', teamSize: 1, rounds: 2, swissSeed: true,
+      swissBestOf: { '1-0': 1, '0-1': 1 }, advance: 2, maps },
+    { name: '决赛', system: 'single', teamSize: 1, bestOf: 3, maps, mapPlan: maps },
+  ] }, 4, true);
+  const rounds = (await runtime.simulateMatch(bots.slice(0, 4), '', roundRules, 120, 128, signal, {
+    starting() {}, checkpoint: async () => {}, save: async (id, replay) => saved.set(id, replay),
+  })).summary;
+  assert.deepEqual(rounds.games.slice(0, 2).map(g => g.round), [1, 1]);
+  assert.deepEqual(rounds.games.slice(2, 4).map(g => g.swissRecord), ['1-0', '0-1']);
+  assert.deepEqual(rounds.games.slice(-3).map(g => g.gameInSeries), [1, 2, 3]);
+  assert.equal(rounds.stages.at(-1).rows.filter(r => r.qualified).length, 1);
+  for (const game of rounds.games) {
+    assert.ok(saved.get(game.replayId).recording);
+    assert.equal(game.map, map.id);
+    assert.deepEqual(game.botFailures, {});
+  }
+  console.log('多场积分、继承战绩瑞士轮和 BO3 决赛录像核对通过', rounds.games.length, '局');
+
+  // 逐个核对分档签表、开房顺序和归档录像，避免页面抽签与实际出战不一致。
+  const seeded = ra2RulesFor({ format: 'duel', series: 'stages', rounds: 1, maps, stages: [
+    { name: '排位', system: 'ranking', teamSize: 1, maps },
+    { name: '八进四', system: 'single', teamSize: 1, opponentDivisor: 4, advance: 4, bestOf: 1, maps },
+    { name: '胜败分组', system: 'double', teamSize: 1, upperDivisor: 2, bestOf: 1, maps },
+  ] }, 8, true);
+  const drawn = (await runtime.simulateMatch(bots, '', seeded, 120, 1204, signal, {
+    starting() {}, checkpoint: async () => {}, save: async (id, replay) => saved.set(id, replay),
+  })).summary;
+  for (const phase of [1, 2]) {
+    const opening = drawn.games.filter(g => g.stageIndex === phase && g.round === 1);
+    assert.deepEqual(opening[0].draw?.tables?.map(table => table.teams.flat()), opening.map(g => g.players));
+    assert.equal(opening.length, phase === 1 ? 4 : 2);
+  }
+  for (const game of drawn.games) {
+    assert.ok(saved.get(game.replayId).recording);
+    assert.deepEqual(game.roster.map(s => s.team), game.teams);
+    assert.deepEqual(game.botFailures, {});
+  }
+  console.log('首尾档抽签、胜败组分配和开房录像核对通过', drawn.games.length, '局');
+
   // 通过联机服务和原生录像验证玩法与超时取分，避免只在签表里变更显示名称。
   const special = discovery.maps.find(item => item.modes.includes('megawealth') && !item.modes.includes('standard'));
   assert.ok(special, '需要一张巨富专属地图');

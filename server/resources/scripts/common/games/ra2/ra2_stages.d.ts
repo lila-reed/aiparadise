@@ -22,9 +22,29 @@ export interface Ra2Stage {
   teamsPerGame?: number;
   /** 按第一名至末名排列，同队成员共用一份积分。 */
   placementPoints?: number[];
+  /** 新赛程按轮抽图和改稿。旧档保留原有的逐局语义。 */
+  roundRules?: boolean;
+  /** 启用按轮抽签并记录抽签结果。 */
+  drawRules?: boolean;
+  /** 后续双败胜者组占上阶段晋级名单的 1/n。 */
+  upperDivisor?: 2 | 3;
+  /** 后续单败首轮前 1/n 对后 1/n。 */
+  opponentDivisor?: 2 | 4 | 8;
+  /** 排名赛每轮实际对局数，未指定时默认每队出场一次或随机抽一场。 */
+  gamesPerRound?: number;
+  /** 淘汰赛每场最多小局数。 */
+  bestOf?: number;
+  /** 瑞士轮继承上阶段的上半区胜场与下半区负场。 */
+  swissSeed?: boolean;
+  /** 以开赛前胜负记录（如 2-1）索引的赛制。 */
+  swissBestOf?: Record<string, number>;
+  /** 按轮或淘汰赛场次排列，空字符串表示随机。 */
+  mapPlan?: string[];
+  /** 随机时优先本阶段累计小局较少的地图。 */
+  balancedMaps?: boolean;
   rounds: number;
   groups: number;
-  /** 晋级选手总人数，0表示全部晋级。 */
+  /** 晋级选手总人数，中间阶段 0 表示全部晋级，最终阶段只取冠军。 */
   advance: number;
   maps: string[];
   mods: string[];
@@ -43,6 +63,21 @@ export interface Ra2StagedFixture {
   group?: number;
   /** 同一轮多场混战的局号，从 1 开始，每轮重新分配。 */
   table?: number;
+  /** 系列赛编号、当前小局和局数上限。 */
+  seriesIndex?: number;
+  /** 籍由赛程种子重建对阵，队员为全局报名下标。 */
+  draw?: {
+    seed: number;
+    system?: Ra2Stage['system'];
+    tables?: Array<{ bracket?: string; record?: string; teams: number[][] }>;
+    byes?: number[][];
+    ranking?: number[];
+    divisor?: number;
+    partners?: 'game' | 'round';
+  };
+  gameInSeries?: number;
+  bestOf?: number;
+  swissRecord?: string;
   stageIndex: number;
   players: number[];
   teams: number[];
@@ -54,6 +89,9 @@ export interface Ra2StageStanding {
   players: number[];
   rank: number;
   played: number;
+  /** 瑞士轮按系列计胜负，含初始战绩和轮空。 */
+  swissWins?: number;
+  swissLosses?: number;
   wins: number;
   losses: number;
   draws: number;

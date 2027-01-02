@@ -12,6 +12,7 @@
     <aside class="manager-sidebar">
       <a class="manager-brand" href="/">AI Paradise</a>
       <button class="manager-tab is-active" data-panel="users-panel" type="button">用户</button>
+      <button class="manager-tab" data-panel="portal-panel" type="button">首页入口</button>
       <button class="manager-tab" data-panel="models-panel" hidden type="button">模型连接</button>
       <button class="manager-tab" data-panel="search-panel" hidden type="button">网络搜索</button>
       <button class="manager-tab" data-panel="speech-panel" hidden type="button">语音合成</button>
@@ -24,6 +25,19 @@
         <h2>用户</h2>
         <p id="manager-message" role="status" aria-live="polite"></p>
         <div class="table-wrap"><table><thead><tr><th>头像</th><th>用户名</th><th>昵称</th><th>性别</th><th>身份</th><th>操作</th></tr></thead><tbody id="users-list"></tbody></table></div>
+      </section>
+      <section id="portal-panel" class="manager-panel" hidden>
+        <h2>首页入口</h2>
+        <p class="portal-help">设置普通用户和游客可以看到的入口。关闭站内入口后，直接访问该页面也会被拒绝。外部链接只控制首页展示。</p>
+        <p class="portal-help">“跟随配置”使用站点默认值。单独设置的权限会在保存后生效，不影响管理员权限和各功能的登录要求。</p>
+        <form id="portal-access">
+          <div id="portal-settings"></div>
+          <footer class="portal-actions">
+            <span id="portal-status" role="status"></span>
+            <button id="portal-defaults" type="button" class="user-action-button" disabled>全部跟随配置</button>
+            <button id="portal-save" type="submit" class="user-action-button" disabled>保存更改</button>
+          </footer>
+        </form>
       </section>
       <section id="models-panel" class="manager-panel" hidden>
         <h2>模型连接</h2>
@@ -218,7 +232,7 @@
           </div>
           <p id="ra2-status" role="status">正在读取体验地址…</p>
         </form>
-        <article class="manager-action-card"><div><h3>清空数据库</h3><p>删除全部用户、登录 Token、模型连接和密钥，随后按配置重新创建初始管理员。</p></div><button id="reset-database" class="danger-button" type="button">清空数据库</button></article>
+        <article class="manager-action-card"><div><h3>清空数据库</h3><p>删除全部用户、登录 Token、模型连接和密钥，首页入口恢复默认设置，随后按配置重新创建初始管理员。</p></div><button id="reset-database" class="danger-button" type="button">清空数据库</button></article>
         <article class="manager-action-card"><div><h3>服务器停机</h3><p>停止接受新的 HTTP 请求并结束服务器进程。</p></div><button id="shutdown-server" class="danger-button" type="button">服务器停机</button></article>
       </section>
     </main>

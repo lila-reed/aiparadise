@@ -126,17 +126,22 @@ class SandboxedBot extends ISnakeGameBot {
 
 /** 已失败的 Bot 当回合淘汰，其移动不参与其他选手的碰撞判定。 */
 class CompetitionRules extends Snake01RuleSet {
-  constructor(failures) {
+  constructor(failures, teamByPlayer = null) {
     super();
     this.failures = failures;
+    this.teamByPlayer = teamByPlayer;
   }
 
   /** 保留成功选手的正常规则结算，并为失败选手生成淘汰结果。 */
   resolveTurn(context) {
-    if (!this.failures.size) return super.resolveTurn(context);
+    if (!this.failures.size && !this.teamByPlayer) return super.resolveTurn(context);
     const { width, height, players, moves, beans } = context;
     const canMove = ({ playerId }) => !this.failures.has(playerId);
     const result = super.resolveTurn(new SnakeTurnRuleContext(width, height, players.filter(canMove), moves.filter(canMove), beans));
+    if (this.teamByPlayer) for (const move of result.moves) {
+      move.killerPlayerIds = move.killerPlayerIds.filter(id =>
+        this.teamByPlayer.get(id) !== this.teamByPlayer.get(move.playerId));
+    }
     for (const move of moves) {
       if (canMove(move)) continue;
       const failure = new SnakeMoveResolution(move.playerId);
@@ -279,13 +284,16 @@ function runCompetition(quickJS, { bots, interfaceSource, settings, rules, maxTu
 function runArena(quickJS, { seats, interfaceSource, settings, rules, fixture }) {
   const { teams, seed } = fixture;
   const configuration = Object.assign(new SnakeGameConfiguration(), settings, rules);
+  configuration.teamIds = [...teams];
+  configuration.maxTurns = settings.maxTurns;
   const spawnPoints = createSnakeSeats(configuration.width, configuration.height, seats.length);
   configuration.players = seats.map((seat, index) => new SnakePlayerDefinition(
     seat.playerId, spawnPoints[index].position, spawnPoints[index].direction,
     seat.username, seat.nickname,
   ));
   const failures = new Map();
-  const game = new SnakeGame(configuration, new CompetitionRules(failures), new RandomBeanGenerator(seed));
+  const teamByPlayer = new Map(seats.map((seat, index) => [seat.playerId, teams[index]]));
+  const game = new SnakeGame(configuration, new CompetitionRules(failures, teamByPlayer), new RandomBeanGenerator(seed));
   const scale = Math.sqrt((rules.width * rules.height) / (settings.width * settings.height));
   const matchSettings = { ...settings, turnTimeoutMs: settings.turnTimeoutMs * Math.max(1, scale) };
   const sandboxes = [];
@@ -322,14 +330,19 @@ function runArena(quickJS, { seats, interfaceSource, settings, rules, fixture })
     for (const turn of replay.turns) for (const event of turn.playerTurns) {
       if (event.wasEliminated && !eliminationTurns.has(event.playerId)) eliminationTurns.set(event.playerId, turn.turnNumber);
     }
-    const rankKeys = seats.map(seat => survivors.has(seat.playerId)
-      ? Number.POSITIVE_INFINITY : eliminationTurns.get(seat.playerId) ?? 0);
-    // 并列占用对应位置，两人并列第一时下一位为第三。
-    const ranks = rankKeys.map(key => 1 + rankKeys.filter(other => other > key).length);
-    const firstTeams = [...new Set(teams.filter((_, index) => ranks[index] === 1))];
+    // 队伍以最后一名成员的出局回合结算，仍有成员存活的队伍并列优先。
+    const teamKeys = new Map();
+    for (const [index, seat] of seats.entries()) {
+      const key = survivors.has(seat.playerId) ? Number.POSITIVE_INFINITY : eliminationTurns.get(seat.playerId) ?? 0;
+      teamKeys.set(teams[index], Math.max(teamKeys.get(teams[index]) ?? 0, key));
+    }
+    const ranks = teams.map(team => 1 + [...teamKeys.values()].filter(key => key > teamKeys.get(team)).length);
+    const firstTeams = [...teamKeys.keys()].filter(team => ranks[teams.indexOf(team)] === 1);
+    const livingTeams = new Set(teams.filter((_, index) => survivors.has(seats[index].playerId)));
     return {
       summary: {
         winnerTeam: firstTeams.length === 1 ? firstTeams[0] : null,
+        stopReason: livingTeams.size > 1 ? 'timeout' : 'elimination',
         ranks, scores: stats.map(item => item.kills), stats, tick: game.turnCount,
         botFailures: Object.fromEntries(failures),
       },

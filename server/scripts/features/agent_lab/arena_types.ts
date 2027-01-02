@@ -35,6 +35,9 @@ export interface ArenaResult {
     ranks: number[];
     scores: number[];
     tick: number;
+    stopReason?: 'timeout' | 'elimination';
+    /** 超时判定时按队号排列的比较值。 */
+    timeoutScores?: number[];
     stats: Record<string, number>[];
     highlights?: ArenaHighlight[];
     botFailures: Record<string, string>;

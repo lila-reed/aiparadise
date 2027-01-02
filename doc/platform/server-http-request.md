@@ -70,6 +70,18 @@
 
 除管理员登录外，下列接口均要求当前 Token 对应身份为超级管理员。身份不足时返回 HTTP 403；Token 过期或无效时返回 HTTP 401。
 
+### `GET /api/manager/portal` 和 `PATCH /api/manager/portal`
+
+读取或保存[首页入口开放设置](architecture.md#首页入口开放设置)。两种请求均返回 `groups`，每组的 `entries` 含名称、图标、入口标识 `key`、默认值 `defaultAllowUser` 和管理员设置 `override`。站内入口以页面路径为键，外链以固定标识为键。
+
+PATCH 只提交有变动的入口。`true` 表示开放，`false` 表示关闭，`null` 表示恢复默认。以下请求关闭坦克大战入口并让红警复刻版外链恢复默认。
+
+```json
+{ "overrides": { "/html/tank.html": false, "ra2remake": null } }
+```
+
+空变更、未知或不可编辑的入口、非法权限值均返回 HTTP 400，整批不写入。首页的 `/config/portal.json` 返回合并后的 `allowUser`。
+
 ### `GET /api/manager/users`
 
 列出用户及其资料字段，供管理界面显示用户列表。

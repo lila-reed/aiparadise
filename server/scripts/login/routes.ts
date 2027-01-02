@@ -1,7 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import type { HTTPResponse } from '../../lilanode/server/scripts/contracts/http_response.js';
 import auth from '../../config/auth.json';
-import { RA2_PORTAL } from '../../resources/scripts/common/portal.js';
+import { PORTAL_ACCESS_ENDPOINT, RA2_PORTAL } from '../../resources/scripts/common/portal.js';
+import type { PortalAccessGroup } from './portal_access.js';
 import main from '../../config/main.json';
 import { getAdminOperationManager } from './admin_operation_manager.js';
 import { getLoginManager } from './login_manager.js';
@@ -14,11 +15,11 @@ type Action = (request: IncomingMessage) => HTTPResponse | Promise<HTTPResponse>
 export const ACCOUNT_ROOTS = [
   auth.loginPath, auth.registerPath, auth.verifyPath, auth.logoutPath, auth.replayNicknamesPath,
   auth.profilePath, auth.avatarPath, auth.profilePasswordPath, auth.managerLoginPath, auth.managerUsersPath,
-  auth.managerResetDatabasePath, auth.managerShutdownPath, RA2_PORTAL.endpoint,
+  auth.managerResetDatabasePath, auth.managerShutdownPath, RA2_PORTAL.endpoint, PORTAL_ACCESS_ENDPOINT,
 ];
 
 /** 将账号路由绑定到已初始化的会话服务。 */
-export function accountRoutes(shutdown: () => void) {
+export function accountRoutes(shutdown: () => void, accessGroups: PortalAccessGroup[]) {
   const login = getLoginManager();
   const admin = getAdminOperationManager();
   const routes = new Map<string, Record<string, Action>>([
@@ -55,6 +56,12 @@ export function accountRoutes(shutdown: () => void) {
       return methods[method](request);
     }
     try {
+      if (path === PORTAL_ACCESS_ENDPOINT) {
+        if (method !== 'GET' && method !== auth.patchMethod) {
+          return { statusCode: main.methodNotAllowedStatusCode, headers: { Allow: 'GET, PATCH' }, body: main.methodNotAllowedError };
+        }
+        return await login.handlePortalAccess(request, accessGroups);
+      }
       if (path === RA2_PORTAL.endpoint && (method === 'GET' || method === auth.patchMethod)) {
         return await login.handleExperienceUrl(request);
       }

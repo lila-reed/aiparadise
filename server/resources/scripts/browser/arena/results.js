@@ -1,10 +1,11 @@
+import { drawCard, drawRounds } from '../shared/tournament_draw.js';
 import { arenaStandings } from '../../common/games/shared/arena.js';
 import { teamPlacements } from '../../common/games/shared/tournament_melee.js';
 import { stagedUpcoming } from '../../common/games/shared/tournament_stages.js';
 import { MAX_MATCH_SEED } from '../../common/match_protocol.js';
 import { standingsPlot } from './standings_plot.js';
 import { archive, block, branch, button, capacity, clock, dateText, detail, el, game, input, linkBlob, maps, node, notice, person, request,
-  select, stateLabel, tank, unit, versionLabel } from './ui.js';
+  select, stateLabel, tank, unit, versionLabel, timeoutLabels } from './ui.js';
 
 const actionText = { candidate: '保存草稿', submission: '有效提交', 'tool-call': '工具', 'tool-error': '工具提示',
   final: '本轮总结', finalized: '交卷', 'model-retry': '重试' };
@@ -82,6 +83,11 @@ export function gameTable(match, clip, friendly, jump) {
   const failures = Object.entries(clip.botFailures ?? {}).map(([id, reason]) => node('p', 'invalid', id + ' · ' + String(reason).slice(0, 260)));
   const summary = block('game-summary', table(['名次', '选手', '版本', ...(multiple ? ['队'] : []), ...(friendly ? [] : ['积分']),
     '击杀', ...(tank ? ['开火'] : ['吃豆', '蛇长']), '存活' + unit, tank ? '首发帧' : '末次吃豆', '终局片段'], rows), ...failures);
+  if (clip.stopReason === 'timeout') {
+    const rule = match.stages[clip.stageIndex].timeoutRule ?? 'native';
+    const values = clip.timeoutScores?.map((n, i) => (i + 1) + ' 队 ' + n).join(' / ');
+    summary.prepend(node('p', 'hint', ['已达单局上限', timeoutLabels[rule], values].filter(Boolean).join(' · ')));
+  }
   const basis = friendly && match.games.find(g => g.stageIndex === clip.stageIndex && g.map === clip.map && g.seed === clip.seed
     && g.teams.length === clip.teams.length && g.teams.every((t, i) => t === clip.teams[i]));
   if (basis) {
@@ -118,13 +124,14 @@ function liveCards(match, stage, inspect) {
 }
 
 function sealedLabel(run) {
+  if (run.carried) return '沿用上次交卷';
   return run.timedOut ? '到时封存' : run.finalized ? '已交卷' : '取末次提交';
 }
 
 function ongoing(match) {
   const { players, map, round, index, live } = match.active;
   const panel = block('arena-box', block('section-heading', node('h3', '', '正式赛 · 第 ' + (index + 1) + ' 局'),
-    node('span', 'tag pulsing', live ? live.tick + ' / ' + match.maxTurns + ' ' + unit : '准备中')),
+    node('span', 'tag pulsing', live ? live.tick + ' / ' + (match.stages[match.active.stageIndex].turnLimit ?? match.maxTurns) + ' ' + unit : '准备中')),
     node('p', 'hint', maps[map] + ' · 第 ' + round + ' 轮 · 对局结束后计分并开放录像'));
   panel.append(table(['选手', '状态', '击杀', ...(tank ? ['开火'] : ['吃豆', '蛇长', '体力']), '存活' + unit],
     players.map((p, seat) => {
@@ -136,15 +143,17 @@ function ongoing(match) {
 }
 
 /** 把确定的未赛对阵和已赛录像放在同一签表，回看较早的局次时也不提前透露赛果。 */
-function schedule(match, stages, past, games, play, expanded) {
-  const next = stagedUpcoming(stages, match.entrants.length, match.seed, past, capacity);
+function schedule(match, stage, past, games, play, expanded, showHistory) {
+  const next = stagedUpcoming(match.stages, match.entrants.length, match.seed, past, capacity, true)
+    .filter(g => g.stageIndex === stage);
   const rows = [...games, ...next].map(g => {
     const label = 'G' + (g.index + 1);
     const teams = [...new Set(g.teams)].map(team =>
       g.players.filter((_, i) => g.teams[i] === team).map(p => person(match, p)).join(' + '));
     const slot = ['S' + (g.stageIndex + 1), branch[g.bracket], g.group && g.group + ' 组',
-      '第 ' + g.round + ' 轮', g.table && g.table + ' 桌'].filter(Boolean).join(' · ');
-    const state = g.replayId ? (g.winnerTeam == null ? '平局' : teams[g.winnerTeam - 1] + ' 胜')
+      '第 ' + g.round + ' 轮', g.table && g.table + ' 桌', g.swissRecord && g.swissRecord + ' 组',
+      g.bestOf && '第 ' + g.seriesIndex + ' 场 BO' + g.bestOf + ' · 第 ' + g.gameInSeries + ' 局'].filter(Boolean).join(' · ');
+    const state = g.replayId ? (g.winnerTeam == null ? '平局' : teams[g.winnerTeam - 1] + ' 胜') + (g.stopReason === 'timeout' ? ' · 超时' : '')
       : match.active?.index === g.index ? '比赛中' : '待赛';
     return [g.replayId ? button('▶ ' + label, () => play(g, 'official'), 'text-link') : label,
       slot, maps[g.map], node('span', 'draw-roster', teams.join(' / ')), state];
@@ -153,23 +162,43 @@ function schedule(match, stages, past, games, play, expanded) {
   const label = '赛程与对阵 · ' + games.length + ' 局已结算' + (next.length ? ' · 已排定 ' + next.length + ' 局' : '');
   const box = detail(label, content, expanded ?? !games.length);
   box.className = 'draw';
-  if (next.length && ['single', 'double', 'swiss'].includes(stages.at(-1).system)) {
+  if (next.length && ['single', 'double', 'swiss'].includes(match.stages[stage].system)) {
     box.append(node('p', 'hint', '后续对阵按已完成的赛果生成。'));
   }
-  return box;
+  const rounds = drawRounds(games);
+  const parts = [];
+  const current = next[0];
+  if (current?.draw) {
+    const key = current.stageIndex + '/' + current.round;
+    const same = next.filter(g => g.round === current.round);
+    const group = [...(rounds.get(key) ?? []), ...same];
+    parts.push(drawCard(group, match.entrants, match.active?.index === current.index ? current : null));
+  }
+  if (rounds.size) {
+    const history = detail('历轮抽签记录 · ' + rounds.size + ' 轮', block('draw-history'), showHistory);
+    history.className = 'draw-log';
+    const populate = () => {
+      if (!history.open || history.lastChild.childElementCount) return;
+      for (const group of rounds.values()) history.lastChild.append(drawCard(group, match.entrants));
+    };
+    history.ontoggle = populate;
+    populate();
+    parts.push(history);
+  }
+  return block('schedule', ...parts, box);
 }
 
 /** 复盘按选定局次截断正式结果，以当时的签表重算积分和晋级。 */
 export function scores(match, selected, cursor, change, inspect, play) {
   const area = el('scores');
   const expanded = area.querySelector('.draw')?.open;
+  const showHistory = area.querySelector('.draw-log')?.open;
   const set = match.games.filter(g => selected === null || g.stageIndex === selected);
   const through = Math.min(cursor ?? set.length, set.length);
   const games = set.slice(0, through);
   const stage = selected ?? (cursor === null ? match.stage : games.at(-1)?.stageIndex ?? 0);
   const past = selected === null ? games : match.games.filter(g => g.stageIndex < stage).concat(games);
-  const stages = match.stages.slice(0, stage + 1);
-  const { tables, totals } = arenaStandings(stages, match.entrants.length, match.seed, past, capacity, match.scoring);
+  const { tables, totals } = arenaStandings(match.stages, match.entrants.length, match.seed, past, capacity, match.scoring, stage);
   const phase = match.stages[stage];
   const rows = selected === null ? totals.map(t => ({ ...t, players: [t.player], score: t.kills })) : tables[stage].rows;
   const count = games.reduce((n, g) => n + g.scores.reduce((s, kills) => s + kills, 0), 0);
@@ -182,6 +211,7 @@ export function scores(match, selected, cursor, change, inspect, play) {
   const heading = node('h3', '', selected === null ? '总排名' : '阶段排名');
   const board = block('arena-box', block('section-heading', heading, node('small', 'dim',
     selected === null && match.scoring === 'last' ? '末阶段定名次 · 全程累计数据' : '积分 · 胜场 · 击杀')));
+  const swiss = selected !== null && phase.system === 'swiss' && phase.roundRules;
   const group = selected !== null && phase.system === 'groups';
   if (set.length) {
     const progress = node('input');
@@ -199,14 +229,15 @@ export function scores(match, selected, cursor, change, inspect, play) {
   }
   const body = rows.map(r => {
     const who = block('players-in-row', ...r.players.map(p => button(person(match, p), () => inspect(p, selected), 'text-link')));
-    if (selected !== null && r.qualified && phase.advance && stage < match.stages.length - 1) who.append(node('small', 'tag', '晋级'));
-    return [rank(r.rank), ...(group ? [r.group + ' 组 · ' + r.groupRank] : []), who, node('b', 'points', r.points),
+    if (selected !== null && r.qualified && stage < match.stages.length - 1) who.append(node('small', 'tag', '晋级'));
+    if (selected !== null && r.out) who.append(node('small', 'dim', '第 ' + r.out + ' 轮出局'));
+    return [rank(r.rank), ...(swiss ? [r.swissWins + '-' + r.swissLosses] : []), ...(group ? [r.group + ' 组 · ' + r.groupRank] : []), who, node('b', 'points', r.points),
       r.played, r.wins, r.draws, r.losses, r.score, ...(selected === null ? [] : [r.byes])];
   });
-  board.append(table(['名次', ...(group ? ['组内'] : []), '选手', '积分', '对局', '胜', '平', '负', '击杀',
+  board.append(table(['名次', ...(swiss ? ['大场战绩'] : []), ...(group ? ['组内'] : []), '选手', '积分', '对局', '胜', '平', '负', '击杀',
     ...(selected === null ? [] : ['轮空'])], body));
   if (!games.length) board.append(node('p', 'hint', '尚无正式赛果，当前顺序仅供参考。'));
-  board.append(schedule(match, stages, past, games, play, expanded));
+  board.append(schedule(match, stage, past, games, play, expanded, showHistory));
   const progressPanel = block('arena-box', block('section-heading', node('h3', '', '编程进度'),
     node('small', 'dim', '第 ' + (stage + 1) + ' 阶段 · 剩余时间')), liveCards(match, stage, inspect));
   const coding = match.status === 'coding' && stage === match.stage;
@@ -306,7 +337,7 @@ export function playerWork(match, stage, player, choose, train, review) {
     if (row?.played && r.status === 'finished') card.append(node('p', 'hint', '阶段第 ' + row.rank + ' 名 · ' + row.points + ' 分 · '
       + row.wins + ' 胜 ' + row.draws + ' 平 ' + row.losses + ' 负' + (r.inherited ? r.hash === r.inherited ? ' · 沿用上轮' : ' · 已更新 Bot' : '')));
     if (row?.played && r.status === 'finished') {
-      const official = match.games.filter(g => g.stageIndex === r.stage && g.players.includes(player));
+      const official = match.games.filter(g => g.versions[g.players.indexOf(player)] === r.version);
       const rows = official.map(g => {
         const seat = g.players.indexOf(player);
         const jump = from => review({ replayId: g.replayId, seat: seat + 1, from });
@@ -366,7 +397,7 @@ export function exhibition(match, refresh) {
   const update = () => map.replaceChildren(...match.stages[Number(stage.value)].maps.map(m => new Option(maps[m], m)));
   stage.onchange = update;
   update();
-  const size = select({ 1: '单人', 2: '双人', 3: '三人' }, 1);
+  const size = select({ 1: '单人', 2: '双人', 3: '三人', ...(!tank && { 4: '四人' }) }, 1);
   const seed = input('', () => {}, 0, MAX_MATCH_SEED, '留空随机');
   seed.required = false;
   const basis = select({ custom: '自选阵容' }, 'custom', null, '载入正式赛');
@@ -384,7 +415,7 @@ export function exhibition(match, refresh) {
   };
   fields.append(labelFor('载入正式赛', basis), labelFor('随机种子', seed));
   fields.append(labelFor('规则阶段', stage), labelFor('地图', map));
-  if (tank) fields.append(labelFor('连续席位组队', size));
+  fields.append(labelFor('连续席位组队', size));
   const lineup = block('lineup');
   function addSlot(id) {
     const picker = select(versions, id, undefined, '自由对战席位');

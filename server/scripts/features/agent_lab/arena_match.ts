@@ -2,14 +2,15 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { MAX_MATCH_SEED, MAX_REPLAY_PLAYERS } from '../../../resources/scripts/common/agent_lab_protocol.js';
 import { arenaStandings } from '../../../resources/scripts/common/games/shared/arena.js';
-import { stagedGameCount, stagedSchedule } from '../../../resources/scripts/common/games/shared/tournament_stages.js';
+import { stagedGameCount, stagedSchedule, stagedUpcoming } from '../../../resources/scripts/common/games/shared/tournament_stages.js';
+import { swissTarget } from '../../../resources/scripts/common/games/shared/tournament_rounds.js';
 import { AgentWorkspace, hashSource, isArtifactId } from './agent_workspace.js';
 import {
   ARENA_SEED, arenaCapacity, arenaSource, arenaVersion, type ArenaEntry, type ArenaEntrant, type ArenaGame,
   type ArenaRecord, type ArenaRun,
 } from './arena_field.js';
 import { ARENA_REPLAY_BYTES, playArena, type ArenaDraw } from './arena_game.js';
-import { arenaBudget, ArenaProgram } from './arena_program.js';
+import { arenaBudget, arenaTrainingBudget, ArenaProgram } from './arena_program.js';
 import type { ArenaLive } from './arena_types.js';
 
 const MAX_EXHIBITIONS = 128;
@@ -18,7 +19,7 @@ const MANIFEST = 'arena.json';
 export const EXHIBITION = z.strictObject({
   stage: z.int().nonnegative(), map: z.string().min(1).max(32), seed: ARENA_SEED.optional(),
   versions: z.array(z.string().min(1).max(24)).min(2).max(MAX_REPLAY_PLAYERS),
-  teamSize: z.int().min(1).max(3).default(1),
+  teamSize: z.int().min(1).max(4).default(1),
 });
 
 export interface ArenaOwner { id: number; username: string }
@@ -26,6 +27,15 @@ interface ArenaHost {
   signal: AbortSignal;
   program: (program: ArenaProgram) => Promise<void>;
   withRoom: <T>(task: () => Promise<T>) => Promise<T>;
+}
+
+/** 只有下一局进入新一轮时才开放中场改稿，系列赛和分组内的后续局不重复开窗。 */
+export function arenaWindow(stage: ArenaRecord['stages'][number], lastRound: number, nextRound: number) {
+  if (!lastRound) return { settings: stage };
+  const pause = stage.intermission;
+  if (pause && nextRound !== lastRound && lastRound % pause.every === 0) {
+    return { afterRound: lastRound, settings: { ...stage, ...pause } };
+  }
 }
 
 /** 即使重建数据库也不把相同数字 ID 的历史交给其他登录名。 */
@@ -64,7 +74,10 @@ export class ArenaMatch {
     }
     // 兼容早期蛇赛存档里的连续名次。排序和每局积分不变。
     if (game === 'snake01') for (const item of [...data.games, ...data.exhibitions, ...data.runs.flatMap(r => r.tests)]) {
-      item.ranks = item.ranks.map(rank => 1 + item.ranks.filter(other => other < rank).length);
+      const stage = data.stages[item.stageIndex];
+      if (stage?.teamSize === 1 && !stage.roundRules) {
+        item.ranks = item.ranks.map(rank => 1 + item.ranks.filter(other => other < rank).length);
+      }
     }
     return new ArenaMatch(data, root);
   }
@@ -113,10 +126,12 @@ export class ArenaMatch {
     for (const [player, entrant] of entrants.entries()) {
       const attempts = runs.filter(r => r.stage === stage && r.player === player);
       const last = attempts.at(-1);
-      if (!last || last.hash) continue;
-      const budget = arenaBudget(attempts);
+      if (!last || last.hash || last.afterRound !== undefined && last.finishedAt) continue;
+      const phase = this.record.stages[stage];
+      const { training } = arenaTrainingBudget(last.afterRound ? { ...phase, ...phase.intermission } : phase);
+      const budget = arenaBudget(attempts.filter(r => r.afterRound === last.afterRound), training);
       const reason = last.timedOut || last.remainingMs === 0 ? '编程时间已用完'
-        : !budget.remaining && !budget.passed && !stage ? '训练次数已用完' : '';
+        : !budget.remaining && !budget.passed && training > 0 ? '训练次数已用完' : '';
       if (reason) return entrant.name + ' ' + reason + '，没有有效提交。可沿用设置另开一届。';
     }
   }
@@ -126,8 +141,7 @@ export class ArenaMatch {
     const r = this.record;
     const end = Math.min(through ?? r.stage, r.stage);
     const games = r.games.filter(g => g.stageIndex <= end);
-    const stages = r.stages.slice(0, end + 1);
-    const { tables, totals } = arenaStandings(stages, r.entrants.length, r.seed, games, arenaCapacity(r.game), r.scoring);
+    const { tables, totals } = arenaStandings(r.stages, r.entrants.length, r.seed, games, arenaCapacity(r.game), r.scoring, end);
     const current = end === r.stage;
     const status = !current ? 'finished' : live && r.status === 'paused' ? 'resuming' : live || r.status === 'finished' ? r.status : 'paused';
     return {
@@ -136,7 +150,7 @@ export class ArenaMatch {
       game: r.game, scoring: r.scoring, seed: r.seed, maxTurns: r.maxTurns, finishedAt: current ? r.finishedAt : undefined,
       configId: r.configId, stages: r.stages, entrants: r.entrants.map(({ name, aiUserId, runtime }) => ({ name, aiUserId, runtime })),
       games, tables, totals, active: current ? this.active : undefined, exhibitions: current ? r.exhibitions : [],
-      limit: stagedGameCount(r.stages, r.entrants.length, arenaCapacity(r.game)),
+      limit: stagedGameCount(r.stages, r.entrants.length, arenaCapacity(r.game), true),
       runs: r.runs.filter(run => run.stage <= end).map(run => {
         const p = this.programs.get(run.id);
         return { ...run, version: arenaVersion(run), ...(p?.clock && {
@@ -165,7 +179,7 @@ export class ArenaMatch {
 
   private next(): ArenaDraw | null {
     const r = this.record;
-    return stagedSchedule(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game)) as ArenaDraw | null;
+    return stagedSchedule(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game), true) as ArenaDraw | null;
   }
 
   /** 恢复按阶段和签表验证记录，不重复启动有提交的席位或重赛已完成局。 */
@@ -187,20 +201,42 @@ export class ArenaMatch {
       while (draw) {
         host.signal.throwIfAborted();
         r.stage = draw.stageIndex;
-        const table = arenaStandings(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game), r.scoring).tables[r.stage];
-        const players: number[] = table.rows.flatMap(row => row.players);
-        r.status = 'coding';
-        await this.save();
-        const jobs = await Promise.allSettled(players.map(player => this.code(host, player, players.length)));
-        const failure = jobs.find(job => job.status === 'rejected');
-        if (failure) throw failure.reason;
+        const stage = r.stages[r.stage];
+        const completed = r.games.filter(g => g.stageIndex === r.stage);
+        const lastRound = completed.at(-1)?.round ?? 0;
+        const window = arenaWindow(stage, lastRound, draw.round);
+        if (window) {
+          const { afterRound, settings } = window;
+          const table = arenaStandings(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game), r.scoring, r.stage).tables[r.stage];
+          const target = stage.roundRules && stage.system === 'swiss' && !stage.melee ? swissTarget(stage) : Infinity;
+          const players: number[] = table.rows.filter(row => !row.out
+            && (!('swissWins' in row && 'swissLosses' in row) || Math.max(Number(row.swissWins), Number(row.swissLosses)) < target))
+            .flatMap(row => row.players);
+          r.status = 'coding';
+          await this.save();
+          const roundGames = stagedUpcoming(r.stages, r.entrants.length, r.seed, r.games, arenaCapacity(r.game), true)
+            .filter(g => g.stageIndex === r.stage && g.round === draw!.round);
+          const jobs = await Promise.allSettled(players.map(player => {
+            const team = roundGames.flatMap(g => {
+              const seat = g.players.indexOf(player);
+              return seat < 0 ? [] : g.players.filter((_: number, i: number) => g.teams[i] === g.teams[seat]);
+            });
+            for (const table of draw!.draw?.tables ?? []) team.push(...(table.teams.find(group => group.includes(player)) ?? []));
+            return this.code(host, player, table.rows.flatMap(row => row.players).length, afterRound,
+              settings, stage.drawRules ? team : []);
+          }));
+          const failure = jobs.find(job => job.status === 'rejected');
+          if (failure) throw failure.reason;
+        }
         host.signal.throwIfAborted();
         r.status = 'playing';
         await this.save();
-        while (draw && draw.stageIndex === r.stage) {
+        // 只连续执行同一轮，下一轮须重新检查中场改稿条件。
+        const scheduledRound = draw.round;
+        while (draw && draw.stageIndex === r.stage && draw.round === scheduledRound) {
           const fixture = draw;
           this.active = { ...fixture };
-          const choices = fixture.players.map(player => this.version(arenaVersion({ player, stage: r.stage })));
+          const choices = fixture.players.map(player => this.currentVersion(player, fixture.stageIndex, fixture.index));
           const { result, replay } = await host.withRoom(() => playArena(r, this.root, fixture, choices, host.signal,
             live => { if (this.active) this.active.live = live; }));
           await this.root.writeReplay(result.replayId, replay);
@@ -214,16 +250,26 @@ export class ArenaMatch {
       r.finishedAt = new Date().toISOString();
     } catch (error) {
       r.status = 'paused';
-      r.error = host.signal.aborted ? '服务停机，已保存进度' : (error as Error).message;
+      r.error = host.signal.aborted ? '比赛已暂停，已保存进度' : (error as Error).message;
     } finally {
       this.active = undefined;
       await this.save();
     }
   }
 
-  private async code(host: ArenaHost, player: number, count: number) {
+  /** 取开赛前最后一份有效稿，改稿失败时继续使用旧稿。 */
+  private currentVersion(player: number, stage: number, index: number) {
+    const run = this.record.runs.findLast(r => r.player === player && r.stage <= stage && r.status === 'finished'
+      && r.hash && (r.after ?? 0) <= index);
+    if (!run) throw new Error('选手没有可用的封存版本');
+    return run;
+  }
+
+  private async code(host: ArenaHost, player: number, count: number, afterRound: number | undefined,
+    settings: NonNullable<ArenaRecord['stages'][number]['intermission']> | ArenaRecord['stages'][number], team: number[]) {
     const r = this.record, stage = r.stage;
-    const prior = r.runs.findLast(old => old.stage === stage && old.player === player);
+    const after = afterRound === undefined ? undefined : r.games.length;
+    const prior = r.runs.findLast(old => old.stage === stage && old.afterRound === afterRound && old.player === player);
     if (prior?.status === 'finished') return;
     if (prior?.hash) {
       await (await this.root.openChild(prior.id)).readFinal(prior.hash);
@@ -232,32 +278,53 @@ export class ArenaMatch {
       await this.save();
       return;
     }
+    if (prior?.timedOut && afterRound !== undefined) return;
     if (prior?.timedOut || prior?.remainingMs === 0) throw new Error(r.entrants[player].name + ' 编程超时且没有提交');
     if (prior) prior.status = 'failed';
     const run: ArenaRun = {
-      id: randomUUID(), player, stage, status: 'queued', limitSeconds: r.stages[stage].minutes * 60,
+      id: randomUUID(), player, stage, status: 'queued', limitSeconds: settings.minutes * 60,
+      ...(afterRound !== undefined && { afterRound, after }),
       opponents: [], tests: [], actions: [],
-      // 再次排队时就携带余额，避免排队期间停机导致下一次恢复重置时限。
-      remainingMs: prior?.remainingMs ?? r.stages[stage].minutes * 60_000,
+      remainingMs: prior?.remainingMs ?? settings.minutes * 60_000,
       previousAttempt: prior?.remainingMs ? { remainingMs: prior.remainingMs } : undefined,
     };
     const workspace = await this.root.openChild(run.id, true);
-    const program = new ArenaProgram(r, run, this.root, workspace, () => this.save(), count);
+    const program = new ArenaProgram(r, run, this.root, workspace, () => this.save(), count, settings, team);
     r.runs.push(run);
     this.programs.set(run.id, program);
     try {
       await this.save();
       host.signal.throwIfAborted();
-      await host.program(program);
+      if (afterRound === undefined && r.stages[stage].skipOpening && program.previous) {
+        const source = await arenaSource(this.root, program.previous);
+        await workspace.writeFinal(source);
+        run.hash = hashSource(source);
+        run.inherited = run.hash;
+        run.carried = true;
+      } else await host.program(program);
       if (!run.hash) throw new Error(r.entrants[player].name + ' 没有有效提交。' + (run.error ?? ''));
       await workspace.readFinal(run.hash);
       run.status = 'finished';
     } catch (error) {
       run.status = 'failed';
       run.error = (error as Error).message;
-      throw error;
+      if (host.signal.aborted) throw error;
+      if (run.hash) {
+        await workspace.readFinal(run.hash);
+        run.status = 'finished';
+      } else if (run.timedOut && program.previous) {
+        if (afterRound === undefined) {
+          const source = await arenaSource(this.root, program.previous);
+          await workspace.writeFinal(source);
+          run.hash = hashSource(source);
+          run.inherited = run.hash;
+          run.carried = true;
+          run.status = 'finished';
+        }
+        // 中场超时保留上次有效稿，版本号继续指向原稿。
+      } else throw error;
     } finally {
-      run.finishedAt = new Date().toISOString();
+      if (!host.signal.aborted) run.finishedAt = new Date().toISOString();
       this.programs.delete(run.id);
       await this.save();
     }
@@ -276,8 +343,7 @@ export class ArenaMatch {
     const stage = stages[stageIndex];
     if (this.record.status !== 'finished' || exhibitions.length >= MAX_EXHIBITIONS) throw new RangeError('请在比赛结束后进行自由对战，每届最多 128 局');
     if (!stage || !stage.maps.includes(map) || versions.length > arenaCapacity(game) ||
-      versions.every(id => id === 'system') || versions.length % teamSize || versions.length <= teamSize ||
-      game === 'snake01' && teamSize !== 1) throw new RangeError('对战地图、组队或版本选择无效');
+      versions.every(id => id === 'system') || versions.length % teamSize || versions.length <= teamSize) throw new RangeError('对战地图、组队或版本选择无效');
     const choices = versions.map(id => id === 'system' ? null : this.version(id));
     const draw = {
       stageIndex, stage: stage.name ?? '第' + (stageIndex + 1) + '阶段', index: exhibitions.length, round: 1,

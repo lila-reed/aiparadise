@@ -1,8 +1,9 @@
 import { initializeUserBar } from '../auth/user-bar.js';
 import { openAuthDialog } from '../auth/auth_dialog.js';
+import { PARTNER_LABELS } from '../../common/games/shared/tournament_draw.js';
 import { STAGE_SYSTEMS } from '../../common/games/shared/tournament_stages.js';
 import { archive, base, block, branch, button, dateText, download, el, game, maps, node, notice, person, request, stateLabel,
-  tank, title, unit } from './ui.js';
+  tank, title, unit, timeoutLabels } from './ui.js';
 import { prepareSetup } from './setup.js';
 import { exhibition, gameTable, playerWork, scores } from './results.js';
 import { jumpMovie, playMovie, stopMovie } from './playback.js';
@@ -43,7 +44,7 @@ function clipUrl(clip, type, run, from) {
 }
 
 function openClipUrl() {
-  const ref = /^#(?:(S\d+-P\d+)-T|([GF]))(\d+)(?:@(\d+))?$/.exec(location.hash);
+  const ref = /^#(?:(S\d+-P\d+(?:-R\d+)?)-T|([GF]))(\d+)(?:@(\d+))?$/.exec(location.hash);
   if (!ref || !match) return;
   const index = Number(ref[3]) - 1;
   const type = ref[1] ? 'training' : ref[2] === 'G' ? 'official' : 'friendly';
@@ -173,7 +174,7 @@ function showReview(action) {
 
 function roundTitle(clip, type, run) {
   const prefix = 'S' + (clip.stageIndex + 1);
-  if (type === 'training') return prefix + ' · ' + person(match, run.player) + ' · 第 ' + clip.batch + ' 批 ' +
+  if (type === 'training') return prefix + ' · ' + person(match, run.player) + (run.afterRound ? ' · 第 ' + run.afterRound + ' 轮后' : '') + ' · 第 ' + clip.batch + ' 批 ' +
     (run.tests.filter(t => t.batch === clip.batch).indexOf(clip) + 1) + ' 局';
   if (type === 'friendly') return '自由对战 · 第 ' + (clip.index + 1) + ' 局';
   return [prefix, branch[clip.bracket], clip.group && clip.group + ' 组', '第 ' + clip.round + ' 轮',
@@ -239,6 +240,7 @@ function renderHeader() {
   el('live-state').classList.toggle('pulsing', live);
   el('stamp').textContent = dateText(match.createdAt) + ' · ' + match.entrants.length + ' 位选手 · 种子 ' + match.seed;
   el('match-title').textContent = match.name;
+  el('stop-match').hidden = Boolean(archive) || !live;
   el('resume').hidden = match.status !== 'paused' || Boolean(match.resumeIssue);
   el('clone').hidden = Boolean(archive) || live;
   el('portable').hidden = Boolean(archive) || match.status !== 'finished';
@@ -258,7 +260,7 @@ function renderHeader() {
     }, 'phase-button');
     const s = match.stages[index];
     item.append(node('b', '', label), node('small', '', i ?
-      STAGE_SYSTEMS[s.system] + ' · ' + s.minutes + ' 分钟' : (match.scoring === 'sum' ? '累计积分' : '末阶段定名次')));
+      STAGE_SYSTEMS[s.system] + (s.skipOpening ? ' · 沿用交卷' : ' · ' + s.minutes + ' 分钟') : (match.scoring === 'sum' ? '累计积分' : '末阶段定名次')));
     item.setAttribute('aria-pressed', String(stage === index));
     item.disabled = index !== null && index > match.stage;
     if (live && match.stage === index) item.classList.add('current-phase');
@@ -269,7 +271,10 @@ function renderHeader() {
   const points = s.melee ? '并列取较低分 · ' + (s.placementPoints?.join(' / ') || '每领先一队积 1 分') : '胜 3 / 平 1 / 负 0';
   const info = [stage === null ? (match.status === 'finished' ? '共 ' + match.stages.length + ' 个阶段' : '当前第 ' + (match.stage + 1) + ' 阶段') : '',
     s.teamSize === 1 ? s.melee ? '个人混战' : '单挑' : s.teamSize + ' 人组队' + (s.melee ? '混战' : '对阵'),
-    names, !tank && s.rules.width + ' × ' + s.rules.height, '单局 ' + match.maxTurns + ' ' + unit,
+    s.partnerMode && PARTNER_LABELS[s.partnerMode], s.gamesPerRound && '每轮 ' + s.gamesPerRound + ' 场',
+    s.intermission && '每 ' + s.intermission.every + ' 轮改稿 ' + s.intermission.minutes + ' 分钟',
+    names, !tank && s.maps.includes('board') && s.rules.width + ' × ' + s.rules.height,
+    '单局 ' + (s.turnLimit ?? match.maxTurns) + ' ' + unit, timeoutLabels[s.timeoutRule ?? 'native'],
     s.advance && '前 ' + s.advance + ' 人晋级', points].filter(Boolean);
   el('stage-note').textContent = info.join(' · ');
 }
@@ -325,6 +330,17 @@ el('refresh').onclick = async () => {
   if (match) void poll(match.id, revision);
 };
 el('more').onclick = () => loadHistory(true);
+el('stop-match').onclick = async () => {
+  const id = match.id;
+  if (!confirm('暂停整届比赛并停止所有选手 Agent？已完成的对局和交卷会保留。')) return;
+  el('stop-match').disabled = true;
+  try {
+    await request('/' + id + '/stop', {});
+    if (match?.id === id) await openMatch(id);
+    void loadHistory();
+  } catch (error) { notice(error.message); }
+  finally { el('stop-match').disabled = false; }
+};
 el('resume').onclick = async () => {
   const id = match.id;
   el('resume').disabled = true;

@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { playSnakeArena, readSnakeArenaReplay, snakeBattleHighlights } from '../features/agent_lab/snake_arena.js';
 import { readSnakeSimulation } from '../features/agent_lab/snake_configuration.js';
 import agents from '../../lilanode/server/config/agents/games/snake01.json' with { type: 'json' };
+import { GridPosition, SnakeDirection, SnakeGame, SnakeGameConfiguration, SnakePlayerDefinition, SnakeReplayDataset }
+  from '../../resources/scripts/common/games/snake01/index.js';
 
 const entry = agents[0];
 const settings = readSnakeSimulation(entry.simulation);
@@ -49,7 +51,7 @@ test('Snake01 arena produces rank, seat statistics, and native replay', async ()
   assert.throws(() => readSnakeArenaReplay(replay, 0, 0, 2), /范围无效/);
 });
 
-test('Snake01 arena validates isolated source and melee-only seats', async () => {
+test('Snake01 arena validates isolated source and team seats', async () => {
   const bot = await readFile(new URL('../../resources/scripts/common/games/snake01/snakeGameBotExample.js', import.meta.url), 'utf8');
   const source = bot.replace('export class SnakeGameBotExample', 'export default class SnakeGameBotExample');
   const result = await playSnakeArena(settings, entry.rules,
@@ -57,9 +59,74 @@ test('Snake01 arena validates isolated source and melee-only seats', async () =>
     { teams: [1, 2, 3], seed: 8182, map: 'board' }, new AbortController().signal);
   assert.deepEqual(result.summary.botFailures, {});
   await assert.rejects(playSnakeArena(settings, entry.rules, seats,
-    { teams: [1, 1, 3], seed: 1, map: 'board' }, new AbortController().signal), /单人队伍/);
+    { teams: [1, 1, 1], seed: 1, map: 'board' }, new AbortController().signal), /两支/);
   await assert.rejects(playSnakeArena(settings, entry.rules, seats,
     { teams: [1, 2, 3], seed: 1, map: 'unknown' }, new AbortController().signal), /地图/);
+});
+
+test('Snake01 team arena ranks teams together and records the turn limit', async () => {
+  const result = await playSnakeArena({ ...settings, maxTurns: 1 }, entry.rules, seats,
+    { teams: [1, 1, 2], seed: 17, map: 'board' }, new AbortController().signal);
+  assert.deepEqual(result.summary.ranks, [1, 1, 1]);
+  assert.equal(result.summary.winnerTeam, null);
+  assert.equal(result.replay.maxTurns, 1);
+  assert.deepEqual((result.replay.players as { teamId: number }[]).map(player => player.teamId), [1, 1, 2]);
+  const replay = SnakeGame.createReplay(SnakeReplayDataset.fromObject(result.replay));
+  replay.start();
+  replay.advanceTurn();
+  assert.equal(replay.isGameOver, true);
+  assert.deepEqual(replay.players.map(player => player.teamId), [1, 1, 2]);
+  const analysis = readSnakeArenaReplay(result.replay, 0, 1, 1) as {
+    targetPlayer: { teamId: number }; frames: Array<{ players: { teamId: number }[] }>;
+  };
+  assert.equal(analysis.targetPlayer.teamId, 1);
+  assert.deepEqual(analysis.frames[0].players.map(player => player.teamId), [1, 1, 2]);
+});
+
+test('arena bots can identify allies and team ranks use the last surviving member', async () => {
+  const source = `import { ISnakeGameBot } from './iSnakeGameBot.js';
+    export default class TeamBot extends ISnakeGameBot {
+      getDirection() {
+        const teams = this.output.players.map(player => player.teamId);
+        if (teams.join(',') !== '1,1,2') throw new Error('missing teams');
+        return this.playerNumber === 2 ? 0 : 3;
+      }
+    }`;
+  const result = await playSnakeArena(settings, entry.rules, seats.map(seat => ({ ...seat, source })),
+    { teams: [1, 1, 2], seed: 23, map: 'board' }, new AbortController().signal);
+  assert.deepEqual(result.summary.botFailures, {});
+  assert.equal(result.summary.winnerTeam, 1);
+  assert.deepEqual(result.summary.ranks, [1, 1, 2]);
+  assert.equal(result.summary.stats[0].alive, 0);
+  assert.equal(result.summary.stats[1].alive, 1);
+});
+
+test('native team game continues after one ally dies and stops when only one team remains', () => {
+  const configuration = new SnakeGameConfiguration();
+  Object.assign(configuration, entry.rules, { width: 8, height: 8, teamIds: [1, 1, 2], maxTurns: 10 });
+  configuration.players = [
+    new SnakePlayerDefinition('a', new GridPosition(1, 1), SnakeDirection.left),
+    new SnakePlayerDefinition('b', new GridPosition(3, 3), SnakeDirection.right),
+    new SnakePlayerDefinition('c', new GridPosition(5, 5), SnakeDirection.right),
+  ];
+  const game = new SnakeGame(configuration);
+  for (const player of configuration.players) {
+    game.registerInput(player.playerId, { getDirection: () => player.initialDirection });
+  }
+  game.start();
+  game.advanceTurn();
+  assert.equal(game.isGameOver, false);
+  game.advanceTurn();
+  assert.equal(game.isGameOver, true);
+  assert.deepEqual(game.players.filter(player => player.isAlive).map(player => player.playerId), ['b']);
+  const dataset = game.exportReplayDataset();
+  const replay = SnakeGame.createReplay(SnakeReplayDataset.fromObject(JSON.parse(JSON.stringify(dataset))));
+  replay.start();
+  replay.advanceTurn();
+  assert.equal(replay.isGameOver, false);
+  replay.advanceTurn();
+  assert.deepEqual(replay.players.map(player => [player.playerId, player.isAlive, player.teamId]),
+    game.players.map(player => [player.playerId, player.isAlive, player.teamId]));
 });
 
 test('replay analysis drops arbitrary fields and clamps requested frame count', () => {

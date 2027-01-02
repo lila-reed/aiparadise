@@ -302,7 +302,7 @@ class AgentLab {
   private readonly controls = new Map<string, MatchExecution>();
   private readonly changing = new Set<string>();
   private readonly cups = new Map<string, { match: Ra2CupMatch; task: Promise<void> }>();
-  private readonly arenas = new Map<string, { match: ArenaMatch; task: Promise<void> }>();
+  private readonly arenas = new Map<string, { match: ArenaMatch; task: Promise<void>; control: MatchExecution }>();
   private readonly arenaControllers = new ArenaControllers();
   private readonly arenaExports = new Map<number, Promise<string>>();
   private readonly exhibitions = new Map<string, Promise<unknown>>();
@@ -565,7 +565,7 @@ class AgentLab {
         const { name, runs, stages, entrants } = match.record;
         const versions = runs.filter(r => r.hash && r.status === 'finished').map(r => ({
           version: arenaVersion(r), nickname: entrants[r.player].name,
-          stage: stages[r.stage].name || '第 ' + (r.stage + 1) + ' 阶段',
+          stage: (stages[r.stage].name || '第 ' + (r.stage + 1) + ' 阶段') + (r.afterRound ? ' · 第 ' + r.afterRound + ' 轮后' : ''),
           rules: stages[r.stage].rules,
         }));
         return response(HTTP_STATUS.ok, { name, versions });
@@ -582,6 +582,14 @@ class AgentLab {
         return response(HTTP_STATUS.ok, bot);
       }
       if (!post || parts.length !== 4) throw missing();
+      if (parts[3] === 'stop') {
+        z.strictObject({}).parse(await readJsonBody(request, ARENA_RULE_BYTES));
+        if (!active) throw new AgentLabError(HTTP_STATUS.conflict, '比赛已结束或暂停');
+        active.control.controller.abort(new Error('发起者已暂停比赛'));
+        this.drainCancelled(active.control);
+        await active.task;
+        return response(HTTP_STATUS.ok, { stopped: true });
+      }
       if (parts[3] === 'archive') {
         z.strictObject({}).parse(await readJsonBody(request, ARENA_RULE_BYTES));
         if (this.shuttingDown) throw new AgentLabError(HTTP_STATUS.serviceUnavailable, AGENT_LAB_MESSAGE.stopping);
@@ -637,7 +645,7 @@ class AgentLab {
     const config = selectGameConfiguration(configs, entry?.configId ?? match?.record.configId);
     if (!config) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.unknownGameConfiguration);
     if (entry) {
-      const issue = validateArena(game, entry);
+      const issue = validateArena(game, entry, config.runtime.maxTurns);
       if (issue) throw new AgentLabError(HTTP_STATUS.badRequest, issue);
     }
     const entrants: ArenaEntrant[] = match?.record.entrants ?? entry!.seats.map(seat => {
@@ -652,13 +660,14 @@ class AgentLab {
     try {
       const arena = match ?? await ArenaMatch.create(owner, game, entry!, entrants, config, maxSourceBytes);
       const { id } = arena.record;
-      const signal = this.shutdownSignal.signal;
+      const control = { id, controller: new AbortController() };
+      const signal = AbortSignal.any([this.shutdownSignal.signal, control.controller.signal]);
       const task = arena.execute({
-        signal, program: seat => this.stageProgram(seat),
+        signal, program: seat => this.stageProgram(seat, control),
         withRoom: play => this.withBenchmarkSlot(signal, play, false),
       }).catch(error => { this.logger.error(LOG_SOURCE, '分阶段赛归档失败', { id, error }); })
         .finally(() => { this.arenas.delete(id); this.matchOwners.delete(userId); });
-      this.arenas.set(id, { match: arena, task });
+      this.arenas.set(id, { match: arena, task, control });
       return response(HTTP_STATUS.accepted, { id });
     } catch (error) { this.matchOwners.delete(userId); throw error; }
   }
@@ -855,7 +864,7 @@ class AgentLab {
         const raw = config.runtime.readRules(params.rules ?? originalMatch?.rules ?? config.rules);
         const maxTurns = originalMatch?.maxTurns ?? config.runtime.maxTurns;
         const ids = params.aiUserIds ?? params.seats!.map(seat => seat.aiUserId);
-        const rules = game === RA2_GAME ? ra2RulesFor(raw, ids.length) : raw;
+        const rules = game === RA2_GAME ? ra2RulesFor(raw, ids.length, true) : raw;
         const autoPlay = 'autoPlay' in params && params.autoPlay === true;
         return response(HTTP_STATUS.accepted, await this.startMatch(game, owner, config, rules, ids, maxTurns, params.seats, autoPlay));
       }
@@ -965,7 +974,7 @@ class AgentLab {
             throw new AgentLabError(HTTP_STATUS.conflict, '仅能继续最近一次未完成的赛程');
           }
           const raw = runtime.readRules(latest?.summary?.rules ?? requestOptions.rules ?? archive.record.rules);
-          const rules = game === RA2_GAME ? ra2RulesFor(raw, players.length) : raw;
+          const rules = game === RA2_GAME ? ra2RulesFor(raw, players.length, Boolean(requestOptions.rules) && !resumeId) : raw;
           const issue = runtime.rosterError(rules, players.length);
           if (issue) throw new AgentLabError(HTTP_STATUS.badRequest, issue);
           // 旧档有时未显式指定特殊玩法，核对可用性时不回写已封存的规则。
@@ -1432,7 +1441,7 @@ class AgentLab {
                   return { activeTools: [submitToolId], toolChoice: { type: LLM_CONSTANTS.role.tool, toolName: submitToolId } };
                 }
                 const activeTools = configuredTools.filter(([, { handler }]) => {
-                  if (program instanceof Ra2Program && !program.canUse(handler)) return false;
+                  if ((program instanceof Ra2Program || program instanceof ArenaProgram) && !program.canUse(handler)) return false;
                   if (program instanceof ArenaProgram) {
                     if (state.budgetExhausted && (handler === AGENT_TOOL.saveBot || handler === AGENT_TOOL.editBot
                       || handler === ARENA_TOOLS.opponents)) return false;
@@ -1570,6 +1579,10 @@ class AgentLab {
         program?.clock?.check();
         try {
           if (program instanceof Ra2Program) program.consume(name);
+          if (program instanceof ArenaProgram && (name === ARENA_TOOLS.guide || name === ARENA_TOOLS.review)) {
+            program.consume(name);
+            await program.checkpoint();
+          }
           return await work(input);
         }
         catch (error) {
@@ -1673,6 +1686,14 @@ class AgentLab {
         const source = await workspace.readDraft();
         const hash = hashSource(source);
         if (testsEnabled && !tested.get(hash)?.passed) throw new Error(feedback.benchmarkRequired);
+        if (!testsEnabled && arena) {
+          // 禁用训练时仍用独立沙箱检查模块入口，不发起对局或泄露测试信息。
+          const check = new ArenaControllers();
+          const record = arena.record;
+          try { await check.open(record.owner, record.game, record.simulation, source, 0, record.seed); }
+          finally { await check.stop(); }
+          signal.throwIfAborted();
+        }
         if (!testsEnabled && series && 'preflight' in runtime) await verifyRa2Bot(source, runtime.simulation, signal);
         const { summary } = SUMMARY_SCHEMA.parse(input);
         await activateSubmission(source, { hash, summary });
@@ -1720,7 +1741,7 @@ class AgentLab {
     const inherit = async (source: string) => {
       draftHash = await workspace.writeDraft(source);
       if (program) program.run.inherited = draftHash;
-      await activateSubmission(source, { hash: draftHash, summary: '沿用本人上一阶段的正式提交' }, true);
+      await activateSubmission(source, { hash: draftHash, summary: '沿用本人上一份正式提交' }, true);
     };
     const restoreDraft = async (source: string, passed: boolean) => {
       const summary = passed ? '接续本人本阶段已通过实测的草稿，可直接提交' : '接续本人本阶段未交卷的草稿，仍需通过实测';

@@ -112,7 +112,7 @@ test('八人分组混战、三队双人排名、个人双败连续推进，训�
   const { match, reopen, signal, execute } = await fixture(t, 'tank', [
     { ...stage, system: 'groups', groups: 2, rounds: 2, advance: 6 },
     { ...stage, teamSize: 2, rounds: 3, advance: 4 },
-    { ...stage, system: 'double', melee: false, rounds: 1 },
+    { ...stage, system: 'double', melee: false, rounds: 1, bestOf: 1 },
   ], 8);
   let trained = false;
   await execute(match, async p => {
@@ -121,7 +121,8 @@ test('八人分组混战、三队双人排名、个人双败连续推进，训�
       const history = JSON.parse(p.history({ offset: 0 }).report);
       assert.equal(history.games.length, 4);
       assert.equal(history.slots, 4);
-      assert.equal(history.available.length, 8);
+      // 8 人中排除自己和当前搭档，另加系统陪练。
+      assert.equal(history.available.length, 7);
       await p.setOpponents({ opponents: history.selected });
       const batch = await p.benchmark(DRIVER, 1, signal);
       assert.equal(batch.passed, true, batch.report);
@@ -172,3 +173,60 @@ test('八人分组混战、三队双人排名、个人双败连续推进，训�
   assert.equal(past.runs.length, 8);
   assert.equal(past.games.length, 4);
 });
+
+for (const game of ['snake01', 'tank'] as const) {
+  test(game + ' 完整轮中场、断点续赛与跨阶段晋级沿用真实作品', { timeout: 70000 }, async t => {
+    const source = game === 'tank' ? DRIVER : await readFile(new URL('./fixtures/snake_agent_bot.js', import.meta.url), 'utf8');
+    const maps = game === 'tank' ? ['depot', 'canal'] : ['compact', 'wide'];
+    const start = { ...arenaStage(4, maps, game === 'tank' ? {} : snake[0].rules), rounds: 2, advance: 2,
+      gamesPerRound: 2, mapPlan: maps, roundRules: true, drawRules: true, turnLimit: 3, timeoutRule: 'draw',
+      intermission: { every: 1, minutes: 3, training: 1, matchesPerTest: 1, opponents: true } };
+    const finish = { ...arenaStage(2, maps, start.rules), system: 'single', rounds: 1, bestOf: 3,
+      roundRules: true, drawRules: true, opponentDivisor: 2, turnLimit: 5, skipOpening: true };
+    const { match, signal, execute, reopen } = await fixture(t, game, [start, finish], 4);
+    const sessions = new Set<string>();
+    await execute(match, async p => {
+      assert.equal(p.run.stage, 0);
+      const key = p.run.player + '/' + (p.run.afterRound ?? 0);
+      assert.ok(!sessions.has(key));
+      sessions.add(key);
+      if (p.run.afterRound) {
+        assert.equal(p.run.afterRound, 1);
+        assert.equal(p.run.after, 2);
+        assert.equal(p.run.limitSeconds, 180);
+        assert.equal(p.budget.matchesPerTest, 1);
+        assert.equal(p.previous?.stage, 0);
+        if (p.run.player === 0) {
+          await p.setOpponents({ opponents: ['S1-P2'] });
+          await p.benchmark(source, 1, signal);
+          assert.ok(p.run.tests[0].versions.includes('S1-P2'));
+          assert.ok(p.run.tests[0].tick <= 3);
+        }
+        if (p.run.player === 3) throw new Error('模拟改稿连接中断');
+      }
+      await submit(p, source);
+    });
+    assert.equal(match.record.status, 'paused', match.record.error);
+    assert.equal(match.record.games.length, 2);
+    assert.equal(sessions.size, 8);
+    assert.equal(match.snapshot(false).tables.length, 1);
+    const recovered = await reopen();
+    let resumed = 0;
+    await execute(recovered, async p => {
+      assert.equal(p.run.player, 3);
+      assert.equal(p.run.afterRound, 1);
+      resumed++;
+      await submit(p, source);
+    });
+    assert.equal(recovered.record.status, 'finished', recovered.record.error);
+    assert.equal(resumed, 1);
+    const report = recovered.snapshot(false);
+    assert.deepEqual(report.games.slice(0, 4).map(g => g.map), [maps[0], maps[0], maps[1], maps[1]]);
+    assert.ok(report.games.slice(2, 4).every(g => g.versions.every(v => v.endsWith('-R1'))));
+    assert.ok(report.games.slice(0, 4).every(g => g.stopReason === 'timeout' && !g.winnerTeam && g.ranks.every(n => n === 1)));
+    assert.equal(report.games[4].bestOf, 3);
+    assert.equal(report.games[4].draw?.divisor, 2);
+    assert.equal(report.runs.filter(r => r.carried).length, 2);
+    assert.deepEqual((await reopen()).snapshot(false, 0).tables, report.tables.slice(0, 1));
+  });
+}

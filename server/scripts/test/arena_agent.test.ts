@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +26,9 @@ import { startAgentModelServer } from './fixtures/agent_model_server.js';
 /** 本机假模型贯穿注册、改稿、混战、封存、私训与复盘，完整使用真实沙箱。 */
 test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段的 Bot 对战不影响总榜', { timeout: 100_000 }, async context => {
   const directory = await mkdtemp(join(tmpdir(), 'arena-lab-'));
-  const fixture = await startAgentModelServer();
+  const source = await readFile(new URL('./fixtures/snake_agent_bot.js', import.meta.url), 'utf8');
+  const fixture = await startAgentModelServer({ source, className: 'SnakeAgentBot',
+    directSubmissionModels: ['direct-1', 'direct-2', 'direct-3', 'direct-4'] });
   const provider = (await LLMConfig.load()).getProvider('deepseek').definition;
   provider.client_urls = { completions: fixture.baseUrl + '/chat/completions', responses: fixture.baseUrl + '/responses', anthropic: '' };
   initializeSqliteManager(':memory:');
@@ -81,6 +83,11 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   await api(root, { ...entry, stages: [{ ...stage, placementPoints: [3, 2] }] }, 400);
   await api(root, { ...entry, stages: [{ ...stage, maps: ['maze'] }] }, 400);
   await api(root, { ...entry, stages: [{ ...stage, minutes: 0 }] }, 400);
+  await api(root, { ...entry, stages: [{ ...stage, turnLimit: 99999 }] }, 400);
+  await api(root, { ...entry, stages: [{ ...stage, skipOpening: true }] }, 400);
+  await api(root, { ...entry, stages: [{ ...stage, advance: 2 }] }, 400);
+  await api(root, { ...entry, scoring: 'last', seats: seats.slice(0, 3),
+    stages: [{ ...stage, system: 'single', melee: false }] }, 400);
   const { id } = await api(root, entry, 202);
   const path = root + '/' + id;
   await api(path, undefined, 404, outsider);
@@ -198,4 +205,37 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   assert.equal(JSON.parse(unpack(payload.replays[exhibition.replayId])).players.length, 3);
   assert.equal(hashSource(unpack(payload.sources[run.hash!])), run.hash);
   assert.equal(calls, fixture.calls.length);
+  await api(path + '/stop', {}, 409);
+  const { id: stopped } = await api(root, entry, 202);
+  await api(root + '/' + stopped + '/stop', {}, 404, outsider);
+  await api(root + '/' + stopped + '/stop', {});
+  const paused = await api(root + '/' + stopped);
+  assert.equal(paused.status, 'paused');
+  assert.ok(paused.runs.every((r: any) => !['coding', 'queued'].includes(r.status)));
+  const afterStop = fixture.calls.length;
+  await delay(100);
+  assert.equal(fixture.calls.length, afterStop);
+  // 停表后重新分配离线模型，验证恢复时不会占用旧会话的并发名额。
+  for (const [i, seat] of seats.entries()) db.models.setRoutes(seat.aiUserId, [{ provider: 'deepseek', model: 'resume-' + i }]);
+  await api(root + '/' + stopped + '/resume', {}, 202);
+  do {
+    await delay(150);
+    result = await api(root + '/' + stopped);
+  } while (['coding', 'playing'].includes(result.status));
+  assert.equal(result.status, 'finished', result.error);
+  assert.equal(result.games.length, 2);
+  for (const [i, seat] of seats.entries()) db.models.setRoutes(seat.aiUserId, [{ provider: 'deepseek', model: 'direct-' + (i + 1) }]);
+  const { id: direct } = await api(root, { ...entry, scoring: 'last', stages: [{
+    ...stage, system: 'league', melee: false, teamSize: 2, partnerMode: 'round',
+    training: 0, knowledge: 0, reviews: 0, turnLimit: 2, maps: ['wide'],
+  }] }, 202);
+  do {
+    await delay(150);
+    result = await api(root + '/' + direct);
+  } while (['coding', 'playing'].includes(result.status));
+  assert.equal(result.status, 'finished', result.error);
+  assert.ok(result.runs.every((r: any) => r.hash && !r.tests.length));
+  assert.equal(result.games[0].draw.partners, 'round');
+  assert.equal(result.games[0].tick, 2);
+  assert.equal(result.tables[0].rows.length, 4);
 });

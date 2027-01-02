@@ -22,6 +22,8 @@ export interface Ra2Revision {
   stageIndex: number;
   after: number;
   stageGames: number;
+  /** 按轮改稿时，本阶段已完成的轮数。旧档按局计数。 */
+  stageRounds?: number;
   status: 'queued' | 'coding' | 'finished' | 'failed';
   hash?: string;
   inherited?: string;
@@ -110,7 +112,9 @@ export class Ra2Program {
     input.instructions = description;
     input.runOptions = {
       timeLimitSeconds: minutes * 60, maxTestBatches: training, matchesPerTest: training ? matchesPerTest : 0,
-      taskPrompt: ['第 ' + (run.stageIndex + 1) + ' 阶段，' + (run.after ? '正式赛已完成 ' + run.after + ' 局，请复盘改稿。' : '开局编程。'),
+      taskPrompt: ['第 ' + (run.stageIndex + 1) + ' 阶段，' + (run.after
+        ? (run.stageRounds !== undefined ? '本阶段已完成 ' + run.stageRounds + ' 轮，' : '') + '正式赛已完成 ' + run.after + ' 局，请复盘改稿。'
+        : '开局编程。'),
         detail, ...(training ? ['训练地图可选 ' + this.pool.maps.slice(0, 12).join('、') + '，留空自动轮换。'] : [])].join('\n'),
     };
     input.defaultOptions.maxSteps = Math.max(config.maxSteps, 8 + training * 5 + knowledge + reviews);

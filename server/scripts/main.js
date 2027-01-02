@@ -92,8 +92,9 @@ async function startServer(startup) {
   const { createHost, mountApplication } = require('./platform/application.ts');
   const { loadPortal, resourceHandler } = require('./platform/resources.js');
   const { accountRoutes } = require('./login/routes.ts');
+  const { portalStore } = require('./login/portal_access.ts');
   const host = createHost(mainConfig.disabledPlugins);
-  const portal = await loadPortal(realResourceRoot, host);
+  const portal = await loadPortal(realResourceRoot, host, key => portalStore().get(key));
   if (!(await fs.promises.stat(realResourceRoot)).isDirectory()) {
     throw new Error('静态资源路径必须指向目录');
   }
@@ -134,7 +135,7 @@ async function startServer(startup) {
   initializeAdminOperationManager();
 
   const lifecycle = getShutdownLifecycleManager();
-  const handleAccount = accountRoutes(shutdown);
+  const handleAccount = accountRoutes(shutdown, portal.accessGroups);
   const handleResource = resourceHandler({
     mainConfig, authConfig, loginManager: getLoginManager(), uploadRoot, uploadManager, realResourceRoot, portal,
   });

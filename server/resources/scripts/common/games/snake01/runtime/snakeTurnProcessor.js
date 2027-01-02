@@ -71,8 +71,10 @@ export class SnakeTurnProcessor {
     );
     const livingPlayerCount = state.countLivingPlayers();
     const isSinglePlayerGame = state.players.length === 1;
-    if ((isSinglePlayerGame && livingPlayerCount === 0)
-      || (!isSinglePlayerGame && eliminatedCount > 0 && livingPlayerCount <= 1)) {
+    const teamGameOver = state.teamIds !== null && state.livingTeams().size <= 1;
+    const nativeGameOver = state.teamIds === null && ((isSinglePlayerGame && livingPlayerCount === 0)
+      || (!isSinglePlayerGame && eliminatedCount > 0 && livingPlayerCount <= 1));
+    if (teamGameOver || nativeGameOver || (state.maxTurns !== null && state.turnCount >= state.maxTurns)) {
       state.isGameOver = true;
     }
 
@@ -131,6 +133,7 @@ export class SnakeTurnProcessor {
   _cloneSnapshot(snapshot) {
     const clone = new SnakePlayerSnapshot();
     clone.playerId = snapshot.playerId;
+    if (snapshot.teamId !== undefined) clone.teamId = snapshot.teamId;
     clone.isAlive = snapshot.isAlive;
     clone.isWinner = snapshot.isWinner;
     clone.position = snapshot.position;

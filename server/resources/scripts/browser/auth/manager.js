@@ -1,5 +1,6 @@
 import { ADMIN_PLUGIN, enabledPlugins } from './plugins.js';
 import { managerRequest } from './manager_request.js';
+import { bindPortalAccess } from './portal_access.js';
 import { RA2_PORTAL } from '../../common/portal.js';
 
 const USERS_ENDPOINT = '/api/manager/users';
@@ -173,7 +174,7 @@ function bindTabs() {
 
 function bindResetDatabase() {
   document.getElementById(RESET_BUTTON_ID).addEventListener('click', async () => {
-    if (!window.confirm('此操作将删除全部用户、Token、模型连接和密钥，确定继续吗？')) return;
+    if (!window.confirm('此操作将删除全部用户、Token、模型连接和密钥，并恢复首页入口默认设置，确定继续吗？')) return;
     try {
       await managerRequest(RESET_ENDPOINT, { method: HTTP_METHOD_POST });
       window.location.replace(MANAGER_LOGIN_PATH);
@@ -209,7 +210,7 @@ function bindExperienceUrl() {
     try {
       const result = await managerRequest(RA2_PORTAL.endpoint, options);
       input.value = result.url;
-      status.textContent = save ? '地址已保存，刷新首页即可查看。' : '此地址将公开显示在首页的「游戏入口」中。';
+      status.textContent = save ? '地址已保存，刷新首页即可查看。' : '可在「首页入口」中设置是否向普通用户展示此链接。';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -229,6 +230,7 @@ function bindExperienceUrl() {
 
 bindExperienceUrl();
 bindTabs();
+bindPortalAccess();
 bindResetDatabase();
 bindShutdownServer();
 refreshUsers();

@@ -80,6 +80,7 @@ export class SnakeReplayDataset {
     dataset.maximumHealth = value.maximumHealth ?? dataset.maximumHealth;
     dataset.beanHealthRestore = value.beanHealthRestore ?? dataset.beanHealthRestore;
     dataset.healthCostPerTurn = value.healthCostPerTurn ?? dataset.healthCostPerTurn;
+    if (value.maxTurns !== undefined) dataset.maxTurns = value.maxTurns;
     dataset.isGameStarted = value.isGameStarted;
     dataset.isGameOver = value.isGameOver;
     dataset.turnCount = value.turnCount;

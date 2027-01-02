@@ -1,6 +1,9 @@
 /** 首页和静态页面服务共用的配置地址。 */
 export const PORTAL_CONFIG_PATH = '/config/portal.json';
 
+/** 管理员读取和修改首页普通用户权限的接口。 */
+export const PORTAL_ACCESS_ENDPOINT = '/api/manager/portal';
+
 /** 复刻版独立游戏入口，与 AI 比赛服务地址分开配置。 */
 export const RA2_PORTAL = Object.freeze({
   key: 'ra2remake',
