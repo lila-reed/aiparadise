@@ -1,3 +1,4 @@
+import { playerAvatar } from '../shared/player_card.js';
 import { AGENT_EVENT, AGENT_LAB_API, AGENT_RUN_STATUS, HTTP_METHOD, HTTP_STATUS, JSON_MEDIA_TYPE,
   MATCH_MODE, MAX_MATCH_SEED, REPLAY_FILE_EXTENSION, SNAKE01_MATCH } from '../../common/agent_lab_protocol.js';
 import { initializeUserBar, renderUserBar } from '../auth/user-bar.js';
@@ -66,6 +67,7 @@ let simulating = false;
 let lastText;
 let sourceFor;
 let knownRuns = [];
+const profiles = new Map();
 let historyOffset = 0;
 
 /** 构造一个任务及其子资源的 API 路径。 */
@@ -147,17 +149,25 @@ async function loadOptions() {
   const requestedGame = new URL(location.href).searchParams.get('game');
   if (data.games.some(entry => entry.id === requestedGame)) game.value = requestedGame;
   for (const user of data.aiUsers) {
+    profiles.set(user.id, user);
     const option = new Option(user.available ? user.name : `${user.name}（不可用）`, user.id);
     option.disabled = !user.available;
     aiUser.append(option);
   }
   /** 按用户的实际连接限制后端。 */
+  const portrait = document.getElementById('lab-profile');
+  const refreshProfile = () => {
+    const user = data.aiUsers.find(item => item.id === Number(aiUser.value));
+    portrait.replaceChildren(...(user ? [playerAvatar({ ...user, runtime: view.runtime.value }, game.value)] : []));
+  };
+  game.onchange = view.runtime.onchange = refreshProfile;
   const selectRuntime = () => {
     const user = data.aiUsers.find(item => item.id === Number(aiUser.value));
     view.runtime.replaceChildren(...Object.entries(user?.models ?? {}).map(([id, model]) =>
       new Option((id === 'codex' ? 'Codex' : 'Mastra') + ' · ' + model, id)));
     if (user) view.runtime.value = user.runtime;
     view.runtime.disabled = !user?.available;
+    refreshProfile();
     updateLaunch();
   };
   aiUser.onchange = selectRuntime;
@@ -188,6 +198,11 @@ async function loadRuns(older = false) {
     button.textContent = `${run.ai_name} · ${run.game} · ${STATUS_LABEL[run.status]}`;
     button.setAttribute(ARIA_CURRENT, String(selected === run.id));
     button.addEventListener('click', () => selectRun(run.id, run.status));
+    const profile = profiles.get(run.ai_user_id);
+    if (profile) {
+      item.classList.add('pc-field');
+      item.append(playerAvatar(profile, run.game));
+    }
     item.append(button);
     return item;
   }));
@@ -397,7 +412,9 @@ view.simulate.addEventListener('submit', async (event) => {
 /** 登录后重新载入实验台的选项与历史。 */
 async function loadLab() {
   try {
-    const [, runs] = await Promise.all([loadOptions(), loadRuns()]);
+    profiles.clear();
+    await loadOptions();
+    const runs = await loadRuns();
     if (runs.length) selectRun(runs[0].id, runs[0].status);
   } catch (error) { showNotice(error.message); }
 }

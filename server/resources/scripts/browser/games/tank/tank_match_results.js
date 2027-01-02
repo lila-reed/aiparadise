@@ -1,3 +1,4 @@
+import { playerLabel } from '../../shared/player_card.js';
 import { AGENT_LAB_API as API, AGENT_EVENT } from '../../../common/agent_lab_protocol.js';
 import { TANK_ARENAS } from '../../../common/games/tank/tank_protocol.js';
 import { tankReplayGames } from '../../../common/games/tank/tank_match.js';
@@ -130,7 +131,8 @@ export function renderResult(match, simulation) {
     rules.rounds + ' 轮共 ' + summary.games.length + ' 局', '种子 ' + seed].join(' · ');
   element('standings').replaceChildren(...summary.standings.map(row => {
     const tr = node('tr');
-    const name = node('td', '', players[row.player].name);
+    const name = node('td');
+    name.append(playerLabel(players[row.player], 'tank'));
     if (row.team !== null) {
       const team = node('span', 'team-label', TEAMS[row.team].name);
       team.style.color = TEAMS[row.team].color;

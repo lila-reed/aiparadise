@@ -7,7 +7,7 @@ import { DEDUCTION_EVENT, DEDUCTION_REQUEST, DEDUCTION_SOCKET_PATH, deductionPla
 import { getLoginManager } from '../../login/login_manager';
 import type { LoginSessionRow } from '../../../lilanode/server/scripts/sqlite/user.data';
 import { DeductionMatch, parseRoomSettings, readObject, type RoomSettings } from './deduction_match';
-import { closeExpiredRoomSession, isSpectator, SpectatorPresence } from '../room_presence';
+import { closeExpiredRoomSession, isSpectator, publicSeatProfile, SpectatorPresence } from '../room_presence';
 import { playerProfile } from '../game_players.js';
 import type { DeductionAgents } from './deduction_agents.js';
 import type { GameSpeech } from '../game_voice.js';
@@ -324,9 +324,9 @@ export class DeductionRooms {
     const spectators = this.presence.spectators(room);
     const seats = deductionPlayerIds(room.settings.playerCount).map((id) => {
       const ai = room.aiPlayers.get(id);
-      if (ai) return { id, name: ai.name, avatarPath: ai.avatarPath, ai: true, online: true };
+      if (ai) return { id, ...publicSeatProfile(undefined, ai), ai: true, online: true };
       const reserved = reservations.get(id);
-      return { id, name: reserved?.nickname || reserved?.username || null, online: room.members.has(id) };
+      return { id, ...publicSeatProfile(reserved), online: room.members.has(id) };
     });
     for (const [seat, client] of room.members) {
       this.send(client, {

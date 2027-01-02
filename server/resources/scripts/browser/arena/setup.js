@@ -1,3 +1,4 @@
+import { playerLabel } from '../shared/player_card.js';
 import { competitionPreferences } from '../shared/competition_preferences.js';
 import { localExecution } from '../shared/competition_execution.js';
 import { partnerEditor, programEditor } from '../shared/tournament_rules.js';
@@ -80,7 +81,7 @@ function roster() {
     const info = options.aiUsers.find(u => u.id === seat.aiUserId);
     const choices = Object.fromEntries(Object.entries(info?.models ?? {}).map(([name, model]) => [name, (name === 'codex' ? 'Codex' : 'Mastra') + ' · ' + model]));
     const picker = select(choices, seat.runtime, value => { seat.runtime = value; estimate(); }, (info?.name ?? '') + ' 运行时');
-    return block('roster-row', node('span', 'number', i + 1), node('b', '', info?.name || '账号已移除'), picker,
+    return block('roster-row', node('span', 'number', i + 1), playerLabel(info && { ...info, get runtime() { return seat.runtime; } }, game, info?.name || '账号已移除'), picker,
       orderButtons(seats, i, roster, info?.name ?? '选手'));
   }));
   if (!seats.length) el('roster').append(node('p', 'hint', '请至少添加两位配置了模型的 AI 选手。'));

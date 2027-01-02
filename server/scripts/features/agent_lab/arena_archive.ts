@@ -16,8 +16,8 @@ const assets = new Map<ArenaGame, Promise<Awaited<ReturnType<typeof buildViewer>
 async function buildViewer(game: ArenaGame) {
   const { build } = await import('esbuild');
   const text = (name: string) => readFile(new URL(name, ASSETS), 'utf8');
-  const [template, theme, layout, output] = await Promise.all([
-    text('html/agent_arena.html'), text('css/' + game + '.css'), text('css/agent_arena.css'),
+  const [template, theme, layout, profiles, output] = await Promise.all([
+    text('html/agent_arena.html'), text('css/' + game + '.css'), text('css/agent_arena.css'), text('css/player_card.css'),
     build({
       entryPoints: [fileURLToPath(new URL('scripts/browser/arena/page.js', ASSETS))],
       bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2022', minify: true,
@@ -36,7 +36,7 @@ async function buildViewer(game: ArenaGame) {
     // 防止外部脚本、样式、图标随离线文件请求网络。
     template: template.replace(/<link\b[^>]*>|<script\b[^>]*>\s*<\/script>/gi, ''),
     script: output.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'),
-    css: theme + '\n' + layout, images,
+    css: theme + '\n' + layout + '\n' + profiles, images,
   };
 }
 

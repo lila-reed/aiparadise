@@ -70,6 +70,7 @@ function createMatchHistory(db: SqliteDatabase) {
       statement ??= db.prepare(`
         SELECT match_id AS id, MIN(created_at) AS createdAt, COUNT(*) AS playerCount,
           GROUP_CONCAT(ai_name, '、' ORDER BY rowid) AS names,
+          GROUP_CONCAT(ai_user_id, ',' ORDER BY rowid) AS playerIds,
           COUNT(*) FILTER (WHERE status IN (?, ?)) AS activeCount,
           COUNT(*) FILTER (WHERE status = ?) AS completedCount,
           COUNT(*) FILTER (WHERE status IN (?, ?)) AS failedCount
@@ -79,7 +80,7 @@ function createMatchHistory(db: SqliteDatabase) {
         GROUP BY match_id ORDER BY MAX(rowid) DESC LIMIT ? OFFSET ?
       `);
       return statement.all(queued, running, completed, failed, interrupted, owner, game,
-        Number(category !== null), category ?? '', limit, offset) as (AgentMatchRow & { names: string })[];
+        Number(category !== null), category ?? '', limit, offset) as (AgentMatchRow & { names: string; playerIds: string })[];
     },
   };
 }

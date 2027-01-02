@@ -1,3 +1,4 @@
+import { playerAvatar } from '../../shared/player_card.js';
 import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { executionControls } from '../../shared/competition_execution.js';
 import { roundMaps, seriesEditor } from './ra2_round_editor.js';
@@ -192,7 +193,11 @@ function seatRow(seat, index) {
   }
   const plan = staged() ? stages[0] : team;
   const random = ['round', 'game'].includes(plan.partnerMode);
-  row.append(teamBadge(plan.partners?.indexOf(index) ?? index, random ? 1 : size), identity, model, country, position, tools);
+  const entry = node('div', 'pc-field');
+  const profile = locked ? seat : user && { ...user, get runtime() { return seat.runtime; } };
+  if (profile) entry.append(playerAvatar(profile, 'ra2'));
+  entry.append(identity);
+  row.append(teamBadge(plan.partners?.indexOf(index) ?? index, random ? 1 : size), entry, model, country, position, tools);
   return row;
 }
 

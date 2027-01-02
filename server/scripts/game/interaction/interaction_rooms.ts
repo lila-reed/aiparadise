@@ -17,7 +17,7 @@ import type { GameSpeech } from './interaction_voice.js';
 import type { PlayerProfile } from './interaction_prompt.js';
 import type { LoginSessionRow } from '../../../lilanode/server/scripts/sqlite/user.data';
 import { getLogManager } from '../../../lilanode/server/scripts/utility/log_manager';
-import { closeExpiredRoomSession, isSpectator, SpectatorPresence } from '../room_presence';
+import { closeExpiredRoomSession, isSpectator, publicSeatProfile, SpectatorPresence } from '../room_presence';
 import type { InteractionAgents } from './interaction_agents.js';
 import {
   InteractionMatch,
@@ -490,8 +490,7 @@ export class InteractionRooms {
         type: room.settings.types[index],
         occupied: Boolean(reserved),
         online: room.members.has(id),
-        name: reserved?.nickname || reserved?.username || ai?.name || null,
-        avatarPath: reserved?.avatar_path ?? ai?.avatarPath ?? null,
+        ...publicSeatProfile(reserved, ai, room.settings.types[index] === INTERACTION_SEAT_TYPE.Bot ? 'Bot' : undefined),
       };
     });
     for (const [seat, client] of room.members) {

@@ -1,3 +1,4 @@
+import { avatarStack, playerAvatar } from '../../shared/player_card.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
 import { RA2_CUP_MAP, RA2_RESULT } from '../../../common/games/ra2/ra2_protocol.js';
@@ -76,7 +77,10 @@ function renderEntries() {
     });
     identity.disabled = !users.length || busy;
     route.disabled = !routes.length || busy;
-    row.append(teamBadge(index * 2, 2), identity, route, node('span', 'partner', '＋ 强力 Bot'));
+    const entry = node('div', 'pc-field');
+    if (selected) entry.append(playerAvatar({ ...selected, get runtime() { return seat.runtime; } }, 'ra2'));
+    entry.append(identity);
+    row.append(teamBadge(index * 2, 2), entry, route, node('span', 'partner', '＋ 强力 Bot'));
     return row;
   });
   const last = node('li');
@@ -134,7 +138,9 @@ async function loadHistory(append = false) {
       row.dataset.cup = cup.id;
       const link = button('', () => openCup(cup.id), '');
       const state = cup.finished ? '已完赛' : cup.ready ? '等待开赛' : cup.stage ? STAGES[cup.stage] + (cup.live ? '进行中' : '已中断') : '';
-      link.append(node('strong', '', cup.names.join('、')), node('span', 'minor', dateTime(cup.createdAt) + ' · ' + state));
+      const names = node('strong', '', cup.names.join('、'));
+      names.prepend(avatarStack(cup.portraits));
+      link.append(names, node('span', 'minor', dateTime(cup.createdAt) + ' · ' + state));
       row.append(link);
       records.decorate(row, cup);
       historyList.append(row);

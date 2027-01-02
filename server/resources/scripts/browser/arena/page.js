@@ -1,3 +1,4 @@
+import { avatarStack } from '../shared/player_card.js';
 import { initializeUserBar } from '../auth/user-bar.js';
 import { openAuthDialog } from '../auth/auth_dialog.js';
 import { DEFAULT_TRAINING_CONCURRENCY } from '../../common/games/shared/competition_execution.js';
@@ -61,8 +62,10 @@ function renderHistory() {
     const btn = button('', () => openMatch(item.id), 'archive-entry');
     const label = stateLabel[item.live || !inProgress(item.status) ? item.status : 'paused'];
     btn.setAttribute('aria-current', String(match?.id === item.id));
+    const names = node('small', 'dim', item.players.join(' · '));
+    names.prepend(avatarStack(item.portraits?.length ? item.portraits : item.players.map(name => ({ name })), item.players.length));
     btn.append(block('section-heading', node('span', 'dim', dateText(item.createdAt)), node('span', 'small-state', label)),
-      node('b', '', item.name), node('small', 'dim', item.players.join(' · ')));
+      node('b', '', item.name), names);
     return btn;
   }));
   if (!data.matches.length) history.append(node('p', 'hint', '开赛后可在这里查看进度和往届存档。'));
@@ -223,6 +226,8 @@ function renderClips() {
     const winner = clip.players.filter((_, i) => clip.teams[i] === clip.winnerTeam).map(p => person(match, p)).join(' / ');
     const label = run ? '第 ' + clip.ranks[clip.seat] + ' 名 · ' + clip.hash.slice(0, 7) : winner ? winner + ' 胜' : '平局';
     const roster = clip.players.map((p, i) => person(match, p) + (run && p >= 0 && i !== clip.seat ? ' ' + clip.versions[i] : '')).join(' / ');
+    const names = node('small', 'dim', item.players.join(' · '));
+    names.prepend(avatarStack(item.portraits?.length ? item.portraits : item.players.map(name => ({ name })), item.players.length));
     btn.append(block('section-heading', node('b', '', roundTitle(clip, type, run)), node('span', 'play-icon', '▶')),
       node('small', 'dim', roster), block('section-heading', node('span', 'result', label),
         node('span', 'dim', maps[clip.map] + ' · ' + clip.tick + unit)));

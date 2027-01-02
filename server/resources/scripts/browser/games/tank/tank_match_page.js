@@ -1,3 +1,4 @@
+import { avatarStack, bindPlayerCard } from '../../shared/player_card.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
 import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { localExecution } from '../../shared/competition_execution.js';
@@ -70,7 +71,7 @@ function seatRow(player, index) {
     image.onerror = () => image.remove();
     avatar.append(image);
   }
-  identity.append(avatar, node('strong', '', player.name));
+  identity.append(bindPlayerCard(avatar, player, 'tank'), node('strong', '', player.name));
   row.append(position, identity);
   const controls = node('div', 'row-tools');
   if (!match) {
@@ -319,7 +320,9 @@ async function loadHistory(append = false) {
       const stamp = new Date(time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
       const status = entry.status === 'ready' ? '已交卷' : entry.status === 'cancelled' ? '已中止' : '编程中';
       button.dataset.value = entry.id;
-      button.append(node('strong', '', entry.names), node('span', 'tip', stamp + ' · ' + entry.completedCount + '/' + entry.playerCount + ' ' + status));
+      const names = node('strong', '', entry.names);
+      names.prepend(avatarStack(entry.portraits, entry.playerCount));
+      button.append(names, node('span', 'tip', stamp + ' · ' + entry.completedCount + '/' + entry.playerCount + ' ' + status));
       button.onclick = () => {
         if (busy) return;
         void openMatch(entry.id);

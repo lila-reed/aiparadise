@@ -40,7 +40,7 @@ export function arenaWindow(stage: ArenaRecord['stages'][number], lastRound: num
 }
 
 /** 即使重建数据库也不把相同数字 ID 的历史交给其他登录名。 */
-function folder(owner: ArenaOwner, game: ArenaGame) {
+export function arenaFolder(owner: ArenaOwner, game: ArenaGame) {
   return 'arena_' + game + '_' + owner.id + '_' + hashSource(owner.username).slice(0, 24);
 }
 
@@ -58,7 +58,7 @@ export class ArenaMatch {
   static async create(owner: ArenaOwner, game: ArenaGame, entry: ArenaEntry, entrants: ArenaEntrant[],
     config: { id: string; runtime: { simulation: object; maxTurns: number } }, maxSourceBytes: number) {
     const id = randomUUID();
-    const root = await AgentWorkspace.open(folder(owner, game), id, maxSourceBytes, true);
+    const root = await AgentWorkspace.open(arenaFolder(owner, game), id, maxSourceBytes, true);
     const match = new ArenaMatch({
       id, game, owner: owner.id, ownerKey: hashSource(owner.username), entrants, name: entry.name, scoring: entry.scoring,
       stages: entry.stages, stage: 0, configId: config.id, simulation: config.runtime.simulation, maxTurns: config.runtime.maxTurns,
@@ -71,7 +71,7 @@ export class ArenaMatch {
   }
 
   static async open(owner: ArenaOwner, game: ArenaGame, id: string, maxSourceBytes: number) {
-    const root = await AgentWorkspace.open(folder(owner, game), id, maxSourceBytes);
+    const root = await AgentWorkspace.open(arenaFolder(owner, game), id, maxSourceBytes);
     const data = await root.readMetadata<ArenaRecord>(MANIFEST);
     if (data.id !== id || data.game !== game || data.owner !== owner.id || data.ownerKey !== hashSource(owner.username)) {
       throw new Error('赛事档案与账号不匹配');
@@ -87,7 +87,7 @@ export class ArenaMatch {
   }
 
   static async list(owner: ArenaOwner, game: ArenaGame, offset: number, limit: number) {
-    const directory = folder(owner, game);
+    const directory = arenaFolder(owner, game);
     const ids = await AgentWorkspace.list(directory);
     const items = [];
     for (const id of ids) {
@@ -103,7 +103,7 @@ export class ArenaMatch {
 
   private index() {
     const { id, createdAt, name, status, stage, stages, entrants, games } = this.record;
-    return { id, name, createdAt, status, stage, stages: stages.length, players: entrants.map(e => e.name), games: games.length };
+    return { id, name, createdAt, status, stage, stages: stages.length, players: entrants.map(e => e.name), playerIds: entrants.map(e => e.aiUserId), games: games.length };
   }
 
   /** 排队写检查点，避免多个同时训练的席位互相覆盖。 */

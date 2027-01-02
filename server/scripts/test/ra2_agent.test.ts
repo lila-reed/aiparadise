@@ -629,6 +629,11 @@ test('红警服务门禁、双后端交卷、联赛自动开赛、跨席隔离�
   const calls = fixture.calls.length;
   const first = match.simulation;
   assert.equal(first.summary.games.length, 2);
+  const profile = await api('/profiles/' + seats[0].aiUserId + '/ra2');
+  assert.equal(profile.stats.entries, 1);
+  assert.equal(profile.stats.games, 2);
+  assert.equal(profile.stats.maps.reduce((sum: number, row: { games: number }) => sum + row.games, 0), 2);
+  assert.equal(profile.stats.history[0].id, match.id);
   assert.equal(first.summary.standings[0].points, 3);
   const [left, right] = match.players.map((p: { runId: string }) => path + '/players/' + p.runId);
   await api(path + '/invite', { gameId: 'live-1' }, 409);

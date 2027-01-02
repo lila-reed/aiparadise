@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { LoginSessionRow } from '../../../lilanode/server/scripts/sqlite/user.data.js';
 import { getLogManager } from '../../../lilanode/server/scripts/utility/log_manager.js';
 import { getLoginManager } from '../../login/login_manager.js';
-import { closeExpiredRoomSession, isSpectator, roomPlayerName, SpectatorPresence } from '../room_presence.js';
+import { closeExpiredRoomSession, isSpectator, roomPlayerName, publicSeatProfile, SpectatorPresence } from '../room_presence.js';
 import { BoardGame } from '../../../resources/scripts/common/games/board/board_game.js';
 import { BOARD_SEATS, DEFAULT_LEVEL, MIN_BOT_MOVE_MS, getBoardVariant, getBoardLevel, getBoardOptions } from '../../../resources/scripts/common/games/board/board_rules.js';
 import {
@@ -329,10 +329,12 @@ export class BoardRooms {
     const names = seats.map((key, i) => room.botSeats.has(i) ? getBoardLevel(room.level).name + ' Bot'
       : players.has(key) ? roomPlayerName(players.get(key)) : null);
     const online = seats.map((key, i) => room.botSeats.has(i) || room.members.has(key));
+    const seatProfiles = seats.map((key, i) => publicSeatProfile(players.get(key), undefined,
+      room.botSeats.has(i) ? names[i] ?? undefined : undefined));
     for (const [key, client] of room.members) {
       this.send(client, { type: Event.Room, room: {
         ...this.summary(room, client), seat: seatIndex(key), isHost: this.presence.isHost(room, client),
-        names, online, matchId: room.matchId ?? null, readySeats: [...room.ready],
+        names, online, seatProfiles, matchId: room.matchId ?? null, readySeats: [...room.ready],
       } });
     }
     this.broadcastLobby();

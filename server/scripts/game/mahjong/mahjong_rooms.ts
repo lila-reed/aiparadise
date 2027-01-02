@@ -13,7 +13,7 @@ import {
 import { MAHJONG_EVENT, MAHJONG_REQUEST, MAHJONG_ROOM_PHASE, MAHJONG_SEAT_COUNT, MAHJONG_SOCKET_PATH } from '../../../resources/scripts/common/games/mahjong/mahjong_online_protocol.js';
 import { getLoginManager } from '../../login/login_manager';
 import type { LoginSessionRow } from '../../../lilanode/server/scripts/sqlite/user.data';
-import { closeExpiredRoomSession, roomPlayerName, RoomPresence } from '../room_presence';
+import { closeExpiredRoomSession, roomPlayerName, publicSeatProfile, RoomPresence } from '../room_presence';
 
 const HEARTBEAT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 16 * 1024;
@@ -258,11 +258,13 @@ export class MahjongRooms {
     const host = roomPlayerName(reservations.get(HOST_SEAT));
     const names = SEAT_NAMES.map((_, index) => index >= room.humanCount ? '麻将 Bot' : reservations.get(index)?.nickname || reservations.get(index)?.username || null);
     const avatars = SEAT_NAMES.map((_, index) => reservations.get(index)?.avatar_path ?? null);
+    const seatProfiles = SEAT_NAMES.map((_, index) => publicSeatProfile(reservations.get(index), undefined,
+      index >= room.humanCount ? '麻将 Bot' : undefined));
     const genders = SEAT_NAMES.map((_, index) => index >= room.humanCount ? '男' : reservations.get(index)?.gender ?? null);
     for (const [seat, client] of room.members) this.send(client, {
       type: MAHJONG_EVENT.Room,
       room: { id: room.id, variant: room.variant, rules: room.rules, host, players: reservations.size, capacity: room.humanCount, onlinePlayers: room.members.size,
-        phase, seat, isHost: seat === HOST_SEAT, names, avatars, genders, humanCount: room.humanCount, matchId: room.matchId ?? null,
+        phase, seat, isHost: seat === HOST_SEAT, names, avatars, genders, seatProfiles, humanCount: room.humanCount, matchId: room.matchId ?? null,
         readySeats: [...room.readySeats].sort((left, right) => left - right) },
     });
     this.broadcastLobby();

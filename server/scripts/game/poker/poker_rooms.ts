@@ -9,7 +9,7 @@ import {
 import { getLoginManager } from '../../login/login_manager';
 import type { LoginSessionRow } from '../../../lilanode/server/scripts/sqlite/user.data';
 import { getLogManager } from '../../../lilanode/server/scripts/utility/log_manager';
-import { closeExpiredRoomSession, roomPlayerName, RoomPresence } from '../room_presence';
+import { closeExpiredRoomSession, roomPlayerName, publicSeatProfile, RoomPresence } from '../room_presence';
 import { parseRoomSettings, PokerMatch, readObject, type Position, type RoomSettings } from './poker_match';
 
 const HOST_SEAT = 'south';
@@ -281,7 +281,7 @@ export class PokerRooms {
       const reserved = reservations.get(id);
       return {
         id, position: id, type: room.settings.types[index], occupied: Boolean(reserved), online: room.members.has(id),
-        name: reserved?.nickname || reserved?.username || null, avatarPath: reserved?.avatar_path ?? null,
+        ...publicSeatProfile(reserved, undefined, room.settings.types[index] === SEAT_TYPE.Bot ? 'Bot' : undefined),
       };
     });
     for (const [seat, client] of room.members) {

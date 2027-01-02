@@ -1,3 +1,4 @@
+import { playerLabel } from '../../shared/player_card.js';
 import { RA2_COUNTRIES, RA2_REPLAY_EXTENSION, RA2_RESULT } from '../../../common/games/ra2/ra2_protocol.js';
 import { timeoutReport } from './ra2_rule_editor.js';
 import { cupGameNumber, cupStandings } from '../../../common/games/ra2/ra2_cup.js';
@@ -11,6 +12,12 @@ const PLACES = ['冠军', '亚军', '季军', '第四名'];
 const ROLE = { G1: '败者组首轮', G2: '胜者组', G3: '败者组决赛', F: '冠军争夺战' };
 const place = (seat) => seat === 'left' ? '左' : '右';
 const duration = ms => clock(Math.ceil(ms / 1000));
+function teamProfile(cup, index, size = 'sm') {
+  const entry = cup.entrants?.[index];
+  return playerLabel(entry && { ...entry, model: cup.runs.findLast(run => run.team === index && run.model)?.model },
+    'ra2', cup.names[index], size);
+}
+
 const pair = (cup, teams) => teams.map(t => cup.names[t]).join('  vs  ');
 
 /** 直播和历史录像用同一局号，平局后的重赛单独标注次数。 */
@@ -36,7 +43,7 @@ function runItem(cup, r, openTests) {
   const row = node('li');
   const header = node('div', 'row');
   const identity = node('div', 'links');
-  identity.append(teamBadge(r.team * 2, 2), node('strong', '', cup.names[r.team]));
+  identity.append(teamBadge(r.team * 2, 2), teamProfile(cup, r.team, 'md'));
   const time = r.remainingMs ?? r.limitSeconds * 1000;
   const status = r.status === 'failed' ? '未交卷' : r.timedOut ? '到期取最后提交' : r.status === 'finished' || r.finalized ? '已交卷'
     : r.status === 'queued' ? '排队中' : r.paused ? '训练中 · 暂停计时' : '编程中';
@@ -87,7 +94,7 @@ export function renderProgress(cup, jump, openTests, selected) {
   element('podium').hidden = !finished;
   element('podium').replaceChildren(...(cup.podium ?? []).map((team, i) => {
     const row = node('li', '', PLACES[i]);
-    row.append(node('strong', '', cup.names[team]));
+    row.append(teamProfile(cup, team, 'md'));
     return row;
   }));
   const active = node('ol');
@@ -103,7 +110,7 @@ export function renderProgress(cup, jump, openTests, selected) {
     if (current.broadcast) {
       row.append(button('实时观战', () => watchGame(requestCup, cup.id, current.broadcast, names), 'link watch'));
     }
-    row.append(bar, liveTable(current.stats, names));
+    row.append(bar, liveTable(current.stats, names, current.teams.flatMap(team => [cup.entrants?.[team], null])));
     active.append(row);
   }
   element('active').replaceChildren(active);
@@ -118,7 +125,7 @@ export function renderProgress(cup, jump, openTests, selected) {
   if (totals.dataset.key !== key) {
     totals.dataset.key = key;
     totals.replaceChildren(scoreboard(scope + ' · 正式赛个人统计', games, names, requestCup, path,
-      id => games.some(g => g.players.includes(id))));
+      id => games.some(g => g.players.includes(id)), cup.names.flatMap((_, i) => [cup.entrants?.[i], null])));
   }
   element('progress-title').textContent = cup.title || (finished ? '整届杯赛复盘' : '杯赛进度');
   const stage = selected || cup.stage;
@@ -143,7 +150,7 @@ export function renderStandings(cup, scope = '') {
   const time = t => t == null ? '—' : clock(t);
   const tied = s => standings.some(o => o.team !== s.team && o.wins === s.wins && o.losses === s.losses);
   const rows = standings.map(s => [
-    s.rank, cup.names[s.team], s.wins + ' / ' + s.losses + ' / ' + s.draws, tied(s) ? s.h2hWins + ' / ' + s.h2hLosses : '—',
+    s.rank, teamProfile(cup, s.team), s.wins + ' / ' + s.losses + ' / ' + s.draws, tied(s) ? s.h2hWins + ' / ' + s.h2hLosses : '—',
     time(s.avgWin), time(s.avgLoss), s.difference == null ? '—' : (s.difference > 0 ? '+' : '') + s.difference.toFixed(2),
   ]);
   const grid = table(['排名', '队伍', '胜 / 负 / 平', '组内胜 / 负', '平均胜时', '平均负时', '差值（秒）'], rows);

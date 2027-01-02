@@ -1,3 +1,4 @@
+import { playerLabel } from '../shared/player_card.js';
 import { AGENT_LAB_API } from '../../common/agent_lab_protocol.js';
 import { ARENA_ROUTE } from '../../common/games/shared/arena.js';
 
@@ -9,6 +10,9 @@ export class ArenaChallenge {
     this.archive = document.getElementById('challenge-match');
     this.version = document.getElementById('challenge-version');
     this.hint = document.getElementById('challenge-hint');
+    this.game = game;
+    this.profile = document.createElement('span');
+    this.version.after(this.profile);
     this.changed = changed;
     this.archive.add(new Option('仅使用系统 Bot', ''));
     this.archive.onchange = () => {
@@ -61,6 +65,7 @@ export class ArenaChallenge {
     const rev = ++this.revision;
     this.current = id;
     this.selected = null;
+    this.profile.replaceChildren();
     this.loading = Boolean(id);
     this.version.hidden = true;
     this.hint.textContent = id ? '正在读取参赛版本…' : '';
@@ -89,6 +94,7 @@ export class ArenaChallenge {
 
   select() {
     this.selected = this.versions.find(v => v.version === this.version.value);
+    this.profile.replaceChildren(...(this.selected ? [playerLabel(this.selected, this.game)] : []));
     this.hint.textContent = this.selected ? '将替换一名系统 Bot。暂停超过 90 秒需重新开局。' : '没有可用的封存版本，请重新选择。';
     this.changed();
   }

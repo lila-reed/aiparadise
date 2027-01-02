@@ -1,3 +1,4 @@
+import { bindPlayerCard } from '../../shared/player_card.js';
 import { DeductionSpeechChannel } from "../../../common/games/deduction/index.js";
 import { AVALON_QUEST_WIN_COUNT, AVALON_REJECTION_LIMIT, AvalonDecisionType, AvalonPhase } from "../../../common/games/deduction/avalon/index.js";
 import { WEREWOLF_NIGHT_RESULT, WerewolfDecisionType, WerewolfFaction, WerewolfPhase, WerewolfPotion, WerewolfRole } from "../../../common/games/deduction/werewolf/index.js";
@@ -52,7 +53,7 @@ export function createSeats(ids, members = [], aiNames = {}) {
     const name = member?.ai ? member.name : aiNames?.[id];
     const ai = typeof name === "string" && name.length > 0;
     const label = ai ? `${index + 1} 号 · ${name} (AI)` : `${index + 1} 号座`;
-    return [id, { id, index, label, ai, avatarPath: member?.avatarPath }];
+    return [id, { id, index, label, ai, name: member?.name ?? name, userId: member?.userId, isAI: ai, avatarPath: member?.avatarPath }];
   }));
 }
 
@@ -181,7 +182,7 @@ function renderTable(view, observedPlayers) {
     const leader = player.playerId === state.leaderId && !won;
     const teammate = (state.teamIds?.includes(player.playerId) ?? false) && !won;
     item.classList.toggle("is-on-team", teammate);
-    const portrait = avatar(seat.index, "seat-avatar", seat.avatarPath);
+    const portrait = bindPlayerCard(avatar(seat.index, "seat-avatar", seat.avatarPath), seat.name ? seat : null);
     const name = element("span", "table-seat-name", seat.label);
     if (seat.ai) {
       name.classList.add("is-ai");
@@ -315,7 +316,7 @@ function renderSeats(view, onSwitch, observedPlayers) {
     const name = member?.name && !seat.ai ? `${seat.label} · ${member.name}${selected ? "（你）" : ""}` : seat.label;
     const status = onlineRoom && !sessionActive ? (member?.name ? "已入座" : "空座") : seatStatus(mode, state, player, observedPlayers);
     details.append(element("strong", "", name), element("small", "", status));
-    item.append(avatar(seat.index, "mini-avatar", seat.avatarPath), details);
+    item.append(bindPlayerCard(avatar(seat.index, "mini-avatar", seat.avatarPath), seat.name ? seat : null), details);
     if (replaying) {
       const switcher = button(selected ? "当前" : "切换", () => onSwitch(seat.id), "button button-small seat-switch");
       switcher.setAttribute("aria-label", selected ? `${seat.label}当前视角` : `切换到 ${seat.label}`);

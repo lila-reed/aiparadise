@@ -46,8 +46,12 @@ let arena = 'canal';
 let humans = 1;
 let seats = [];
 
+let localUser;
 setupTankPage();
-void initializeUserBar();
+void initializeUserBar(user => {
+  localUser = user;
+  if (stage.preview) preview();
+});
 
 /** 避免短促点击在相邻物理帧之间丢失。 */
 function readControls() {
@@ -231,7 +235,8 @@ function preview() {
       challenge.hint.textContent = '对手为 ' + challenge.selected.nickname + '。暂停超过 90 秒需重新开局。';
     } else challenge.hint.textContent = '请调整对战阵型，给玩家 1 留一个机器人对手。';
   }
-  stage.load(new TankMatch(options, players, controllers), true);
+  const profiles = players.map((_, id) => id === seats[0] ? localUser : id === challenger?.id ? challenge.selected : null);
+  stage.load(new TankMatch(options, players, controllers), true, profiles);
   selectChoice(drivers, humans);
   selectChoice(element('arenas'), arena);
   for (const button of element('arenas').children) {

@@ -1,3 +1,4 @@
+import { bindPlayerCard } from '../../shared/player_card.js';
 import { createPokerDeck, getPokerCard, PokerJoker, PokerRank, PokerSuit } from "../../../common/games/poker/poker_cards.js";
 import { HEARTS_TRICKS_PER_ROUND, HeartsPhase } from "../../../common/games/poker/hearts/index.js";
 import {
@@ -159,7 +160,7 @@ function makeAvatar(seat) {
     image.src = seat.avatarPath;
     avatar.replaceChildren(image);
   }
-  return avatar;
+  return bindPlayerCard(avatar, seat?.name && (seat.occupied !== false || seat.isAI) ? { ...seat, isAI: seat.isAI ?? (seat.type === PLAYER_TYPE.Bot) } : null);
 }
 
 /** 返回一名玩家在牌桌和计分栏上的简短公开状态。 */

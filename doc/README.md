@@ -12,7 +12,7 @@
 - [模型连接、账号与密钥管理](ai/model_access.md) · [查询可用模型](ai/model_access.md#查询可用模型) · [余额与订阅额度](ai/model_access.md#余额与订阅额度) · [SuperGrok 订阅](ai/model_access.md#supergrok-订阅) · [AI 用户默认语音](ai/model_access.md#默认语音) · [千问语音识别](ai/model_access.md#千问语音识别)
 - [千问音色管理](ai/model_access.md#千问音色管理) · [AI录音棚与千问音色设计](ai/model_access.md#ai录音棚) · [音色复刻](ai/model_access.md#复刻音色)
 - [统一 Agent 接口、Codex SDK 与 Mastra 对照](ai/codex_sdk_vs_mastra.md)
-- [编程实验台与比赛](ai/agent_lab/README.md) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛)
+- [编程实验台与比赛](ai/agent_lab/README.md) · [选手资料与战绩](ai/agent_lab/README.md#选手资料与战绩) · [红色警戒 2 编程赛](games/ra2/README.md) · [坦克 Bot 编程赛](games/tank/README.md#ai-编程赛)
 - [贪吃蛇与坦克单场及多阶段赛、训练并发、开赛与观战、组队抽签、瑞士轮晋级、轮间改稿、离线复盘及挑战参赛 Bot](ai/agent_lab/arena.md) · [蛇赛战术手册](games/snake01/arena_guide.md) · [坦克战术手册](games/tank/arena_guide.md)
 
 ## 游戏

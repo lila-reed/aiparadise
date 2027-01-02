@@ -8,6 +8,7 @@
     <title>AI Agent 实验台 · AI Paradise</title>
     <link rel="stylesheet" href="../css/agent_lab.css">
     <link rel="stylesheet" href="../css/site_topbar.css">
+  <link rel="stylesheet" href="../css/player_card.css">
     <script type="module" src="../scripts/browser/agent_lab/agent_lab.js"></script>
   </head>
   <body>
@@ -17,7 +18,7 @@
       <p id="notice" class="notice" role="status" hidden></p>
 
       <form id="launch" class="panel launch">
-        <label for="ai-user">AI 用户<select id="ai-user" name="aiUserId" required disabled></select></label>
+        <label for="ai-user">AI 用户<span class="pc-field"><select id="ai-user" name="aiUserId" required disabled></select><span id="lab-profile"></span></span></label>
         <label for="runtime">Agent 后端<select id="runtime" required disabled></select></label>
         <label for="game">游戏<select id="game" name="game" required disabled></select></label>
         <button id="start" disabled>开始编写 Bot</button>

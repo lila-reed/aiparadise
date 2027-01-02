@@ -1,3 +1,4 @@
+import { playerAvatar, playerLabel } from '../../shared/player_card.js';
 import { drawHistory } from './ra2_draw.js';
 import { AGENT_EVENT as EVENT, AGENT_LAB_API as API } from '../../../common/agent_lab_protocol.js';
 import { RA2_COUNTRIES, RA2_REPLAY_EXTENSION } from '../../../common/games/ra2/ra2_protocol.js';
@@ -294,12 +295,20 @@ export function renderSeries(match, simulation, later) {
   if (config?.swissWinsRequired) details.append(node('p', 'hint', config.swissWinsRequired + ' 胜晋级，' + config.swissWinsRequired + ' 负淘汰。晋级者负场越少名次越高，同负场并列。'));
   const swiss = rows.some(row => row.swissWins != null);
   const byes = rows.some(r => r.byes);
+  const members = row => {
+    const group = node('div', 'pc-team');
+    if (row.groupRank) group.append(node('small', 'minor', row.group + ' 组'));
+    for (const id of row.players ?? standings.filter(s => s.team === row.team).map(s => s.player)) {
+      group.append(playerLabel(match.players[id], 'ra2', name(id)));
+    }
+    return group;
+  };
   const grid = table(['名次', '参赛者', ...(swiss ? ['大场胜负'] : []), '积分', '局数', '胜 / 平 / 负', '击杀', ...(byes ? ['轮空'] : []), ...(active ? ['晋级'] : [])],
     rows.map(row => {
       const status = config?.swissWinsRequired ? row.qualified ? '晋级' : row.swissLosses >= config.swissWinsRequired ? '淘汰' : '待定'
         : !active || !active.complete ? '待定' : active.stageIndex === rules.stages.length - 1
         ? row.rank === 1 ? '冠军' : '—' : row.qualified ? '晋级' : '淘汰';
-      return [row.rank, label(row), ...(swiss ? [row.swissWins + '-' + row.swissLosses] : []), rules.series === 'cup' ? '—' : row.points, row.played, [row.wins, row.draws, row.losses].join(' / '),
+      return [row.rank, members(row), ...(swiss ? [row.swissWins + '-' + row.swissLosses] : []), rules.series === 'cup' ? '—' : row.points, row.played, [row.wins, row.draws, row.losses].join(' / '),
         row.score, ...(byes ? [row.byes] : []), ...(active ? [status] : [])];
     }));
   grid.tHead.rows[0].cells[1].className = 'names';
@@ -311,7 +320,7 @@ export function renderSeries(match, simulation, later) {
   element('standings').replaceChildren(...(rows.length ? [grid] : []), ...(history ? [history] : []));
   element('totals').replaceChildren(scoreboard(selected !== undefined ? '阶段统计' : simulation.incomplete ? '累计统计' : '全届最终统计',
     visible, match.players.map(p => p.name), request, game => '/' + match.id + '/' + API.replays + '/' + simulation.id + '/' + game.replayId,
-    id => selected === undefined || visible.some(g => g.players.includes(id))));
+    id => selected === undefined || visible.some(g => g.players.includes(id)), match.players));
   element('games').replaceChildren(...visible.map(game => {
     const card = node('article', 'game');
     const head = node('div', 'game-head');
@@ -335,7 +344,7 @@ export function renderSeries(match, simulation, later) {
     const lineup = table(['选手', '队', '国家与位置', '名次', '击杀', '损失', '建造', '生产', '收入',
       ...(game.timeoutScores ? ['判分价值'] : []), ...(game.versions ? ['上场版本'] : [])], game.players.map((id, i) => {
       const stats = game.stats[i];
-      return [name(id), game.teams[i], assignment(game.roster[i]), game.ranks[i], stats.kills, stats.losses, stats.structures ?? '—', stats.units ?? '—', stats.income,
+      return [playerLabel(match.players[id], 'ra2', name(id)), game.teams[i], assignment(game.roster[i]), game.ranks[i], stats.kills, stats.losses, stats.structures ?? '—', stats.units ?? '—', stats.income,
         ...(game.timeoutScores ? [game.timeoutScores[i]] : []), ...(game.versions ? [game.versions[i]] : [])];
     }));
     // 由本局封存的版本定位交卷。比赛进行新一轮改稿后，旧对局仍打开原来的代码和训练。
@@ -373,7 +382,9 @@ export function renderPlayers(match) {
         node('p', 'minor', [p.runtime === 'codex' ? 'Codex' : 'Mastra', p.subscription ? '订阅' : '', p.model].filter(Boolean).join(' · ')));
       const first = rules.stages?.[0];
       const size = ['game', 'round'].includes(first?.partnerMode) ? 1 : first?.teamSize ?? RA2_FORMATS[rules.format].teamSize;
-      row.append(teamBadge(first?.partners?.indexOf(i) ?? i, size), identity, node('span', 'minor'), node('div', 'links'));
+      const profile = node('div', 'pc-field');
+      profile.append(playerAvatar(p, 'ra2', 'md'), identity);
+      row.append(teamBadge(first?.partners?.indexOf(i) ?? i, size), profile, node('span', 'minor'), node('div', 'links'));
       return row;
     }));
   }
@@ -418,7 +429,7 @@ function renderRevisions(match) {
       const timer = run.countdown ? ' · ' + clock(run.countdown.remainingMs / 1000) + (run.countdown.paused ? ' 停表' : '') : '';
       const usage = run.finishedAt ? ' · 训练 ' + (run.trainingUsed ?? 0) + ' 批 · 检索 ' + (run.knowledgeUsed ?? 0) +
         ' 次 · 录像 ' + (run.reviewsUsed ?? 0) + ' 次' : '';
-      row.append(node('strong', '', p.name + ' · ' + ra2Version(run.player, after)),
+      row.append(playerLabel(match.players[run.player], 'ra2', p.name + ' · ' + ra2Version(run.player, after)),
         node('span', 'minor', RUN_STATUS[p.status] + timer + (p.hash && p.hash === p.inherited ? ' · 沿用' : '') + usage),
         button('记录', () => inspectPlayer(match, p, 'log')), button('训练录像', () => inspectPlayer(match, p, 'tests')));
       if (p.status === 'completed') row.append(button('代码', () => inspectPlayer(match, p, 'source')));

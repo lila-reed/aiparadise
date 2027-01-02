@@ -1,3 +1,4 @@
+import { bindPlayerCard } from '../../shared/player_card.js';
 import { INTERACTION_EVENT, INTERACTION_REQUEST } from "../../../common/games/interaction/interaction_online_protocol.js";
 import { INTERACTION_SPEAK } from "../../../common/games/interaction/interaction_rules.js";
 import {
@@ -250,10 +251,10 @@ export class InteractionPageOutput {
       const id = `player-${index + 1}`;
       const label = `${index + 1} 号座`;
       const type = settings.types[index];
-      const ai = this.#online.aiUsers.find(user => user.id === settings.aiUserIds?.[index]);
+      const ai = type === SEAT_TYPE.AI ? this.#online.aiUsers.find(user => user.id === settings.aiUserIds?.[index]) : null;
       const displayName = type === SEAT_TYPE.AI ? `${ai?.name ?? label} (AI)`
         : index === 0 ? "1 号座 (房主)" : type === SEAT_TYPE.Bot ? `${label} (Bot)` : label;
-      return [id, { id, index, label, type, occupied: false, name: ai?.name, avatarPath: ai?.avatarPath, displayName, isSelf: false }];
+      return [id, { id, index, label, type, occupied: false, userId: ai?.id, isAI: type !== SEAT_TYPE.Human, name: ai?.name, avatarPath: ai?.avatarPath, displayName, isSelf: false }];
     }));
   }
 
@@ -578,7 +579,7 @@ export class InteractionPageOutput {
       item.classList.toggle("is-acting", isActing);
       item.classList.toggle("is-out", isOut);
 
-      item.append(avatar(seat.index, seat.avatarPath));
+      item.append(bindPlayerCard(avatar(seat.index, seat.avatarPath), seat.name || seat.isAI ? seat : null));
       const nameTag = seat.isSelf ? `${seat.displayName} (我)` : seat.displayName;
       const name = element("span", "table-seat-name", nameTag);
       name.title = nameTag;
@@ -641,7 +642,7 @@ export class InteractionPageOutput {
       item.style.setProperty("--x", `${TABLE_CENTER + TABLE_RADIUS_X * Math.cos(angle)}%`);
       item.style.setProperty("--y", `${TABLE_CENTER + TABLE_RADIUS_Y * Math.sin(angle)}%`);
       item.classList.toggle("is-self", seat.isSelf);
-      item.append(avatar(seat.index, seat.avatarPath));
+      item.append(bindPlayerCard(avatar(seat.index, seat.avatarPath), seat.name || seat.isAI ? seat : null));
       item.append(element("span", "table-seat-name", seat.isSelf ? `${seat.displayName} (我)` : seat.displayName));
       const notes = element("div", "table-seat-notes");
       item.dataset.notes = Math.sin(angle) <= 0.45 ? "below" : "above";

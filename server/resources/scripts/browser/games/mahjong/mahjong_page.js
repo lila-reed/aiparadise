@@ -193,7 +193,8 @@ function seatDisplay(snapshot) {
     const gender = room ? room.genders?.[seat] : seat === 0 ? user?.gender : null;
     return getMahjongVoice(gender, isBot);
   });
-  return { names, avatars, viewer, bots, voices };
+  const profiles = room?.seatProfiles ?? (snapshot?.isReplay ? [] : names.map((name, i) => i === viewer ? user : { name, isAI: true }));
+  return { names, avatars, viewer, bots, voices, profiles };
 }
 
 /** 根据状态区分本人出牌、本人可响应、其他座位操作及结算。 */

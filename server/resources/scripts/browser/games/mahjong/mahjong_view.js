@@ -1,3 +1,4 @@
+import { bindPlayerCard } from '../../shared/player_card.js';
 import {
   getMahjongWaitDetails, MAHJONG_PATTERN_NAMES, MahjongAction as Action, MahjongFan as Fan, MahjongSpecialMeld as Meld,
   MahjongScoreMode, RED_CENTER,
@@ -422,6 +423,8 @@ export class MahjongView {
       const avatar = avatars[seat] ?? (bots.includes(seat) ? botPortraitUrl(seat) : null);
       if (avatar && item.portrait.getAttribute("src") !== avatar) item.portrait.src = avatar;
       item.portrait.hidden = !avatar;
+      const profile = this.#data.profiles?.[seat];
+      bindPlayerCard(item.portrait.parentElement, profile?.name || profile?.nickname || profile?.username ? profile : null);
       item.wind.hidden = Boolean(avatar);
       item.dealer.hidden = seat !== (state?.dealer ?? 0);
       item.missing.hidden = !player?.missingSuit;

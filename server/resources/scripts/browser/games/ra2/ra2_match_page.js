@@ -1,3 +1,4 @@
+import { avatarStack } from '../../shared/player_card.js';
 import { showDraw } from './ra2_draw.js';
 import { initializeUserBar } from '../../auth/user-bar.js';
 import { openAuthDialog } from '../../auth/auth_dialog.js';
@@ -75,7 +76,9 @@ async function loadHistory(append = false) {
       const item = button('', () => openMatch(entry.id), '');
       const status = entry.stopped ? '已中止' : entry.live ? '进行中' : entry.status === STATUS.ready ? '已交卷'
         : entry.status === STATUS.running ? '编程中' : '已中止';
-      item.append(node('strong', '', entry.names), node('span', 'minor',
+      const names = node('strong', '', entry.names);
+      names.prepend(avatarStack(entry.portraits, entry.playerCount));
+      item.append(names, node('span', 'minor',
         dateTime(entry.createdAt) + ' · ' + entry.completedCount + '/' + entry.playerCount + ' ' + status));
       row.append(item);
       records.decorate(row, entry);
@@ -193,7 +196,7 @@ function showMatch() {
     (rules.stages ? '至多 ' : '') + ra2GameCount(rules, players.length) + ' 局',
     new Set(rules.stages?.flatMap(s => s.maps) ?? rules.maps).size + ' 张地图'].join(' · ');
   element('live-stats').replaceChildren(...(progress?.running && fixture
-    ? [liveTable(progress.stats, fixture.players.map(i => players[i].name))] : []));
+    ? [liveTable(progress.stats, fixture.players.map(i => players[i].name), fixture.players.map(i => players[i]))] : []));
   const waiting = status === STATUS.ready && !match.live && !match.simulation && !progress?.running && !match.stopped;
   execution.waiting(waiting ? { id: match.id, playback: rules.playback } : null, playback => launch(undefined, playback));
   element('rematch').hidden = status !== STATUS.ready || Boolean(progress?.running) || match.live || waiting;

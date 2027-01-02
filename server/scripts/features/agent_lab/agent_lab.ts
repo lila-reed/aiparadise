@@ -21,6 +21,7 @@ import { AgentWorkspace, editDraftSource, hashSource, isArtifactId } from './age
 import { createSnakeRuntime } from './snake_simulation.js';
 import type { BenchmarkResult, MatchPlayerIdentity, MatchResult } from './simulation_worker.js';
 import { MatchArchive, type MatchRecord, type CompetitionGame } from './match_archive.js';
+import { competitionStats } from './competition_stats.js';
 import { matchHistory, RA2_REVISION } from './match_history.js';
 import { TANK_GAME } from '../../../resources/scripts/common/games/tank/tank_protocol.js';
 import { localPairing, redPairing, ReviewPace, WORK_PACING } from './competition_briefing.js';
@@ -340,6 +341,14 @@ class AgentLab {
     this.sqlite.agentRuns.interruptAgentRuns();
   }
 
+  /** 只为历史列表当前页提取公开头像，旧索引缺少编号时由页面显示首字。 */
+  private portraits(ids: number[] = []) {
+    return ids.slice(0, 4).map(id => {
+      const user = this.sqlite.findUserById(id);
+      return { name: user?.nickname || '选手', avatarPath: user?.avatar_path };
+    });
+  }
+
   /** 校验登录状态并分发当前用户的任务操作。 */
   public async handle(request: IncomingMessage, url: URL): Promise<HTTPResponse> {
     const principal = getLoginManager().getAuthenticatedUser(request);
@@ -349,6 +358,16 @@ class AgentLab {
       const parts = url.pathname.slice(API_ROOT.length + 1).split('/');
       if (request.method === HTTP_METHOD.get && parts.length === 1 && parts[0] === AGENT_LAB_API.options) {
         return response(HTTP_STATUS.ok, this.options());
+      }
+      if (request.method === HTTP_METHOD.get && parts.length === 3 && parts[0] === AGENT_LAB_API.profiles) {
+        const id = z.coerce.number().int().positive().parse(parts[1]);
+        const game = z.enum(['snake01', 'tank', 'ra2']).parse(parts[2]);
+        const owner = this.sqlite.findUserById(principal.user_id);
+        const profile = this.options(id).aiUsers[0];
+        if (!owner || !profile) throw new AgentLabError(HTTP_STATUS.notFound, AGENT_LAB_MESSAGE.unknownAiUser);
+        const stats = await competitionStats(owner.id, game, id, this.catalog.settings.maxSourceBytes, owner.username);
+        return response(HTTP_STATUS.ok, { name: profile.name, avatarPath: profile.avatarPath,
+          model: profile.model, models: profile.models, stats });
       }
       const game = MATCH_ROUTES.get(parts[0]);
       if (game === RA2_GAME || parts[0] === AGENT_LAB_API.ra2Cups) {
@@ -450,8 +469,8 @@ class AgentLab {
   }
 
   /** 实验台与比赛只展示每个后端首个可用的模型。 */
-  private options() {
-    const aiUsers = this.sqlite.listUsers().filter(user => user.role === EUserRole.AIAgent).map(user => {
+  private options(onlyUser?: number) {
+    const aiUsers = this.sqlite.listUsers().filter(user => user.role === EUserRole.AIAgent && (onlyUser === undefined || user.id === onlyUser)).map(user => {
       const models: Partial<Record<SeatRuntime, string>> = {};
       const subscriptionRuntimes: SeatRuntime[] = [];
       for (const backend of Object.values(AGENT_RUNTIME)) {
@@ -553,7 +572,7 @@ class AgentLab {
       const offset = z.coerce.number().int().nonnegative().parse(url.searchParams.get('offset') ?? 0);
       const history = await ArenaMatch.list(owner, game, offset, runPageSize);
       return response(HTTP_STATUS.ok, {
-        ...history, matches: history.matches.map(row => ({ ...row, live: this.arenas.has(row.id) })),
+        ...history, matches: history.matches.map(({ playerIds, ...row }) => ({ ...row, portraits: this.portraits(playerIds), live: this.arenas.has(row.id) })),
         aiUsers: this.options().aiUsers.filter(user => user.available),
         configurations: [...configs.values()].map(({ id, name, rules, runtime }) => ({ id, name, rules, maxTurns: runtime.maxTurns })),
       });
@@ -572,7 +591,10 @@ class AgentLab {
         const through = url.searchParams.get('through');
         // 结算期间仍持有发起人的运行名额。存档落盘、名额释放后再向页面报告完赛。
         if (active && match.record.status === 'finished') await active.task;
-        return response(HTTP_STATUS.ok, match.snapshot(Boolean(active), through === null ? undefined : z.coerce.number().int().nonnegative().parse(through)));
+        const snapshot = match.snapshot(Boolean(active), through === null ? undefined : z.coerce.number().int().nonnegative().parse(through));
+        return response(HTTP_STATUS.ok, { ...snapshot, entrants: snapshot.entrants.map(e => ({
+          ...e, avatarPath: this.sqlite.findUserById(e.aiUserId)?.avatar_path,
+        })) });
       }
       if (get && parts.length === 4 && parts[3] === 'view') {
         return response(HTTP_STATUS.ok, { frame: active?.match.viewFrame ?? null });
@@ -580,7 +602,8 @@ class AgentLab {
       if (get && parts.length === 4 && parts[3] === 'versions') {
         const { name, runs, stages, entrants } = match.record;
         const versions = runs.filter(r => r.hash && r.status === 'finished').map(r => ({
-          version: arenaVersion(r), nickname: entrants[r.player].name,
+          version: arenaVersion(r), nickname: entrants[r.player].name, aiUserId: entrants[r.player].aiUserId,
+          avatarPath: this.sqlite.findUserById(entrants[r.player].aiUserId)?.avatar_path, model: r.model,
           stage: (stages[r.stage].name || '第 ' + (r.stage + 1) + ' 阶段') + (r.afterRound ? ' · 第 ' + r.afterRound + ' 轮后' : ''),
           rules: stages[r.stage].rules,
         }));
@@ -738,7 +761,7 @@ class AgentLab {
         const match = live?.match ?? await Ra2CupMatch.open(row.id, maxSourceBytes).catch(() => undefined);
         if (!match || match.record.owner !== owner) return { id: row.id, createdAt: row.createdAt, names: ['归档不可用'], live: false };
         const { id, createdAt, entrants, stage, status } = match.record;
-        return { id, createdAt, names: entrants.map(e => e.name), live: Boolean(live), stage, ready: status === 'ready', finished: status === 'finished',
+        return { id, createdAt, names: entrants.map(e => e.name), portraits: this.portraits(entrants.map(e => e.aiUserId)), live: Boolean(live), stage, ready: status === 'ready', finished: status === 'finished',
           ...matchHistory().labels(owner, CUP_GAME, id) };
       }));
       return response(HTTP_STATUS.ok, { hasMore: list.length > runPageSize, cups, categories: matchHistory().categories(owner, CUP_GAME) });
@@ -758,6 +781,9 @@ class AgentLab {
         return this.manageRecord(owner, CUP_GAME, id, parts[2], request, cup.root, async () => cupVersions(cup!));
       }
       if (get && parts.length === 2) return response(HTTP_STATUS.ok, {
+        entrants: cup.record.entrants.map(({ name, aiUserId, runtime }) => ({
+          name, aiUserId, runtime, avatarPath: this.sqlite.findUserById(aiUserId)?.avatar_path,
+        })),
         ...cup.snapshot(Boolean(active)), ...matchHistory().labels(owner, CUP_GAME, id), live: Boolean(active),
       });
       if (parts.length === 3 && parts[2] === 'bots') return this.manageBots(request, cupVersions(cup));
@@ -898,8 +924,8 @@ class AgentLab {
       if (!Number.isSafeInteger(offset) || offset < 0) throw new AgentLabError(HTTP_STATUS.badRequest, AGENT_LAB_MESSAGE.invalidOffset);
       const { runPageSize } = this.catalog.settings.http;
       const page = matchHistory().list(owner, game, offset, runPageSize + 1, game === RA2_GAME ? url.searchParams.get('category') : null);
-      const matches = page.slice(0, runPageSize).map(({ activeCount, failedCount, ...entry }) =>
-      ({ ...entry, status: competitionStatus(activeCount, failedCount), ...(game === RA2_GAME && {
+      const matches = page.slice(0, runPageSize).map(({ activeCount, failedCount, playerIds, ...entry }) =>
+      ({ ...entry, portraits: this.portraits(playerIds.split(',').map(Number)), status: competitionStatus(activeCount, failedCount), ...(game === RA2_GAME && {
         ...matchHistory().labels(owner, game, entry.id), live: this.controls.has(entry.id),
       }) }));
       return response(HTTP_STATUS.ok, { matches, hasMore: page.length > runPageSize,

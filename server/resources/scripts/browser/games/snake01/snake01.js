@@ -1,3 +1,4 @@
+import { playerAvatar } from '../../shared/player_card.js';
 import { NativeJsonSerializer, RandomBeanGenerator, SnakeDirection, SnakeGame, SnakeGameBotContainer, SnakeGameBotExample, SnakeGameConfiguration, SnakeGameInput, SnakePlayerDefinition } from "../../../common/games/snake01/index.js";
 import { createSnakeSeats, findSnakeRuleError, SNAKE_RULE_FIELDS } from "../../../common/games/snake01/snake_rules.js";
 import { MAX_REPLAY_PLAYERS } from "../../../common/match_protocol.js";
@@ -181,6 +182,7 @@ class Snake01Page extends SnakeReplayPage {
    */
   updatePlayerControlLabels() {
     const cards = this.playerCardList.querySelectorAll(".player-card");
+    const localSeat = this.playerTypeSelects.findIndex(select => select.value !== PLAYER_TYPE_BOT);
     for (let index = 0; index < cards.length; index += 1) {
       const type = this.playerTypeSelects[index]?.value ?? PLAYER_TYPE_BOT;
       const controlText = this.isReplayMode
@@ -191,6 +193,11 @@ class Snake01Page extends SnakeReplayPage {
             ? "方向键"
             : index === this.challengerSeat ? this.challenge.selected.nickname : "机器人";
       cards[index].querySelector(".player-controls").textContent = controlText;
+      const name = cards[index].querySelector(".player-name");
+      name.querySelector(".pc-trigger")?.remove();
+      if (this.isReplayMode) continue;
+      if (index === localSeat && this.localUser) name.prepend(playerAvatar(this.localUser));
+      else if (index === this.challengerSeat && this.challenge.selected) name.prepend(playerAvatar(this.challenge.selected, "snake01"));
     }
   }
 

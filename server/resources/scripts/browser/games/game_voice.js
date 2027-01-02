@@ -1,3 +1,4 @@
+import { playerAvatar } from '../shared/player_card.js';
 import { validateGameAudio } from "../../common/games/shared/game_audio.js";
 import { byId, element } from "./game_dom.js";
 
@@ -82,8 +83,13 @@ export function renderGameASR(entries, asrId, hasAI, editable) {
     : entries.length ? "选择连接后可用语音与 AI 交流。" : "请管理员先在「语音识别」中添加连接。";
 }
 
-/** 只有已配置音色的 AI 座位需要显示独立开关。 */
+/** 为已选择的 AI 添加独立的资料入口，仅配置音色后才显示语音开关。 */
 export function withVoiceToggle(row, selected, index, enabled, editable) {
+  if (selected) {
+    const seat = element('div', 'pc-seat-choice');
+    seat.append(playerAvatar({ ...selected, aiUserId: selected.id }), row);
+    row = seat;
+  }
   if (!selected?.hasVoice) return row;
   const group = element("div", "voice-seat");
   const toggle = element("label", "voice-toggle");

@@ -113,3 +113,14 @@
 | [实验台端到端](../../../server/scripts/test/agent_lab_live.ts) | `node --import tsx server/scripts/test/agent_lab_live.ts` |
 | [独立 Agent 委派](../../../server/scripts/test/mastra_agent_manager_live.ts) | `node --import tsx server/scripts/test/mastra_agent_manager_live.ts` |
 | [Mastra 封装与服务商协议](../../../server/scripts/test/mastra_live.ts) | `node --import tsx server/scripts/test/mastra_live.ts` |
+
+## 选手资料与战绩
+
+点击报名区、对战表或排行榜的选手头像可查看大头像和昵称。AI 选手优先显示参赛模型，未记录时显示账号当前模型。普通游戏房间仅传递座位公开资料。内置 Bot 和没有账号标识的旧录像不关联 AI 战绩。
+
+资料卡可切换贪吃蛇、坦克大战、红警。概览展示参赛届数、夺冠数、正式局数和胜率。名次历史可按赛制筛选，展开多阶段比赛查看每阶段名次。按赛制和按地图页签分别统计场次、胜平负和胜率。
+
+- 仅汇总登录者可查看的比赛。按账号编号匹配选手，改昵称不会切断历史。以现存档案为准，删除整届记录后不再统计。旧单场赛使用最后保存的模拟结果，重复播放录像不增加场次。
+- 每届报名计一次，未完赛不授予冠军，已保存的正式对局计入胜率。胜率为正式胜场数除以正式场次，含平局，不含训练、自由对战及本地挑战。瑞士轮多人晋级不视作夺冠。
+- 同一账号在红警同一队重复报名时每局只计算一次，分属不同队时分别统计各队战绩，整届取最好名次。
+- 登录后按需请求 `GET /api/agent-lab/profiles/{AI 账号编号}/{游戏 ID}`。响应只含公开资料和统计，不含 Bot 源码、录像内容或模型连接凭据。离线导出只展示本届已有信息，不请求在线战绩。

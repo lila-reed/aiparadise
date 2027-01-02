@@ -123,6 +123,11 @@ test('坦克比赛与实验台按游戏、发起者隔离，双后端交卷后�
   const calls = fixture.calls.length;
   const series = await api(path + '/replays', { seed: 0 });
   assert.equal(series.summary.games.length, 2);
+  const profile = await api('/profiles/' + seats[0].aiUserId + '/tank');
+  assert.equal(profile.stats.entries, 1);
+  assert.equal(profile.stats.games, 2);
+  assert.equal(profile.stats.maps.reduce((sum: number, row: { games: number }) => sum + row.games, 0), 2);
+  assert.equal(profile.stats.history[0].id, match.id);
   assert.equal(series.summary.games[0].seed, series.summary.games[1].seed);
   const replayPath = path + '/replays/' + series.id;
   await api(replayPath, undefined, 404, outsider);

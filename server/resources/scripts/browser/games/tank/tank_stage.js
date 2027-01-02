@@ -1,3 +1,4 @@
+import { playerAvatar } from '../../shared/player_card.js';
 import { TankPlayback } from '../../../common/games/tank/tank_match.js';
 import { TANK_RULES } from '../../../common/games/tank/tank_engine.js';
 import { TANK_ARENAS, TANK_POWER_NAMES } from '../../../common/games/tank/tank_protocol.js';
@@ -116,7 +117,7 @@ export class TankStage {
   get finished() { return this.replay ? this.match.finished : Boolean(this.match?.state.result); }
 
   /** 初始化地图、每车弹药指示和按钮。预览不启动计时。 */
-  load(match, preview = false) {
+  load(match, preview = false, profiles = []) {
     this.stopClock();
     this.preview = preview;
     this.match = match;
@@ -129,7 +130,8 @@ export class TankStage {
       const row = node('li', 'driver');
       row.style.setProperty('--team', TEAMS[tank.team].color);
       const badge = node('span', 'driver-mark');
-      badge.append(icon('tank'));
+      const profile = profiles[tank.id];
+      badge.append(profile ? playerAvatar(profile, profile.aiUserId ? 'tank' : undefined) : icon('tank'));
       const info = node('div', 'driver-info');
       const name = node('strong', '', player.nickname);
       name.title = player.nickname;

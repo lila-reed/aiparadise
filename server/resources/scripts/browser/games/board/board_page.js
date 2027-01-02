@@ -1,3 +1,4 @@
+import { bindPlayerCard, playerLabel } from '../../shared/player_card.js';
 import { BOARD_LEVELS, BOARD_VARIANTS, DEFAULT_VARIANT, boardSides, getBoardLevel, getBoardVariant } from "../../../common/games/board/board_rules.js";
 import { BOARD_PHASE as Phase, BOARD_REQUEST as Request } from "../../../common/games/board/board_online_protocol.js";
 import { BoardGame } from "../../../common/games/board/board_game.js";
@@ -220,7 +221,8 @@ function renderRoster() {
     row.classList.toggle("active", seat === active && (!room || !!online.snapshot));
     row.classList.toggle("retired", position.resigned.includes(seat));
     const chip = element("span", "disk " + SIDE_COLORS[color], seat + 1);
-    row.append(chip, element("strong", "", label), element("small", "", progress));
+    const profile = room ? room.seatProfiles?.[seat] : me ? user : null;
+    row.append(chip, profile?.name || profile?.nickname ? playerLabel(profile, null, label) : element("strong", "", label), element("small", "", progress));
     row.title = color + " · " + label + " · " + progress;
     return row;
   }));
@@ -249,7 +251,9 @@ function renderPlayers(info) {
     const status = live && online.room.names[seat] && !online.room.online[seat] ? " · 离线" : live && you ? "（我）" : "";
     tile.querySelector(".name").textContent = name + status;
     tile.querySelector(".meta").textContent = metadata(seat, info);
-    const picture = you && user?.avatarPath ? user.avatarPath : "";
+    const profile = live ? online.room.seatProfiles?.[seat] : you ? user : null;
+    bindPlayerCard(avatar, profile?.name || profile?.nickname || profile?.username ? profile : null);
+    const picture = profile?.avatarPath || "";
     const key = [picture, bot, info.sides[seat], seat].join("|");
     if (avatar.dataset.key !== key) {
       avatar.dataset.key = key;

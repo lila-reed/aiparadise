@@ -29,7 +29,7 @@ export function table(columns, rows) {
   const body = grid.createTBody();
   for (const row of rows) {
     const line = body.insertRow();
-    for (const item of row) line.append(node('td', '', item));
+    for (const item of row) line.insertCell().append(item ?? '—');
   }
   return grid;
 }

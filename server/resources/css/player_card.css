@@ -1,0 +1,71 @@
+/* 选手头像与资料卡独立于各游戏的按钮和表格主题。 */
+.pc-label { display:inline-flex; align-items:center; gap:8px; min-width:0; max-width:100%; vertical-align:middle; }
+.pc-text { min-width:0; overflow-wrap:anywhere; }
+.pc-open { cursor:pointer; pointer-events:auto; }
+.pc-open:focus-visible { outline:3px solid #49bba9; outline-offset:3px; }
+.pc-open:hover { filter:brightness(1.1); }
+body button.pc-trigger { display:inline-grid; flex:none; padding:0; border:0; border-radius:50%; background:none; color:inherit; min-width:0; min-height:0; width:auto; height:auto; box-shadow:none; vertical-align:middle; line-height:1; }
+.pc-face { --diameter:26px; position:relative; display:inline-grid; place-items:center; overflow:hidden; flex:none; width:var(--diameter); height:var(--diameter); vertical-align:middle; background:linear-gradient(145deg,#286c71,#193649); color:white; font:600 calc(var(--diameter) * .45)/1 system-ui,sans-serif; border-radius:50%; box-shadow:0 0 0 1px #8da2b24a; }
+.pc-face.pc-md { --diameter:36px; }
+.pc-face.pc-large { --diameter:88px; box-shadow:0 0 0 3px #ffffff59,0 6px 18px #05162142; }
+body .pc-face img { display:block; position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit; max-width:none; }
+.pc-field { display:flex; align-items:center; min-width:0; gap:6px; }
+.pc-field select { flex:1; min-width:0; }
+body dialog.pc-dialog { color-scheme:light; position:fixed; inset:0; margin:auto; padding:0; width:min(484px,94vw); max-width:none; max-height:92dvh; height:fit-content; overflow:auto; border:none; border-radius:20px; background:#fff; color:#182b3c; font:14px/1.5 system-ui,'Microsoft Yahei',sans-serif; text-align:left; box-shadow:0 24px 96px #02172752; }
+dialog.pc-dialog:not([open]) { display:none; }
+dialog.pc-dialog::backdrop { background:rgb(6 17 31 / .59); backdrop-filter:blur(4px); }
+dialog.pc-dialog * { box-sizing:border-box; }
+dialog.pc-dialog .pc-header { position:relative; display:flex; align-items:center; gap:20px; padding:28px 46px 28px 26px; color:white; background:radial-gradient(ellipse at 100% 0%,#217e75,transparent 68%),linear-gradient(122deg,#11273c,#163e4d); }
+.pc-dialog .pc-identity { min-width:0; overflow-wrap:anywhere; }
+.pc-dialog .pc-kind { font-size:12px; letter-spacing:1px; color:#9de9d4; font-weight:600; }
+dialog.pc-dialog h2 { margin:2px 0 4px; font-size:23px; font-weight:700; line-height:1.24; color:white; }
+.pc-dialog .pc-model { color:#d0e3ee; font-size:13px; }
+dialog.pc-dialog button { cursor:pointer; border:none; padding:7px; margin:0; min-width:0; min-height:0; height:auto; background:transparent; color:#366672; font:inherit; box-shadow:none; }
+dialog.pc-dialog button.pc-close { position:absolute; top:13px; right:13px; display:grid; place-items:center; padding:0; width:30px; height:30px; color:#fff; background:#ffffff1f; border-radius:50%; font:22px/1 system-ui; }
+dialog.pc-dialog button.pc-close:hover { background:#ffffff38; }
+.pc-dialog .pc-controls { display:flex; align-items:center; justify-content:space-between; padding:18px 22px 12px; }
+.pc-dialog .pc-controls strong { font-size:16px; }
+dialog.pc-dialog select { color:#203547; background:#f6f9fa; border:1px solid #dce6ea; font:13px system-ui; border-radius:8px; padding:6px 9px; max-width:100%; width:auto; height:auto; }
+.pc-tabs { display:grid; grid-template-columns:repeat(4,1fr); padding:0 14px; border-bottom:1px solid #e5ecee; }
+dialog.pc-dialog .pc-tabs button { font-size:14px; color:#536776; padding:10px 0; border-radius:0; border-bottom:3px solid transparent; }
+dialog.pc-dialog .pc-tabs button[aria-pressed=true] { border-color:#128074; color:#086b61; font-weight:bold; }
+.pc-content { padding:18px 22px; max-height:44dvh; overflow:auto; overscroll-behavior:contain; min-height:150px; }
+.pc-tiles { display:grid; grid-template-columns:repeat(4,1fr); padding:16px 0; border-radius:12px; background:#f2f7f8; }
+.pc-tiles div { display:grid; gap:4px; text-align:center; font-size:12px; color:#516672; }
+.pc-tiles div + div { border-left:1px solid #dce7ea; }
+.pc-tiles strong { font-size:clamp(16px,4.8vw,21px); color:#122b40; font-variant-numeric:tabular-nums; }
+.pc-tiles div:nth-child(2) strong, .pc-dialog tr.pc-gold td:last-child { color:#a96509; }
+.pc-bar,.pc-legend { display:flex; gap:2px; justify-content:space-between; }
+.pc-bar { margin:20px 0 9px; height:8px; border-radius:8px; overflow:hidden; }
+.pc-bar span,.pc-legend span:before { background:#118777; }
+.pc-bar span:nth-child(2),.pc-legend span:nth-child(2):before { background:#a5b5c1; }
+.pc-bar span:last-child,.pc-legend span:last-child:before { background:#d66b57; }
+.pc-legend span:before { content:''; display:inline-block; border-radius:50%; width:8px; height:8px; margin-right:6px; }
+dialog.pc-dialog .pc-foot,dialog.pc-dialog .pc-note { color:#637684; font-size:12px; line-height:1.6; margin:0; }
+dialog.pc-dialog .pc-foot { padding:0 22px 20px; }
+dialog.pc-dialog .pc-note { text-align:center; padding-top:22px; }
+dialog.pc-dialog table { width:100%; min-width:0; border-collapse:collapse; color:inherit; background:white; font:13px/1.5 system-ui; table-layout:auto; margin:0; }
+dialog.pc-dialog :is(th,td) { background:white; text-align:right; border:none; border-bottom:1px solid #e7edf0; color:inherit; padding:10px 5px; white-space:nowrap; font-size:inherit; }
+dialog.pc-dialog th { color:#657a88; }
+dialog.pc-dialog :is(th,td):first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; min-width:75px; }
+dialog.pc-dialog td small { display:block; color:#718595; }
+dialog.pc-dialog td:last-child { font-weight:600; }
+@media(max-width:480px) {
+  .pc-face.pc-large { --diameter:68px; }
+  dialog.pc-dialog .pc-header { gap:14px; padding-left:18px; }
+  .pc-content { padding:14px; }
+}
+
+.pc-team { display:grid; gap:4px; }
+.pc-field .identity { min-width:0; }
+dialog.pc-dialog .pc-history td:nth-child(2) { white-space:normal; text-align:left; overflow-wrap:anywhere; }
+dialog.pc-dialog .pc-history th:nth-child(2) { text-align:left; }
+.pc-history summary { cursor:pointer; color:#127569; }
+.pc-history details small { margin-top:4px; }
+
+.pc-stack:not(:empty) { display:inline-flex; align-items:center; margin-right:7px; vertical-align:middle; }
+.pc-stack .pc-face.pc-mini { --diameter:21px; box-shadow:0 0 0 1px #dce8ed; }
+.pc-stack .pc-face + .pc-face { margin-left:-5px; }
+.pc-stack .pc-more { font-size:11px; padding-left:4px; }
+.pc-seat-choice { display:flex; align-items:center; gap:6px; }
+.pc-seat-choice > .setting-row { flex:1; min-width:0; }

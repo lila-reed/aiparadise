@@ -1,3 +1,4 @@
+import { playerLabel } from '../../shared/player_card.js';
 import { aggregateStats } from '../../../common/games/ra2/ra2_stats.js';
 import { node, table } from './ra2_ui.js';
 
@@ -5,16 +6,16 @@ const metrics = new Map();
 const number = value => Number.isFinite(value) ? value.toLocaleString('zh-CN') : '—';
 
 /** 内置电脑席不向其他玩家公开私有经济。进行中的比赛只列授权席位的汇总数。 */
-export function liveTable(stats, names) {
+export function liveTable(stats, names, profiles = []) {
   const host = node('div', 'scroll live-data');
   const rows = Object.values(stats ?? {}).sort((a, b) => a.player - b.player);
   if (rows.length) host.append(table(['选手', '采样帧', '击杀', '建造', '生产', '合计', '收入', '资金'],
-    rows.map(r => [names[r.player - 1], r.tick, r.kills, number(r.structures), number(r.units), r.total, number(r.income), number(r.credits)])));
+    rows.map(r => [playerLabel(profiles[r.player - 1], 'ra2', names[r.player - 1]), r.tick, r.kills, number(r.structures), number(r.units), r.total, number(r.income), number(r.credits)])));
   return host;
 }
 
 /** 旧档有事件但未分开统计生产和建造。只为当前显示的场次补查，不将录像本体留在页面。 */
-export function scoreboard(title, games, names, request, path, include = () => true) {
+export function scoreboard(title, games, names, request, path, include = () => true, profiles = []) {
   const box = node('div', 'totals');
   if (!games.length) return box;
   const header = node('div', 'row');
@@ -56,7 +57,7 @@ export function scoreboard(title, games, names, request, path, include = () => t
   function draw() {
     const data = aggregateStats(games.slice(0, through).map(g => ({ ...g, stats: metrics.get(g.replayId) ?? g.stats })), names.length);
     host.replaceChildren(table(['选手', '局数', '胜 / 平 / 负', '击杀', '损失', '建造', '生产', '收入'],
-      data.filter(r => include(r.player)).map(r => [names[r.player], r.played, [r.wins, r.draws, r.losses].join(' / '),
+      data.filter(r => include(r.player)).map(r => [playerLabel(profiles[r.player], 'ra2', names[r.player]), r.played, [r.wins, r.draws, r.losses].join(' / '),
         number(r.kills), number(r.lossesUnits), number(r.built), number(r.produced), number(r.income)])));
   }
   draw();

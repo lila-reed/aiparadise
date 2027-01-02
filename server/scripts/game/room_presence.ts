@@ -18,6 +18,16 @@ export function roomPlayerName(account?: LoginSessionRow): string {
   return account?.nickname || account?.username || '玩家';
 }
 
+/** 仅公开座位对应的资料，不包含会话或模型连接信息。 */
+export function publicSeatProfile(account?: LoginSessionRow, ai?: { id: number; name: string; avatarPath: string | null }, botName?: string) {
+  return {
+    userId: account?.user_id ?? ai?.id ?? null,
+    name: account ? roomPlayerName(account) : ai?.name ?? botName ?? null,
+    avatarPath: account?.avatar_path ?? ai?.avatarPath ?? null,
+    isAI: Boolean(ai || botName),
+  };
+}
+
 /** 以明确的关闭码告知浏览器重新登录。 */
 export function closeExpiredRoomSession(socket: WebSocket): void {
   socket.close(ROOM_CONNECTION_CLOSE.SessionExpired, SESSION_EXPIRED_REASON);

@@ -103,6 +103,16 @@ test('两轮排名赛隔离历史版本和训练录像，赛后用不同阶段�
   assert.equal(result.runs.length, 8);
   assert.equal(result.games.length, 2);
   assert.equal(result.tables.length, 2);
+  const profilePath = '/profiles/' + seats[0].aiUserId + '/snake01';
+  await api(profilePath, undefined, 401, 'guest');
+  const profile = await api(profilePath);
+  assert.equal(profile.name, 'Bot1');
+  assert.ok(profile.model.includes('offline-1'));
+  assert.equal(profile.stats.entries, 1);
+  assert.equal(profile.stats.games, 2);
+  assert.equal(profile.stats.history[0].stages.length, 2);
+  assert.equal((await api(profilePath, undefined, 200, outsider)).stats.games, 0);
+  assert.equal((await api(profilePath.replace('snake01', 'tank'))).stats.entries, 0);
   assert.equal(result.totals.reduce((n: number, p: any) => n + p.played, 0), 8);
   assert.ok(result.runs.every((run: any) => run.hash && run.tests.length === 2 && run.limitSeconds === 1200 && run.pausedMs > 0));
   assert.ok(result.runs.slice(4).every((r: any) => r.inherited && r.tests.every((t: any) =>

@@ -13,6 +13,7 @@ import { DeductionRooms } from '../game/deduction/deduction_rooms.js';
 import { InteractionRooms } from '../game/interaction/interaction_rooms.js';
 import { MahjongRooms } from '../game/mahjong/mahjong_rooms.js';
 import { PokerRooms } from '../game/poker/poker_rooms.js';
+import { publicSeatProfile } from '../game/room_presence.js';
 import { getLoginManager, initializeLoginManager } from '../login/login_manager.js';
 import { getSqliteManager, initializeSqliteManager } from '../../lilanode/server/scripts/sqlite/sqlite_manager.js';
 import { EUserRole } from '../../lilanode/server/scripts/sqlite/user.data.js';
@@ -21,6 +22,18 @@ import { initializeUploadManager } from '../utility/upload_manager.js';
 const RETENTION_SECONDS = 1;
 const PASSWORD = 'TestRoom!572';
 const POKER_CREATE = { type: 'create', settings: { mode: 'hearts', rule: 100, types: ['human', 'human', 'bot', 'bot'], botDelay: 0 } };
+
+test('公开座位资料不包含会话、角色权限或模型连接信息', () => {
+  const account = {
+    id: 'private-session', user_id: 42, username: 'account', nickname: '昵称', role: EUserRole.OrdinaryUser,
+    gender: '', bio: '私人资料', avatar_path: '/avatar.png', created_at: '', last_access_at: null,
+  };
+  assert.deepEqual(publicSeatProfile(account), { userId: 42, name: '昵称', avatarPath: '/avatar.png', isAI: false });
+  assert.deepEqual(publicSeatProfile(undefined, { id: 7, name: 'AI', avatarPath: null }),
+    { userId: 7, name: 'AI', avatarPath: null, isAI: true });
+  assert.deepEqual(publicSeatProfile(undefined, undefined, 'Bot'), { userId: null, name: 'Bot', avatarPath: null, isAI: true });
+  assert.deepEqual(publicSeatProfile(), { userId: null, name: null, avatarPath: null, isAI: false });
+});
 
 test('四种联机房间共用保留座位、会话接管与账户删除机制', { timeout: 10_000 }, async () => {
   initializeSqliteManager(':memory:');

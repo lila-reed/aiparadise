@@ -1,3 +1,4 @@
+import { avatarStack, bindPlayerCard } from '../../shared/player_card.js';
 import { competitionPreferences } from '../../shared/competition_preferences.js';
 import { localExecution } from '../../shared/competition_execution.js';
 import { localSpectator } from '../../arena/spectator.js';
@@ -122,6 +123,7 @@ function renderHistory() {
     button.disabled = launching || simulating;
     button.textContent = localDate(entry.createdAt).toLocaleString('zh-CN', { hour12: false });
     detail.textContent = `${entry.playerCount} 人 · ${MATCH_LABELS[entry.status]}`;
+    detail.prepend(avatarStack(entry.portraits, entry.playerCount));
     button.append(detail);
     button.addEventListener('click', () => {
       if (entry.id === matchId) schedulePoll(0);
@@ -276,7 +278,7 @@ function rosterRow(player, remove) {
     detail.textContent = [player.runtime === CODEX ? 'Codex' : 'Mastra', matchId && player.subscription ? '订阅' : '', model ?? '不可用'].filter(Boolean).join(' · ');
     name.append(detail);
   }
-  row.append(avatar, name);
+  row.append(bindPlayerCard(avatar, { ...candidate, ...player }, 'snake01'), name);
   renderCountdown(row, player);
   if (remove) {
     const button = document.createElement('button');

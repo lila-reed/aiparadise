@@ -1,3 +1,4 @@
+import { playerAvatar, playerLabel } from '../shared/player_card.js';
 import { drawCard, drawRounds } from '../shared/tournament_draw.js';
 import { arenaStandings } from '../../common/games/shared/arena.js';
 import { teamPlacements } from '../../common/games/shared/tournament_melee.js';
@@ -35,6 +36,11 @@ function table(columns, rows, cls = '') {
     }
   }
   return block('table-wrap', grid);
+}
+
+function competitor(match, player) {
+  const entry = match.entrants[player];
+  return entry && { ...entry, model: match.runs.findLast(r => r.player === player && r.model)?.model };
 }
 
 function rank(value) { return node('span', 'rank rank-' + value, value); }
@@ -75,7 +81,7 @@ export function gameTable(match, clip, friendly, jump) {
     .sort((a, b) => a.place.rank - b.place.rank);
   const rows = ordered.map(({ player, seat, place }) => {
     const stats = clip.stats[seat];
-    return [rank(place.rank), person(match, player), clip.versions[seat] === 'system' ? '系统' : clip.versions[seat] === 'draft' ? '草稿' : clip.versions[seat],
+    return [rank(place.rank), playerLabel(competitor(match, player), game), clip.versions[seat] === 'system' ? '系统' : clip.versions[seat] === 'draft' ? '草稿' : clip.versions[seat],
       ...(multiple ? [clip.teams[seat]] : []), ...(friendly ? [] : [place.points]),
       stats.kills, ...(tank ? [stats.shots] : [stats.beans, stats.length]), stats.survival,
       moment(clip, seat, jump), ending(clip, seat, jump)];
@@ -110,7 +116,7 @@ function liveCards(match, stage, inspect) {
       r?.paused ? '等待模拟' : r?.actions.at(-1)?.type === 'tool-call' ? toolNames[r.actions.at(-1).text] : undefined;
     const left = r?.remainingMs ?? match.stages[stage].minutes * 60000;
     const item = button('', () => inspect(player, stage), 'seat-card');
-    item.append(block('section-heading', node('strong', '', person(match, player)), node('span', 'tag', label)),
+    item.append(block('section-heading', playerLabel(competitor(match, player), game, undefined, 'md', false), node('span', 'tag', label)),
       node('span', 'model-name', r?.model ?? match.entrants[player].runtime),
       block('section-heading', node('span', '', line || (r?.tests.length ?? 0) + ' 局训练'),
         node('time', '', (r?.paused ? '停表 ' : '') + clock(left))));
@@ -136,7 +142,7 @@ function ongoing(match) {
   panel.append(table(['选手', '状态', '击杀', ...(tank ? ['开火'] : ['吃豆', '蛇长', '体力']), '存活' + unit],
     players.map((p, seat) => {
       const s = live?.stats[seat];
-      return [person(match, p), s ? s.alive ? '存活' : '出局' : '入场', s?.kills ?? 0,
+      return [playerLabel(competitor(match, p), game), s ? s.alive ? '存活' : '出局' : '入场', s?.kills ?? 0,
         ...(tank ? [s?.shots ?? 0] : [s?.beans ?? 0, s?.length ?? '—', s?.health ?? '—']), s?.survival ?? 0];
     })));
   return panel;
@@ -232,7 +238,7 @@ export function scores(match, selected, cursor, change, inspect, play) {
     board.append(block('history-range', node('span', 'dim', '逐局复盘'), progress, label, watch));
   }
   const body = rows.map(r => {
-    const who = block('players-in-row', ...r.players.map(p => button(person(match, p), () => inspect(p, selected), 'text-link')));
+    const who = block('players-in-row', ...r.players.map(p => block('pc-label', playerAvatar(competitor(match, p), game), button(person(match, p), () => inspect(p, selected), 'text-link'))));
     const record = selected === null ? records.get(r.player) : r;
     if (record?.qualified && (phase.swissWinsRequired || stage < match.stages.length - 1)) who.append(node('small', 'tag', '晋级'));
     if (selected !== null && r.out) who.append(node('small', 'dim', '第 ' + r.out + ' 轮出局'));
@@ -259,7 +265,7 @@ export function scores(match, selected, cursor, change, inspect, play) {
       const stats = games.flatMap(g => g.players.includes(player) ? [g.stats[g.players.indexOf(player)]] : []);
       const sum = key => stats.reduce((n, s) => n + (s[key] || 0), 0);
       if (!stats.length) return null;
-      return [person(match, player), stats.length, sum('kills'), ...(tank ? [sum('shots'), stats.filter(s => !s.shots).length, sum('alive')] :
+      return [playerLabel(competitor(match, player), game), stats.length, sum('kills'), ...(tank ? [sum('shots'), stats.filter(s => !s.shots).length, sum('alive')] :
         [sum('beans'), Math.max(...stats.map(s => s.length)), mean(sum('health'), stats.length)]),
         mean(sum('survival'), stats.length)];
     }).filter(Boolean);
